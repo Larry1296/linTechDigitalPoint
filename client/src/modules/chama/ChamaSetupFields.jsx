@@ -93,9 +93,9 @@ export function ChamaSetupFields({ value, onChange }) {
         <label>How often<select value={value.frequency} onChange={set("frequency")}>
           {FREQUENCIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select></label>
-        <label>First contribution to record<input type="date" value={value.start_date} onChange={set("start_date")} /></label>
-        <label>Days allowed to pay after it<input type="number" min="0" max="60" step="1" value={value.grace_days} onChange={set("grace_days")} /></label>
-        <label>Fine for paying late ({currency})<input type="number" min="0" step="0.01" inputMode="decimal" value={value.fine_amount} onChange={set("fine_amount")} placeholder="0 for no fine" /></label>
+        <label>First contribution<input type="date" value={value.start_date} onChange={set("start_date")} /></label>
+        <label>Grace days<input type="number" min="0" max="60" step="1" value={value.grace_days} onChange={set("grace_days")} /></label>
+        <label>Late fine ({currency})<input type="number" min="0" step="0.01" inputMode="decimal" value={value.fine_amount} onChange={set("fine_amount")} placeholder="0 for no fine" /></label>
       </div>
       <p className="muted">Members contribute {value.frequency === "DAILY" ? "every day" : `every ${word}`} from {value.start_date || "the first date"}
         {value.frequency === "MONTHLY" && value.start_date ? `, on day ${Number(value.start_date.slice(8, 10))} of each month` : ""}.
@@ -112,7 +112,7 @@ export function ChamaSetupFields({ value, onChange }) {
           <strong>Save it together</strong><span>The money is kept and shared out or used when the members agree.</span>
         </button>
       </div>
-      {rotation && <label className="chamaRound">Contributions in each turn<input type="number" min="1" max="60" step="1" value={value.periods_per_round} onChange={set("periods_per_round")} />
+      {rotation && <label className="chamaRound">Contributions per turn<input type="number" min="1" max="60" step="1" value={value.periods_per_round} onChange={set("periods_per_round")} />
         <small className="muted">1 means a member receives every {word}.{value.frequency === "DAILY" ? " 7 means everyone gives every day for a week, then one member receives." : ""}{pot > 0 ? ` Each turn's money: about ${currency} ${pot.toLocaleString()}.` : ""}</small></label>}
       {rotation && <div className="choiceGrid wideChoices chamaTurnChoice" role="group" aria-label="Who receives next">
         <button type="button" className={`choiceCard${!agreed ? " selected" : ""}`} aria-pressed={!agreed} onClick={() => onChange({ ...value, turn_choice: "ORDER" })}>
@@ -122,7 +122,7 @@ export function ChamaSetupFields({ value, onChange }) {
           <strong>Members agree who receives next</strong><span>After each turn, the members agree the next member to receive, and the treasurer records it.</span>
         </button>
       </div>}
-      {agreed && <label className="chamaRound">Who receives the first turn<select value={chosen ?? ""} onChange={set("first_receiver")}>
+      {agreed && <label className="chamaRound">First to receive<select value={chosen ?? ""} onChange={set("first_receiver")}>
         <option value="">Not agreed yet</option>
         {value.members.map((member, index) => filled(member) && <option key={index} value={index}>{member.full_name || `Member ${index + 1}`}</option>)}
       </select><small className="muted">Each member receives once before anyone receives again.</small></label>}

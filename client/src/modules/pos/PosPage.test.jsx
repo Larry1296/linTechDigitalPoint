@@ -141,7 +141,7 @@ it("sends a prompt and the sale completes by itself when Safaricom confirms it",
   fireEvent.click(await screen.findByRole("button", { name: /^Charger/ }));
   await charge();
   fireEvent.click(within(panel()).getByRole("tab", { name: /Prompt/ }));
-  fireEvent.change(within(panel()).getByLabelText("Customer's M-Pesa number"), { target: { value: "0712345678" } });
+  fireEvent.change(within(panel()).getByLabelText("M-Pesa number"), { target: { value: "0712345678" } });
   await act(async () => { fireEvent.click(within(panel()).getByRole("button", { name: "Send prompt" })); });
   expect(within(panel()).getByText(/Prompt sent to 0712345678/)).toBeInTheDocument();
   promptAnswer = { id: 3, method: "PROMPT", amount: "300.00", status: "CONFIRMED", reference: "SJK4H7XQ2P" };

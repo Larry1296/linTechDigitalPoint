@@ -95,7 +95,7 @@ export function ReceiptPanel({ saleId, onClose }) {
           <button type="button" className="secondary" onClick={() => printReceipt(data.receipt)} disabled={busy}><Printer size={18} aria-hidden="true" /> Print or save PDF</button>
         </div>
         {mode === "whatsapp" && <form className="receiptSendForm" onSubmit={sendWhatsapp}>
-          <label>Customer's WhatsApp number<input name="phone" type="tel" inputMode="tel" autoComplete="off" required placeholder="0712 345 678" autoFocus /></label>
+          <label>WhatsApp number<input name="phone" type="tel" inputMode="tel" autoComplete="off" required placeholder="0712 345 678" autoFocus /></label>
           <button disabled={busy}>{busy ? "Preparing…" : "Open WhatsApp"}</button>
           <button type="button" className="secondary" onClick={() => setMode(null)}>Cancel</button>
         </form>}

@@ -48,7 +48,7 @@ export function MpesaAirtimeForm({ sessionId, availableCash, availableFloat, onP
       <h2>Airtime (credit)</h2>
       <p className="muted">Airtime you send to a customer from the float. It is not a deposit, and the money is not your income; only Safaricom's commission on it is, recorded with the rest of your monthly commission.</p>
       {message && <p className="success">{message}</p>}
-      <FormField label="Number the airtime was sent to (optional)" name="customer_phone" type="tel" inputMode="tel" placeholder="e.g. 0712 345 678"
+      <FormField label="Number (optional)" name="customer_phone" type="tel" inputMode="tel" placeholder="e.g. 0712 345 678"
         autoComplete="off" value={fields.phone} onChange={(event) => set("phone", event.target.value)} />
       <FormField label={`Amount (${businessCurrency()})`} name="amount" type="number" inputMode="decimal" min="1" max={availableFloat} step="0.01" required
         value={fields.amount} onChange={(event) => set("amount", event.target.value)} />

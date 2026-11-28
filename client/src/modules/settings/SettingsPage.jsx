@@ -155,9 +155,9 @@ function BusinessSettings() {
   return <form className="formCard" onSubmit={(event) => void save(event)}>
     <h2>Business details</h2>
     <FormField label="Business name" name="name" defaultValue={data.name} required maxLength={160} />
-    <label>What you call your kind of business<TextBox value={profile.business_type} onChange={(e) => setProfile({ ...profile, business_type: e.target.value })} maxLength={100} required /></label>
-    <label>What your business does, in your own words<textarea value={profile.description} onChange={(e) => setProfile({ ...profile, description: e.target.value })} maxLength={1000} rows={3} /></label>
-    <label>People working in the business<select value={profile.business_size} onChange={(e) => setProfile({ ...profile, business_size: e.target.value })}>
+    <label>Business type<TextBox value={profile.business_type} onChange={(e) => setProfile({ ...profile, business_type: e.target.value })} maxLength={100} required /></label>
+    <label>What it does<textarea value={profile.description} onChange={(e) => setProfile({ ...profile, description: e.target.value })} maxLength={1000} rows={3} /></label>
+    <label>Staff<select value={profile.business_size} onChange={(e) => setProfile({ ...profile, business_size: e.target.value })}>
       {catalogue.sizes.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}
     </select></label>
     <FormField label="Phone" name="phone" defaultValue={data.phone} maxLength={40} />
@@ -419,9 +419,9 @@ function StaffSettings({ isOwner }) {
       <h3>{isOwner ? "Add an employee" : "Add a staff member"}</h3>
       <FormField label="First name" name="first_name" maxLength={150} />
       <FormField label="Last name" name="last_name" maxLength={150} />
-      <FormField label="Username (what they sign in with)" name="username" required maxLength={150} autoComplete="off" />
+      <FormField label="Username" name="username" required maxLength={150} autoComplete="off" />
       <FormField label="Email (optional)" name="email" type="email" />
-      <FormField label="Temporary password (they choose their own at their first sign-in)" name="password" type="password" required minLength={8} autoComplete="new-password" />
+      <FormField label="Temporary password" name="password" type="password" required minLength={8} autoComplete="new-password" />
       {assignable.length > 1 && <label>Account<select value={chosenRole} onChange={(event) => setRole(event.target.value)}>
         {assignable.map((option) => <option key={option} value={option}>{roleLabels[option] || option}</option>)}
       </select></label>}
@@ -479,7 +479,7 @@ function PinSettings() {
           {Object.entries(data.pages).filter(([, info]) => info.can_set).map(([page, info]) => <option key={page} value={page}>{info.set ? `Change or reset my ${info.label} PIN` : `Set my ${info.label} PIN`}</option>)}
         </select>
       </label>
-      <FormField label="New PIN (4 to 6 numbers)" name="pin" type="password" inputMode="numeric" maxLength={6} required autoComplete="off" onInput={(event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, ""); }} />
+      <FormField label="New PIN (4–6 digits)" name="pin" type="password" inputMode="numeric" maxLength={6} required autoComplete="off" onInput={(event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, ""); }} />
       <FormField label="New PIN again" name="again" type="password" inputMode="numeric" maxLength={6} required autoComplete="off" onInput={(event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, ""); }} />
       <FormField label="Your sign-in password" name="password" type="password" required autoComplete="current-password" />
       <button disabled={busy}>{busy ? "Saving…" : "Save PIN"}</button>

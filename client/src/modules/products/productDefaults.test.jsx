@@ -27,7 +27,7 @@ it("takes the category, and what most products filed there share", () => {
 it("opens Add Product already filled in for the category it was opened from", async () => {
   api.mockImplementation(async (path) => path.includes("categories") ? [earphones] : [{ id: 3, name: "Oraimo" }]);
   render(<ProductForm zones={[]} onSaved={() => {}} defaults={{ category: "12", categoryName: earphones.name, product_type: "STOCK_ITEM", brand: "3", minimum_stock: "2", target_stock: "10" }} />);
-  await waitFor(() => expect(screen.getByLabelText(/Product category/)).toHaveValue("12"));
+  await waitFor(() => expect(screen.getByLabelText(/^Category/)).toHaveValue("12"));
   await waitFor(() => expect(screen.getByLabelText("Brand")).toHaveValue("3"));
   expect(screen.getByText(/Filled in for Earphones – Phone Accessories/)).toBeInTheDocument();
   expect(screen.getByLabelText("Minimum stock")).toHaveValue(2);

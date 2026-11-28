@@ -17,11 +17,11 @@ test('new business receives without shelves, sells, records rent, reconciles and
   await page.getByRole('button',{name:'Create account and continue',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Your business'})).toBeVisible();
   await page.getByLabel('Business name',{exact:true}).fill('Mama Shop');
-  await page.getByLabel('Describe your business in your own words').fill('A duka selling phone accessories and household goods.');
+  await page.getByLabel('What it does').fill('A duka selling phone accessories and household goods.');
   await page.getByRole('button',{name:'Continue'}).click();
   // What it does: the description ticks the usual tools; the test makes sure a shop's are on, whatever was suggested.
   await expect(page.getByRole('heading',{name:'What it does'})).toBeVisible();
-  await page.getByLabel('What do you call your kind of business?').fill('Duka');
+  await page.getByLabel('Business type').fill('Duka');
   const tick=async(name)=>{
     const card=page.getByRole('button',{name}).first();
     if (await card.getAttribute('aria-pressed')!=='true') await card.click();
@@ -36,7 +36,7 @@ test('new business receives without shelves, sells, records rent, reconciles and
   await page.getByRole('button',{name:'Continue'}).click();
   // Location & money: the first branch name is filled in; one business, one drawer.
   await expect(page.getByRole('heading',{name:'Location & money'})).toBeVisible();
-  const branch=page.getByLabel('First branch or shop name');
+  const branch=page.getByLabel('Shop name');
   if (!(await branch.inputValue())) await branch.fill('Main shop');
   await page.getByRole('button',{name:'Continue'}).click();
   await expect(page.getByRole('heading',{name:'Review'})).toBeVisible();

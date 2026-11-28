@@ -219,7 +219,7 @@ export function StockAdjustmentPage() {
             <span>Find the item</span>
             <ProductSearch
               embedded
-              label="Find the item to adjust"
+              label="Item"
               value={query}
               onChange={setQuery}
               endpoint="/api/v1/inventory/variants/search/"
@@ -292,7 +292,7 @@ export function StockAdjustmentPage() {
                 {reserved}
               </p>
               <label>
-                Physical counted quantity
+                Counted
                 <input
                   type="number"
                   min={reserved}
@@ -325,7 +325,7 @@ export function StockAdjustmentPage() {
               </label>
               {!lot && (
                 <label>
-                  Found stock unit cost ({businessCurrency()})
+                  Unit cost ({businessCurrency()})
                   <input
                     type="number"
                     min="0"

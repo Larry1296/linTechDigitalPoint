@@ -43,7 +43,7 @@ it("records a new promise with when to answer, a quick pick filling the time", a
   render(<PromisesPage />);
   const form = await screen.findByRole("form", { name: "New promise" });
   fireEvent.change(within(form).getByLabelText("Customer's phone"), { target: { value: "0722 000 111" } });
-  fireEvent.change(within(form).getByLabelText("What they are looking for"), { target: { value: "iPhone screen protectors" } });
+  fireEvent.change(within(form).getByLabelText("Item wanted"), { target: { value: "iPhone screen protectors" } });
   fireEvent.change(within(form).getByLabelText("What you promised"), { target: { value: "Check and call him" } });
   fireEvent.click(within(form).getByRole("button", { name: "In a week" }));
   fireEvent.click(within(form).getByRole("button", { name: "Save the promise" }));

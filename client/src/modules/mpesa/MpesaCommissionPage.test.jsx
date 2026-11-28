@@ -34,7 +34,7 @@ it("records commission paid into the float through today's open shift", async ()
   const form = screen.getByRole("form", { name: "Record commission" });
   expect(within(form).getByLabelText("Month it was earned")).toHaveValue("2026-09");
   expect(within(form).queryByLabelText("Date it was paid")).toBeNull();  // agency money moves today, through the shift
-  fireEvent.change(within(form).getByLabelText(/Amount Safaricom paid/), { target: { value: "4200" } });
+  fireEvent.change(within(form).getByLabelText(/Amount paid/), { target: { value: "4200" } });
   expect(within(form).queryByLabelText(/M-Pesa code/)).toBeNull();  // Safaricom gives no code for commission
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record commission" })); });
   expect(confirmAction.mock.calls[0][0].title).toBe("Record KSh 4,200 commission for September 2026?");
@@ -68,9 +68,9 @@ it("records commission that was already in a shift's opening float against that 
   const form = screen.getByRole("form", { name: "Record commission" });
   fireEvent.change(within(form).getByLabelText("Where the money went"), { target: { value: "OPENING_FLOAT" } });
   expect(within(form).queryByLabelText("Date it was paid")).toBeNull();  // the day that shift opened
-  expect(within(form).getByLabelText("Shift whose opening float had it")).toHaveTextContent("opened with float KSh 11,045");
+  expect(within(form).getByLabelText("Shift")).toHaveTextContent("opened with float KSh 11,045");
   expect(form).toHaveTextContent("The float does not change");
-  fireEvent.change(within(form).getByLabelText(/Amount Safaricom paid/), { target: { value: "1020" } });
+  fireEvent.change(within(form).getByLabelText(/Amount paid/), { target: { value: "1020" } });
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record commission" })); });
   const body = JSON.parse(api.mock.calls.find(([p, o]) => p === "/api/v1/mpesa/commission/" && o?.method === "POST")[1].body);
   expect(body).toEqual(expect.objectContaining({ amount: "1020", settlement_method: "OPENING_FLOAT", session_id: 4, paid_on: "2026-10-05" }));
@@ -86,7 +86,7 @@ it("compares Safaricom's payment with the app's figure and records what was spen
   expect(await screen.findByRole("row", { name: /September 2026 KSh 4,000 Not recorded yet/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Record it" }));
   const form = screen.getByRole("form", { name: "Record commission" });
-  fireEvent.change(within(form).getByLabelText(/Amount Safaricom paid/), { target: { value: "4200" } });
+  fireEvent.change(within(form).getByLabelText(/Amount paid/), { target: { value: "4200" } });
   expect(within(form).getByText(/The app worked out/)).toHaveTextContent("KSh 4,000 for September 2026");
   expect(within(form).getByText(/Safaricom paid KSh 200 more \(5%\)/)).toBeInTheDocument();
   fireEvent.click(within(form).getByRole("button", { name: "+ Add something it was spent on" }));

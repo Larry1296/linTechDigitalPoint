@@ -126,7 +126,7 @@ it("revisits earlier receipt steps and reviews the amended entries", async () =>
     screen.getByRole("button", { name: "2. Items and placement" }),
   );
   expect(screen.getByLabelText("Received quantity")).toHaveValue(4);
-  fireEvent.change(screen.getByLabelText("Buying price per unit"), {
+  fireEvent.change(screen.getByLabelText("Buying price"), {
     target: { value: "125" },
   });
   fireEvent.click(screen.getByRole("button", { name: "3. Review" }));

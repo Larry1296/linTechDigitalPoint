@@ -142,7 +142,7 @@ function CartLine({ x, setLine, remove, canChangePrice, lineAmount }) {
         <label>Line discount
           <input type="number" min="0" step="0.01" value={x.discount ?? ""} placeholder="0" onChange={(e) => setLine(x.p.id, { discount: e.target.value })} />
         </label>
-        <label>Reason for the lower price
+        <label>Reason
           <TextBox value={x.reason ?? ""} maxLength={160} onChange={(e) => setLine(x.p.id, { reason: e.target.value })} placeholder="e.g. loyal customer, damaged box" />
         </label>
       </details>}
@@ -425,11 +425,11 @@ export function PosPage() {
             <div className="posTotals">
               <div><span>Subtotal</span><span>{money(subtotal)}</span></div>
               <details className="posSaleDiscount" open={Number(discount || 0) > 0 || undefined}>
-                <summary>Discount on the whole sale{Number(discount || 0) > 0 ? ` · −${money(discount)}` : ""}</summary>
-                <label>Discount on the whole sale
+                <summary>Sale discount{Number(discount || 0) > 0 ? ` · −${money(discount)}` : ""}</summary>
+                <label>Sale discount
                   <input name="discount" type="number" min="0" step="0.01" value={discount} placeholder="0" onChange={(e) => setDiscount(e.target.value)} />
                 </label>
-                <label>Reason for sale discount<TextBox name="discount_reason" maxLength={160} value={discountReason} onChange={(e) => setDiscountReason(e.target.value)} /></label>
+                <label>Reason<TextBox name="discount_reason" maxLength={160} value={discountReason} onChange={(e) => setDiscountReason(e.target.value)} /></label>
               </details>
               <div className="posGrandTotal"><span>Total</span><strong>{money(total)}</strong></div>
             </div>

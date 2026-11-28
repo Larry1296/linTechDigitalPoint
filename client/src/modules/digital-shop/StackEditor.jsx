@@ -98,7 +98,7 @@ export function StackEditor({ stack, zones, onClose, onChanged }) {
             </select>
           </label>
           <label>
-            Primary merchandise category (optional)
+            Main category (optional)
             <select
               value={selectedCategories[0] || ""}
               onChange={(event) =>
@@ -120,7 +120,7 @@ export function StackEditor({ stack, zones, onClose, onChanged }) {
             </select>
           </label>
           <label>
-            Additional allowed categories
+            Other categories
             <select
               multiple
               value={selectedCategories.slice(1)}

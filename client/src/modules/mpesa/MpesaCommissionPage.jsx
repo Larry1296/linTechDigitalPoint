@@ -137,7 +137,7 @@ function RecordForm({ data, onSaved, onCancel, canSpend }) {
           </select>
         </FormField>}
         <FormField label="Month it was earned" name="month" type="month" required max={today().slice(0, 7)} value={month} onChange={(event) => setMonth(event.target.value)} />
-        <FormField label={`Amount Safaricom paid (${businessCurrency()})`} name="amount" type="number" min="0.01" step="0.01" required
+        <FormField label={`Amount paid (${businessCurrency()})`} name="amount" type="number" min="0.01" step="0.01" required
           max={opening && chosenShift && !spent ? chosenShift.room : undefined} value={amount} onChange={(event) => setAmount(event.target.value)} />
         <Comparison estimate={estimate} amount={amount} />
         <FormField label={spent ? "Where the rest went" : "Where the money went"}>
@@ -150,7 +150,7 @@ function RecordForm({ data, onSaved, onCancel, canSpend }) {
         {agency && <p className="muted">{shop?.open_session ? `It is recorded in ${shop.name}'s open shift today: ${EFFECT[place]}`
           : `Open ${shop?.name || "the agency"}'s shift first, or choose where else the money went.`}</p>}
         {opening && (shifts.length ? <>
-          <FormField label="Shift whose opening float had it">
+          <FormField label="Shift">
             <select value={String(chosenShift.id)} onChange={(event) => setShift(event.target.value)}>
               {shifts.map((s) => <option key={s.id} value={s.id}>{date(s.opened_on)}: opened with float {money(s.opening_float)}</option>)}
             </select>

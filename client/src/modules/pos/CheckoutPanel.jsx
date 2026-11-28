@@ -169,13 +169,13 @@ export function CheckoutPanel({ checkout, express, customerPhone, onChange, onDo
       </div>}
 
       {way === "PROMPT" && <form className="posWay" onSubmit={(e) => { e.preventDefault(); void pay({ method: "PROMPT", phone }); }}>
-        <label>Customer's M-Pesa number<TextBox value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="0712 345 678" maxLength={16} autoFocus /></label>
+        <label>M-Pesa number<TextBox value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="0712 345 678" maxLength={16} autoFocus /></label>
         <p className="muted">The customer gets a prompt for {money(left)} and enters their PIN. The sale completes by itself when Safaricom confirms it.</p>
         <button disabled={busy || !phone.trim()}>{busy ? "Sending…" : "Send prompt"}</button>
       </form>}
 
       {way === "BANK" && <form className="posWay" onSubmit={(e) => { e.preventDefault(); void pay({ method: "BANK", reference }); }}>
-        <label>Bank transfer reference<TextBox value={reference} onChange={(e) => setReference(e.target.value)} maxLength={100} /></label>
+        <label>Bank reference<TextBox value={reference} onChange={(e) => setReference(e.target.value)} maxLength={100} /></label>
         <p className="muted">Check that the money is in the business's bank account before recording it.</p>
         <button disabled={busy || !reference.trim()}>Record {money(left)} by bank</button>
       </form>}

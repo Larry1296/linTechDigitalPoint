@@ -209,7 +209,7 @@ function ValueComparison({ before, after }) {
             <td>{identity(after)}</td>
           </tr>
           <tr>
-            <th>Buying price per unit</th>
+            <th>Buying price</th>
             <td>{money(before.unit_cost)}</td>
             <td>{money(after.unit_cost)}</td>
           </tr>
@@ -335,11 +335,11 @@ function CorrectionForm({ receipt, line, onCancel, onSaved }) {
       <fieldset disabled={busy}>
         <legend>Correct receipt line</legend>
         <label>
-          Search product variant or SKU
+          Search products
           <TextBox value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
         <label>
-          Selected product variant
+          Product
           <select
             value={variant.variant_id}
             onChange={(e) => {
@@ -363,7 +363,7 @@ function CorrectionForm({ receipt, line, onCancel, onSaved }) {
           </select>
         </label>
         <label>
-          Buying price per unit ({businessCurrency()})
+          Buying price ({businessCurrency()})
           <input
             required
             type="number"
@@ -388,7 +388,7 @@ function CorrectionForm({ receipt, line, onCancel, onSaved }) {
               or otherwise used stock requires a reversal workflow.
             </p>
             <label>
-              Received quantity
+              Quantity
               <input
                 required
                 type="number"

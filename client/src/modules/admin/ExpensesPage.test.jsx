@@ -66,7 +66,7 @@ it("asks which drawer paid a shared cost when each part keeps its own cash", asy
   fill();
   fireEvent.click(screen.getByLabelText(/Shared by/));
   fireEvent.click(screen.getByLabelText("Equally between the parts"));
-  fireEvent.change(screen.getByLabelText("Paid from which drawer?"), { target: { value: "MPESA" } });
+  fireEvent.change(screen.getByLabelText("Drawer"), { target: { value: "MPESA" } });
   await record();
   expect(posted).toMatchObject({ split: "EVEN", business_unit: "MPESA" });
 });

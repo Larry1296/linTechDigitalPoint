@@ -87,12 +87,12 @@ it("edits the buying price and quantity in the variant box and saves them with e
   render(<ProductEditor product={cable} onSaved={saved} onClose={() => {}} />);
   const red = within(screen.getByRole("group", { name: "Variant Red" }));
   const blue = within(screen.getByRole("group", { name: "Variant Blue" }));
-  fireEvent.change(await red.findByLabelText("Buying price (BP)"), { target: { value: "1500" } });
+  fireEvent.change(await red.findByLabelText("Buying price"), { target: { value: "1500" } });
   fireEvent.change(await red.findByLabelText("Quantity in stock"), { target: { value: "1" } });
   expect(blue.getByText(/No stock received yet/)).toBeInTheDocument();
-  fireEvent.change(await blue.findByLabelText(/Buying price \(BP\)/), { target: { value: "80" } });
+  fireEvent.change(await blue.findByLabelText(/Buying price/), { target: { value: "80" } });
   fireEvent.change(blue.getByLabelText("Quantity in stock"), { target: { value: "4" } });
-  fireEvent.change(screen.getByLabelText("Note (what happened)"), { target: { value: "Typed wrongly" } });
+  fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Typed wrongly" } });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   expect(api).toHaveBeenCalledWith("/api/v1/inventory/lots/9/cost/", { method: "POST", body: JSON.stringify({ unit_cost: "1500", reason: "Typed wrongly" }) });

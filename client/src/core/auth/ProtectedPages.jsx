@@ -153,7 +153,7 @@ function PrivatePageLock({ page, state, onOpen }) {
           : " Keep it to yourself. If you forget it, the business owner resets it and you set a new one."}</p>
       <form onSubmit={setPin}>
         <PasswordField label="Your sign-in password" autoComplete="current-password" autoFocus {...field("password")} />
-        <PasswordField label={`${info.label} PIN (4 to 6 numbers)`} inputMode="numeric" autoComplete="off" maxLength={6} {...field("pin")} />
+        <PasswordField label={`${info.label} PIN (4–6 digits)`} inputMode="numeric" autoComplete="off" maxLength={6} {...field("pin")} />
         <PasswordField label="The PIN again" inputMode="numeric" autoComplete="off" maxLength={6} {...field("again")} />
         <button type="submit" disabled={busy}>{busy ? "Saving…" : "Save and open"}</button>
         <FormError title="Could not save." message={error} />

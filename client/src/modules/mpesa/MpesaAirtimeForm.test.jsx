@@ -15,7 +15,7 @@ const after = (label) => screen.getByLabelText(`${label} after`).textContent;
 it("records airtime with how the customer paid, showing what it does to cash and float", async () => {
   const posted = vi.fn();
   render(<MpesaAirtimeForm sessionId={4} availableCash="2000" availableFloat="3000" onPosted={posted} />);
-  fireEvent.change(screen.getByLabelText(/Number the airtime was sent to/), { target: { value: "0712345678" } });
+  fireEvent.change(screen.getByLabelText(/^Number/), { target: { value: "0712345678" } });
   fireEvent.change(screen.getByLabelText("Amount (KSh)"), { target: { value: "100" } });
   expect([after("Cash"), after("Float")]).toEqual(["2,100", "2,900"]);  // cash by default
   fireEvent.click(screen.getByLabelText(/M-Pesa to this agent line/));

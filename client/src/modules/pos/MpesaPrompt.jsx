@@ -73,7 +73,7 @@ export function SendPrompt({ paymentId, defaultPhone = "", label = "Send M-Pesa 
     } finally { setBusy(false); }
   };
   return <form className="sendPrompt" onSubmit={send}>
-    <label>Customer's M-Pesa number
+    <label>M-Pesa number
       <TextBox value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" required placeholder="0712 345 678" maxLength={16} />
     </label>
     <button disabled={busy || !phone.trim()}><Smartphone size={16} aria-hidden="true" /> {busy ? "Sending…" : label}</button>

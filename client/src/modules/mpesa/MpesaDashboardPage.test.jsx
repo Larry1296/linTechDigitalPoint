@@ -132,18 +132,18 @@ it("opens a shift filled in with what the outlet last recorded, commission balan
   expect(main).toHaveTextContent("Commission balance");
   expect(main).toHaveTextContent("1,250.5");
   expect(main).toHaveTextContent("Last read KSh 1,214.5 · + KSh 36 worked out since · 1 transaction not worked out yet");
-  await waitFor(() => expect(screen.getByLabelText("Opening float: the agency's own float")).toHaveValue(7000));
+  await waitFor(() => expect(screen.getByLabelText("Opening float")).toHaveValue(7000));
   expect(screen.getByLabelText("Number of 1000 notes")).toHaveValue(3);
   expect(screen.getByLabelText("Physical cash total")).toHaveTextContent("3,050");
-  expect(screen.getByLabelText(/Commission balance now/)).toHaveValue(1250.5);
-  fireEvent.change(screen.getByLabelText(/Commission balance now/), { target: { value: "0" } });
+  expect(screen.getByLabelText(/Commission balance \(/)).toHaveValue(1250.5);
+  fireEvent.change(screen.getByLabelText(/Commission balance \(/), { target: { value: "0" } });
   expect(screen.getByText(/Safaricom paid the commission out/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Open shift" }));
   await waitFor(() => expect(api.openMpesaSession).toHaveBeenCalledWith(expect.objectContaining({
     outlet: 1, opening_cash: "3050.00", opening_float: "7000", commission_balance: "0" })));
   fireEvent.change(screen.getByRole("combobox", { name: "Outlet" }), { target: { value: "2" } });
-  expect(screen.getByLabelText("Opening float: the agency's own float")).toHaveValue(null);
-  expect(screen.getByLabelText(/Commission balance now/)).toHaveValue(null);
+  expect(screen.getByLabelText("Opening float")).toHaveValue(null);
+  expect(screen.getByLabelText(/Commission balance \(/)).toHaveValue(null);
 });
 
 it("records the commission balance during a shift that opened without one", async () => {
@@ -175,7 +175,7 @@ it("counts and shows only the agency's own money, even with one drawer", async (
   expect(screen.getByText("Current cash").closest("article")).toHaveTextContent("KSh 12,000");
   expect(screen.getByText("Money in operation", { selector: ".metrics *" }).closest("article")).toHaveTextContent("KSh 30,000 · opened with KSh 30,000");
   fireEvent.click(screen.getByRole("button", { name: /Close & reconcile shift/ }));
-  fireEvent.change(screen.getByLabelText("The agency's float on the M-Pesa line"), { target: { value: "18000" } });
+  fireEvent.change(screen.getByLabelText("Float on the line"), { target: { value: "18000" } });
   expect(screen.getByText(/Float: entered vs expected/).nextSibling).toHaveTextContent("KSh 18,000 vs KSh 18,000");
 });
 
@@ -205,7 +205,7 @@ it("shows an employee the shift to record on, never the agency's money or commis
   fireEvent.click(screen.getByRole("button", { name: "Close & reconcile shift" }));
   expect(screen.queryByText(/counted vs expected/)).toBeNull();
   expect(screen.getByText(/the business owner checks your count/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("The agency's float on the M-Pesa line"), { target: { value: "7000" } });
+  fireEvent.change(screen.getByLabelText("Float on the line"), { target: { value: "7000" } });
   fireEvent.click(screen.getByRole("button", { name: "Close shift" }));
   await waitFor(() => expect(api.reconcileMpesaSession).toHaveBeenCalledWith(8, expect.objectContaining({ actual_float: "7000", reason: "" })));
 });
@@ -230,7 +230,7 @@ it("asks an employee to count blind when a surprise money check comes due, witho
   expect(screen.getByRole("heading", { name: "Surprise money check" })).toBeInTheDocument();
   expect(screen.queryByText(/counted vs records/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Check money now" })).toBeNull();
-  fireEvent.change(screen.getByLabelText("The agency's float on the M-Pesa line"), { target: { value: "7000" } });
+  fireEvent.change(screen.getByLabelText("Float on the line"), { target: { value: "7000" } });
   fireEvent.click(screen.getByRole("button", { name: "Record the count" }));
   await waitFor(() => expect(api.recordMpesaMoneyCheck).toHaveBeenCalledWith(8, expect.objectContaining({ actual_float: "7000", check: 41 })));
 });
@@ -246,13 +246,13 @@ it("lets the owner check the money any time, comparing the total, and lists the 
   expect(list).toHaveTextContent("-100");
   expect(screen.getByText(/runs until/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Check money now" }));
-  fireEvent.change(screen.getByLabelText("The agency's float on the M-Pesa line"), { target: { value: "10000" } });
+  fireEvent.change(screen.getByLabelText("Float on the line"), { target: { value: "10000" } });
   // No cash counted but 10,000 of float: the total agrees with the records, the split does not.
-  expect(screen.queryByLabelText(/Why is the total different/)).toBeNull();
+  expect(screen.queryByLabelText(/Reason for the difference/)).toBeNull();
   expect(screen.getByText(/split differently from the records/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("The agency's float on the M-Pesa line"), { target: { value: "9000" } });
+  fireEvent.change(screen.getByLabelText("Float on the line"), { target: { value: "9000" } });
   expect(screen.getByText(/Money in operation: counted vs records/).nextSibling).toHaveTextContent("-1,000");
-  expect(screen.getByLabelText(/Why is the total different/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Reason for the difference/)).toBeInTheDocument();
 });
 
 it("asks for the week's shift to be closed once its Saturday has passed", async () => {

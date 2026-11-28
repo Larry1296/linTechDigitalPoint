@@ -127,7 +127,7 @@ function PayForm({ receipt, onCancel, onSaved }) {
           <input type="date" min={received} max={today} required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
         </label>
         <small>If you paid when the stock arrived, choose {shown(received)}.</small>
-        <label>Where the money came from
+        <label>Paid from
           <select value={source} onChange={(e) => setSource(e.target.value)}>
             {SOURCES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
             {investments.length > 0 && <option value="INVESTMENT">My investment (MMF)</option>}

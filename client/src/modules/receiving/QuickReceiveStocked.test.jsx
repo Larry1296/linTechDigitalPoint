@@ -19,7 +19,7 @@ it("says an item's existing stock is added to, and records nothing if the user c
   fireEvent.click(screen.getByRole("button", { name: "Pick Amaya" }));
   expect(screen.getByRole("note")).toHaveTextContent("already has 2 of this item");
   expect(screen.getByRole("link", { name: "Adjust stock" })).toHaveAttribute("href", "/admin/adjust-stock?variant=6");
-  fireEvent.change(screen.getByLabelText("How many more to add"), { target: { value: "3" } });
+  fireEvent.change(screen.getByLabelText("Add"), { target: { value: "3" } });
   await add();
   expect(confirmAction).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining("This will make it 5") }));
   expect(api).not.toHaveBeenCalledWith("/api/v1/inventory/receipts/", expect.anything());
@@ -29,7 +29,7 @@ it("adds the extra stock once the user confirms", async () => {
   confirmAction.mockResolvedValue(true);
   render(<MemoryRouter><QuickReceivePage defaultSource="OPENING" /></MemoryRouter>);
   fireEvent.click(screen.getByRole("button", { name: "Pick Amaya" }));
-  fireEvent.change(screen.getByLabelText("How many more to add"), { target: { value: "3" } });
+  fireEvent.change(screen.getByLabelText("Add"), { target: { value: "3" } });
   await add();
   expect(JSON.parse(api.mock.calls.find(([, o]) => o?.method === "POST")[1].body).lines[0]).toMatchObject({ variant_id: 6, received_quantity: "3" });
 });

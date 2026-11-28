@@ -117,7 +117,7 @@ describe("searchable SKU suggestions", () => {
     const saved = vi.fn();
     render(<ProductForm zones={zones} preferredShelf={4} onSaved={saved} />);
     await screen.findByRole("option", { name: /Covers/ });
-    fireEvent.change(screen.getByLabelText(/Product category/), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText(/^Category/), { target: { value: "1" } });
     fireEvent.change(screen.getByLabelText("Product name"), {
       target: { value: "Smartphone Cover" },
     });
@@ -270,7 +270,7 @@ it("prefills and submits the receiving modal SKU using its exact compartment", a
     name: "Covers",
   });
   fireEvent.change(
-    screen.getByLabelText("Merchandise category from configured racks"),
+    screen.getByLabelText("Category"),
     { target: { value: "1" } },
   );
   fireEvent.click(screen.getByRole("button", { name: "Continue to items" }));

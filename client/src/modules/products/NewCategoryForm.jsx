@@ -46,7 +46,7 @@ export function NewCategoryForm({ categories, zones, usesShelves, canAssignRack,
         </select>
       </label>
       {usesShelves && (canAssignRack ? (
-        <label>Rack (physical shelf)
+        <label>Category rack
           <select value={rackId} onChange={(e) => setRackId(e.target.value)} required={needsRack}>
             <option value="">{inherited ? `Same as its parent: ${inherited}` : "Choose the rack that holds it"}</option>
             {racks.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}

@@ -171,7 +171,7 @@ export function ProductImport({ onClose, onImported }) {
       </ul>
       <button type="button" className="secondary" onClick={() => downloadTemplate().catch((e) => setError(e.message))}>Download Excel template</button>
       <label>
-        Completed template (.xlsx)
+        Template file (.xlsx)
         <input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
           onChange={(event) => { setFile(event.target.files[0] || null); setResult(null); setChoices({}); setError(""); }} />
       </label>

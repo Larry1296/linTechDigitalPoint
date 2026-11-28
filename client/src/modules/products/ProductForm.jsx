@@ -121,7 +121,7 @@ export function ProductForm({ zones, onSaved, preferredShelf, onClose, defaults 
       />
       <div className="categoryField">
         <label>
-          Product category — what kind of item is this?
+          Category
           <select name="category_id" required value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
             <option value="">Choose a category</option>
             <CategoryOptions categories={categories} />
@@ -223,7 +223,7 @@ export function ProductForm({ zones, onSaved, preferredShelf, onClose, defaults 
         required
       />
       <FormField
-        label="Lowest price (bargaining guide, optional)"
+        label="Lowest price (optional)"
         name="minimum_price"
         type="number"
         min="0"
@@ -280,9 +280,9 @@ export function ProductForm({ zones, onSaved, preferredShelf, onClose, defaults 
             <legend>Stock you have now (optional)</legend>
             <p className="muted">Items already in your shop. They are added as stock you own, not as a new purchase, so nothing is recorded as money spent or owed to a supplier.</p>
             {inPacks ? <>
-              <FormField label={`How many ${pieces} you have now`} type="number" min="0" step="1" value={openingPieces}
+              <FormField label={`In stock (${pieces})`} type="number" min="0" step="1" value={openingPieces}
                 onChange={(event) => setOpeningPieces(event.target.value)} />
-              <FormField label={`Buying price for one ${pieces.replace(/s$/, "")}`} type="number" min="0" step=".01" value={pieceCost}
+              <FormField label={`Buying price (one ${pieces.replace(/s$/, "")})`} type="number" min="0" step=".01" value={pieceCost}
                 onChange={(event) => setPieceCost(event.target.value)} />
               <small className="muted" role="status">{Number(openingPieces) > 0
                 ? `= ${Math.round(Number(openingPieces) / size * 1000) / 1000} packs of ${size}${Number(pieceCost) > 0 ? `, bought at ${Math.round(Number(pieceCost) * size * 100) / 100} a pack` : ""}.`

@@ -202,14 +202,14 @@ function CloseShift({ dashboard, onClose, onCancel }) {
       <h2>Close & reconcile shift</h2>
       <fieldset disabled={busy}>
         <CashCounter count={count} onChange={setCount} legend="Count the agency's own cash" />
-        <FormField label="The agency's float on the M-Pesa line" name="actual_float" type="number" min="0" step="0.01" required
+        <FormField label="Float on the line" name="actual_float" type="number" min="0" step="0.01" required
           value={float} onChange={(event) => setFloat(event.target.value)} />
         {employee ? <p className="muted">Count carefully: the business owner checks your count against the shift's records.</p> : <dl className="reportPosition">
           <div><dt>Cash: counted vs expected</dt><dd>{amount(cash)} vs {amount(expectedCash)}{Math.abs(cashVariance) >= 0.005 && ` (${cashVariance > 0 ? "+" : ""}${cashVariance.toLocaleString()})`}</dd></div>
           <div><dt>Float: entered vs expected</dt><dd>{amount(float)} vs {amount(expectedFloat)}{float !== "" && Math.abs(floatVariance) >= 0.005 && ` (${floatVariance > 0 ? "+" : ""}${floatVariance.toLocaleString()})`}</dd></div>
           <div><dt>Money in operation now vs at opening</dt><dd><strong>{amount(total)}</strong> vs {amount(opening)} ({total - opening >= 0 ? "+" : ""}{(total - opening).toLocaleString()})</dd></div>
         </dl>}
-        {variance && <FormField label="Why is there a difference? (required)" name="reason" required value={reason}
+        {variance && <FormField label="Reason for the difference" name="reason" required value={reason}
           onChange={(event) => setReason(event.target.value)} />}
         <div className="actionRow">
           <button>Close shift</button>
@@ -398,7 +398,7 @@ export function MpesaDashboardPage() {
         : "Cash brought into the agency drawer. Say where it came from: another part's money, such as the shop's, is lent to the agency and owed back to it until you return it; money from outside the business is the owner's money put in.",
       confirmButtonText: "Record transaction",
       fields: [
-        { name: "source", label: "Where the money came from", type: "select", required: true,
+        { name: "source", label: "Paid from", type: "select", required: true,
           options: sourceChoices(dashboard.sources, amount, { withDrawer: topUp }) },
         { name: "amount", label: topUp ? "Float bought" : "Cash received", type: "number", required: true },
         ...(topUp ? [{ name: "already", label: "Is this money already in the float?", type: "select", value: "NO",
@@ -562,7 +562,7 @@ export function MpesaDashboardPage() {
           </label>
           <CashCounter count={openingCount} onChange={setOpeningCount} legend="Opening cash: the agency's own cash" />
           <FormField
-            label="Opening float: the agency's own float"
+            label="Opening float"
             name="opening_float"
             type="number"
             min="0"
@@ -572,7 +572,7 @@ export function MpesaDashboardPage() {
             onChange={(event) => setOpeningFloat(event.target.value)}
           />
           {!employee && <><FormField
-            label={`Commission balance now (${businessCurrency()})`}
+            label={`Commission balance (${businessCurrency()})`}
             name="commission_balance"
             type="number"
             inputMode="decimal"

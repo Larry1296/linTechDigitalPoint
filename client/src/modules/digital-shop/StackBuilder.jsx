@@ -106,7 +106,7 @@ export function StackBuilder({ zones, initialZone, onCreated, onCancel }) {
             />
           </label>
           <label>
-            Primary merchandise category (optional)
+            Main category (optional)
             <select value={categoryIds[0] || ""} onChange={(event) => setCategoryIds(event.target.value ? [Number(event.target.value), ...categoryIds.slice(1)] : [])}>
               <option value="">Assign later in rack settings</option>
               {categories.filter((category) => category.active).map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}
@@ -114,7 +114,7 @@ export function StackBuilder({ zones, initialZone, onCreated, onCancel }) {
           </label>
           <p className="muted">Configure the physical rack first. Assign merchandise categories now or later from the rack editor before receiving stock.</p>
           <label>
-            Additional allowed categories
+            Other categories
             <select multiple value={categoryIds.slice(1).map(String)} onChange={(event) => setCategoryIds([categoryIds[0], ...Array.from(event.target.selectedOptions, (option) => Number(option.value))])}>
               {categories.filter((category) => category.active && category.id !== categoryIds[0]).map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}
             </select>

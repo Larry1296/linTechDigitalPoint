@@ -73,7 +73,7 @@ it("confirms a repayment, asking for the M-Pesa code when paid by M-Pesa", async
   render(<MoneyLentPage />);
   const mary = (await screen.findByRole("heading", { name: "Mary Achieng" })).closest("li");
   fireEvent.click(within(mary).getByRole("button", { name: "Record repayment" }));
-  expect(within(mary).getByLabelText(/Amount paid back/)).toHaveValue(5000);
+  expect(within(mary).getByLabelText(/Paid back/)).toHaveValue(5000);
   fireEvent.change(within(mary).getByLabelText("Received by"), { target: { value: "MPESA" } });
   expect(within(mary).getByLabelText("M-Pesa code")).toBeRequired();
   fireEvent.change(within(mary).getByLabelText("M-Pesa code"), { target: { value: "QWE123RTY" } });

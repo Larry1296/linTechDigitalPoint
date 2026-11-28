@@ -213,7 +213,7 @@ function SetupWizard({ catalogue, user, refresh }) {
 
     {current === "business" && <section className="setupPanel">
       <label>Business name<TextBox value={name} onChange={(e) => setName(e.target.value)} maxLength={160} placeholder="e.g. Fresh Cuts Barbershop" autoFocus /></label>
-      <label>Describe your business in your own words
+      <label>What it does
         <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1000} rows={4}
           placeholder="What you sell or do, for whom, and anything else you run alongside it. e.g. “A cyber with printing and typing, we sell phone accessories and run an M-Pesa agency.”" />
       </label>
@@ -232,7 +232,7 @@ function SetupWizard({ catalogue, user, refresh }) {
     {current === "does" && <section className="setupPanel">
       {suggestion?.matches?.length > 0 && !modulesEdited && <p className="setupHint" role="status"><Sparkles size={16} aria-hidden="true" /> We ticked what businesses like
         {" "}{suggestion.matches.map((match) => match.label).join(", ").replace(/, ([^,]*)$/, " and $1")} usually use. Change anything that is not how you work.</p>}
-      <label>What do you call your kind of business?<TextBox value={businessType} maxLength={100} placeholder="e.g. Car hire, Poultry farm, Cyber & M-Pesa shop"
+      <label>Business type<TextBox value={businessType} maxLength={100} placeholder="e.g. Car hire, Poultry farm, Cyber & M-Pesa shop"
         onChange={(e) => { typeEdited.current = true; setBusinessType(e.target.value); }} /></label>
       <fieldset className="choiceGroup">
         <legend>What does your business do to earn money? <small>Tick all that apply.</small></legend>
@@ -308,7 +308,7 @@ function SetupWizard({ catalogue, user, refresh }) {
     </section>}
 
     {current === "place" && <section className="setupPanel setupGrid">
-      <label className="wide">First branch or shop name<TextBox value={details.branch_name} onChange={setDetail("branch_name")} maxLength={160} /></label>
+      <label className="wide">Shop name<TextBox value={details.branch_name} onChange={setDetail("branch_name")} maxLength={160} /></label>
       <label>Phone<input value={details.phone} onChange={setDetail("phone")} type="tel" maxLength={40} placeholder="0712 345 678" /></label>
       <label>Email<input value={details.email} onChange={setDetail("email")} type="email" placeholder="hello@yourbusiness.com" /></label>
       <label className="wide">Address or location<TextBox value={details.address} onChange={setDetail("address")} maxLength={500} placeholder="Street, market or town" /></label>

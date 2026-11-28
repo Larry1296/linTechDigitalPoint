@@ -50,7 +50,7 @@ it("shows the receipt in the business's own name and sends it on WhatsApp", asyn
   expect(within(doc).getByText("Karibu tena!")).toBeInTheDocument();
   expect(within(doc).queryByText(/LinTech/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Send on WhatsApp" }));
-  fireEvent.change(screen.getByLabelText("Customer's WhatsApp number"), { target: { value: "0712 345 678" } });
+  fireEvent.change(screen.getByLabelText("WhatsApp number"), { target: { value: "0712 345 678" } });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open WhatsApp" })); });
   expect(opened.location.href).toMatch(/^https:\/\/wa\.me\/254712345678\?text=/);
   expect(decodeURIComponent(opened.location.href)).toContain("https://app.example/r/tok_abcdefghijklmnopqrstuv");
@@ -72,7 +72,7 @@ it("emails the receipt and can turn the private link off again", async () => {
 it("warns about a mistyped WhatsApp number without opening WhatsApp", async () => {
   render(<ReceiptPanel saleId={7} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Send on WhatsApp" }));
-  fireEvent.change(screen.getByLabelText("Customer's WhatsApp number"), { target: { value: "0712" } });
+  fireEvent.change(screen.getByLabelText("WhatsApp number"), { target: { value: "0712" } });
   fireEvent.click(screen.getByRole("button", { name: "Open WhatsApp" }));
   expect(screen.getByRole("alert")).toHaveTextContent("Check the phone number.");
   expect(window.open).not.toHaveBeenCalled();

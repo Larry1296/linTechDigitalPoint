@@ -46,15 +46,15 @@ it("records income from one Service list of every service (under its group), the
   fireEvent.change(within(form).getByLabelText("Service"), { target: { value: "4" } });
   fireEvent.change(within(form).getByLabelText("Price option"), { target: { value: "42" } });
   fireEvent.change(within(form).getByLabelText("How many pages"), { target: { value: "10" } });
-  expect(within(form).getByLabelText(/Amount charged/)).toHaveValue(150);
-  expect(within(form).getByLabelText(/Amount charged/)).toHaveAttribute("readonly");  // fixed price for staff
+  expect(within(form).getByLabelText(/^Amount/)).toHaveValue(150);
+  expect(within(form).getByLabelText(/^Amount/)).toHaveAttribute("readonly");  // fixed price for staff
   fireEvent.change(within(form).getByLabelText("Price option"), { target: { value: "41" } });
   fireEvent.change(within(form).getByLabelText("How many pages"), { target: { value: "10" } });
   expect(within(form).getByText(/^KSh 10 per page, can go down to KSh 8/)).toHaveTextContent("KSh 100 in all");
-  fireEvent.change(within(form).getByLabelText(/Amount charged/), { target: { value: "70" } });
+  fireEvent.change(within(form).getByLabelText(/^Amount/), { target: { value: "70" } });
   expect(within(form).getByText("The lowest for this is KSh 80.")).toBeInTheDocument();
   expect(within(form).getByRole("button", { name: "Charge" })).toBeDisabled();
-  fireEvent.change(within(form).getByLabelText(/Amount charged/), { target: { value: "85" } });
+  fireEvent.change(within(form).getByLabelText(/^Amount/), { target: { value: "85" } });
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Charge KSh 85" })); });
   const [path, options] = api.mock.calls.find(([, o]) => o?.method === "POST");
   expect(path).toBe("/api/v1/cyber/income/checkout/");
@@ -65,8 +65,8 @@ it("asks for the amount when a service has no price yet, and lists revenue by gr
   const form = await overview();
   fireEvent.change(within(form).getByLabelText("Service"), { target: { value: "7" } });
   expect(within(form).queryByLabelText("Price option")).toBeNull();
-  expect(within(form).getByLabelText(/Amount charged/)).toHaveAttribute("placeholder", "Type the amount");
-  fireEvent.change(within(form).getByLabelText(/Amount charged/), { target: { value: "200" } });
+  expect(within(form).getByLabelText(/^Amount/)).toHaveAttribute("placeholder", "Type the amount");
+  fireEvent.change(within(form).getByLabelText(/^Amount/), { target: { value: "200" } });
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Charge KSh 200" })); });
   expect(JSON.parse(api.mock.calls.find(([, o]) => o?.method === "POST")[1].body)).toEqual(expect.objectContaining({ lines: [{ option_id: 71, quantity: "1", amount: "200" }] }));
   const row = screen.getByRole("link", { name: "Printing" }).closest("tr");
@@ -91,7 +91,7 @@ it("opens a service as a full page where the owner adds and edits price options"
   const add = screen.getByRole("form", { name: "Add price option" });
   fireEvent.change(within(add).getByLabelText("Option name"), { target: { value: "Bulk 50+ pages" } });
   fireEvent.change(within(add).getByLabelText(/^Price/), { target: { value: "7" } });
-  fireEvent.change(within(add).getByLabelText(/Your cost per unit/), { target: { value: "3" } });
+  fireEvent.change(within(add).getByLabelText(/Cost per unit/), { target: { value: "3" } });
   await act(async () => { fireEvent.click(within(add).getByRole("button", { name: "Add option" })); });
   const [path, options] = api.mock.calls.find(([, o]) => o?.method === "POST");
   expect(path).toBe("/api/v1/cyber/income/4/options/");
@@ -136,13 +136,13 @@ it("charges one customer's visit, colour printing with design for 30 and three A
   const first = within(form).getByRole("group", { name: "Service 1" });
   fireEvent.change(within(first).getByLabelText("Service"), { target: { value: "4" } });
   fireEvent.change(within(first).getByLabelText("Price option"), { target: { value: "43" } });
-  fireEvent.change(within(first).getByLabelText(/Amount charged/), { target: { value: "30" } });
+  fireEvent.change(within(first).getByLabelText(/^Amount/), { target: { value: "30" } });
   fireEvent.click(within(form).getByRole("button", { name: "+ Another item for this customer" }));
   const second = within(form).getByRole("group", { name: "Service 2" });
   fireEvent.change(within(second).getByLabelText("Service"), { target: { value: "9" } });
   fireEvent.change(within(second).getByLabelText("Price option"), { target: { value: "92" } });
   fireEvent.change(within(second).getByLabelText("How many items"), { target: { value: "3" } });
-  expect(within(second).getByLabelText(/Amount charged/)).toHaveValue(150);
+  expect(within(second).getByLabelText(/^Amount/)).toHaveValue(150);
   const summary = within(form).getByRole("list", { name: "This visit" });
   expect(summary).toHaveTextContent("Printing (Colour with design)KSh 30");
   expect(summary).toHaveTextContent("Lamination (A4) × 3KSh 150");
@@ -183,7 +183,7 @@ it("lets the owner add a service from the dropdowns; it is then picked on that l
   expect(path).toBe("/api/v1/cyber/income/");
   expect(JSON.parse(options.body)).toEqual(expect.objectContaining({ name: "Binding", category_id: 3, price_varies: true }));
   expect(within(form).getByLabelText("Service")).toHaveValue("12");
-  expect(within(form).getByLabelText(/Amount charged/)).toHaveAttribute("placeholder", "Type the amount");
+  expect(within(form).getByLabelText(/^Amount/)).toHaveAttribute("placeholder", "Type the amount");
   expect(screen.queryAllByRole("form", { name: "Create a new service" })).toHaveLength(0);
 });
 
@@ -234,7 +234,7 @@ it("lets the owner make a different amount typed at charging the price from now 
   fireEvent.change(within(form).getByLabelText("Service"), { target: { value: "9" } });
   fireEvent.change(within(form).getByLabelText("Price option"), { target: { value: "91" } });
   fireEvent.change(within(form).getByLabelText("How many items"), { target: { value: "2" } });
-  fireEvent.change(within(form).getByLabelText(/Amount charged/), { target: { value: "100" } });
+  fireEvent.change(within(form).getByLabelText(/^Amount/), { target: { value: "100" } });
   fireEvent.click(within(form).getByLabelText("Make KSh 50 per item the price for Lamination (ID card) from now on"));
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Charge KSh 100" })); });
   const posts = api.mock.calls.filter(([, o]) => o?.method === "POST");
@@ -246,7 +246,7 @@ it("charges a one-off different amount without changing the price when the box i
   perms.list = OWNER;
   const form = await overview();
   fireEvent.change(within(form).getByLabelText("Service"), { target: { value: "9" } });
-  fireEvent.change(within(form).getByLabelText(/Amount charged/), { target: { value: "40" } });
+  fireEvent.change(within(form).getByLabelText(/^Amount/), { target: { value: "40" } });
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Charge KSh 40" })); });
   expect(api.mock.calls.filter(([, o]) => o?.method === "POST").map(([path]) => path)).toEqual(["/api/v1/cyber/income/checkout/"]);
 });

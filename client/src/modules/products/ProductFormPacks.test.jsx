@@ -13,8 +13,8 @@ it("adds paper sold 2 sheets for 5: the price is per pack and a ream counted in 
   fireEvent.change(screen.getByLabelText("One piece is called"), { target: { value: "sheet" } });
   expect(screen.getByLabelText("Variant")).toHaveValue("Pack of 2 sheets");
   fireEvent.change(screen.getByLabelText("Selling price for one pack of 2 sheets"), { target: { value: "5" } });
-  fireEvent.change(screen.getByLabelText("How many sheets you have now"), { target: { value: "500" } });
-  fireEvent.change(screen.getByLabelText("Buying price for one sheet"), { target: { value: "0.90" } });
+  fireEvent.change(screen.getByLabelText("In stock (sheets)"), { target: { value: "500" } });
+  fireEvent.change(screen.getByLabelText("Buying price (one sheet)"), { target: { value: "0.90" } });
   expect(screen.getByText("= 250 packs of 2, bought at 1.8 a pack.")).toBeInTheDocument();
   await act(async () => { fireEvent.submit(screen.getByRole("button", { name: "Create Product" }).closest("form")); });
   const sent = api.mock.calls.find(([path]) => path.includes("create-with-stock"))[1].body;

@@ -19,7 +19,7 @@ it("adds stock already in the shop as opening stock: no supplier, and an unknown
   expect(screen.queryByLabelText("Supplier")).not.toBeInTheDocument();
   expect(screen.queryByText("Delivery and other costs")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Pick Omo" }));
-  fireEvent.change(screen.getByLabelText("How many you have now"), { target: { value: "12" } });
+  fireEvent.change(screen.getByLabelText("In stock"), { target: { value: "12" } });
   await add();
   expect(sent()).toMatchObject({ document_status: "OPENING_BALANCE", lines: [{ variant_id: 7, received_quantity: "12", uncosted: true, placements: [] }] });
   expect(sent().payment).toBeUndefined();
@@ -27,8 +27,8 @@ it("adds stock already in the shop as opening stock: no supplier, and an unknown
 
   api.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Pick Omo" }));
-  fireEvent.change(screen.getByLabelText("How many you have now"), { target: { value: "3" } });
-  fireEvent.change(screen.getByLabelText(/Buying price for one/), { target: { value: "110" } });
+  fireEvent.change(screen.getByLabelText("In stock"), { target: { value: "3" } });
+  fireEvent.change(screen.getByLabelText(/Buying price/), { target: { value: "110" } });
   await add();
   expect(sent().lines[0]).toEqual({ variant_id: 7, received_quantity: "3", unit_cost: "110", placements: [] });
 });

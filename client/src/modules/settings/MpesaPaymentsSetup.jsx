@@ -102,16 +102,16 @@ export function MpesaPaymentsSetup({ intro = true }) {
         <div className="mpesaFields">
           {till ? <>
             <label>Till number<TextBox value={form.till_number} onChange={set("till_number")} inputMode="numeric" required maxLength={10} placeholder="e.g. 9876543" /></label>
-            <label>Store number (head office number)<TextBox value={form.shortcode} onChange={set("shortcode")} inputMode="numeric" required maxLength={10} placeholder="On your till registration letter" /></label>
+            <label>Store number<TextBox value={form.shortcode} onChange={set("shortcode")} inputMode="numeric" required maxLength={10} placeholder="On your till registration letter" /></label>
           </> : <>
             <label>Paybill number<TextBox value={form.shortcode} onChange={set("shortcode")} inputMode="numeric" required maxLength={10} placeholder="e.g. 522522" /></label>
-            <label>Account number customers pay to (optional)<TextBox value={form.account_reference} onChange={set("account_reference")} maxLength={12} placeholder="Blank: the sale number" /></label>
+            <label>Account number (optional)<TextBox value={form.account_reference} onChange={set("account_reference")} maxLength={12} placeholder="Blank: the sale number" /></label>
           </>}
           <label>Consumer Key<TextBox value={form.consumer_key} onChange={set("consumer_key")} autoComplete="off" spellCheck={false}
             required={!setup.consumer_key_hint} placeholder={setup.consumer_key_hint ? `Saved (${setup.consumer_key_hint}). Leave blank to keep` : "From your Daraja app"} /></label>
           <label>Consumer Secret<input type="password" value={form.consumer_secret} onChange={set("consumer_secret")} autoComplete="new-password"
             required={!setup.has_consumer_secret} placeholder={setup.has_consumer_secret ? "Saved. Leave blank to keep" : "From your Daraja app"} /></label>
-          <label>Lipa na M-Pesa Online passkey<input type="password" value={form.passkey} onChange={set("passkey")} autoComplete="new-password"
+          <label>Passkey<input type="password" value={form.passkey} onChange={set("passkey")} autoComplete="new-password"
             required={!setup.has_passkey} placeholder={setup.has_passkey ? "Saved. Leave blank to keep" : "Emailed by Safaricom after Go Live"} /></label>
           <label>Mode<select value={form.environment} onChange={set("environment")}>
             <option value="PRODUCTION">Live (real money)</option>

@@ -35,7 +35,7 @@ const createBody = () => JSON.parse(api.mock.calls.find(([path]) => path === "/a
 const next = async () => { await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Continue" })); }); };
 const describe = async (name, words, size) => {
   fireEvent.change(await screen.findByLabelText("Business name"), { target: { value: name } });
-  fireEvent.change(screen.getByLabelText("Describe your business in your own words"), { target: { value: words } });
+  fireEvent.change(screen.getByLabelText("What it does"), { target: { value: words } });
   if (size) fireEvent.click(screen.getByRole("button", { name: new RegExp(size) }));
   await next();
 };
@@ -68,13 +68,13 @@ it("sets up a barbershop from the owner's own words, with the ticks and price li
 
   expect(screen.getByRole("heading", { name: "What it does" })).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent("We ticked what businesses like Barbershop usually use.");
-  expect(screen.getByLabelText("What do you call your kind of business?")).toHaveValue("Barbershop");
+  expect(screen.getByLabelText("Business type")).toHaveValue("Barbershop");
   expect(ticked(/^Do work or services for customers/)).toBe(true);
   expect(ticked(/^Sell products I keep in stock/)).toBe(false);
   expect(ticked(/^Reports/)).toBe(true);
   // A one-person shop does not need reports on this plan: untick it.
   fireEvent.click(screen.getByRole("button", { name: /^Reports/ }));
-  fireEvent.change(screen.getByLabelText("What do you call your kind of business?"), { target: { value: "Kinyozi" } });
+  fireEvent.change(screen.getByLabelText("Business type"), { target: { value: "Kinyozi" } });
   await next();
 
   expect(screen.getByRole("heading", { name: "Your starter list" })).toBeInTheDocument();
@@ -111,7 +111,7 @@ it("sets up a business no list has, exactly as the owner defines it", async () =
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
   await next();
   expect(screen.getByRole("alert")).toHaveTextContent("Say what you call your kind of business, in your own words.");
-  fireEvent.change(screen.getByLabelText("What do you call your kind of business?"), { target: { value: "Car hire & airport transfers" } });
+  fireEvent.change(screen.getByLabelText("Business type"), { target: { value: "Car hire & airport transfers" } });
   await next();
   expect(screen.getByRole("alert")).toHaveTextContent("Tick at least one thing your business does to earn money.");
   fireEvent.click(screen.getByRole("button", { name: /^Do work or services for customers/ }));
@@ -163,7 +163,7 @@ it("resumes where the owner stopped after the page reloads, and forgets the draf
 it("sets up an M-Pesa agent with only the agency, without stock or a till", async () => {
   render(<MemoryRouter><BusinessSetupPage /></MemoryRouter>);
   await describe("Juma Agency", "");
-  fireEvent.change(screen.getByLabelText("What do you call your kind of business?"), { target: { value: "M-Pesa agent" } });
+  fireEvent.change(screen.getByLabelText("Business type"), { target: { value: "M-Pesa agent" } });
   fireEvent.click(screen.getByRole("button", { name: /^Run an M-Pesa agency/ }));
   fireEvent.click(screen.getByRole("button", { name: /^Expenses/ }));
   await next();

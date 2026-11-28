@@ -96,7 +96,7 @@ export function SubscriptionPage() {
     <SubscriptionStatus subscription={subscription} />
     {subscription.complimentary ? <p className="muted">This business is on a free platform plan with every feature. No payment is ever needed.</p> : <>
       <div className="billingPhone">
-        <label>M-Pesa number for the payment prompt
+        <label>M-Pesa number
           <span className="billingPhoneInput"><Smartphone size={18} aria-hidden="true" />
             <input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0712 345 678" maxLength={20} />
           </span>

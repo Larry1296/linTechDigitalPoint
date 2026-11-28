@@ -19,7 +19,7 @@ const rows = [
 
 function choose() {
   const file = new File(["x"], "products.xlsx");
-  fireEvent.change(screen.getByLabelText("Completed template (.xlsx)"), { target: { files: [file] } });
+  fireEvent.change(screen.getByLabelText("Template file (.xlsx)"), { target: { files: [file] } });
 }
 
 it("reviews the file first, then imports every row on confirmation", async () => {

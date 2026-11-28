@@ -160,13 +160,13 @@ export function QuickReceivePage({ defaultSource = "PURCHASE" }) {
     </p>}
     <form onSubmit={submit}>
       {size > 1 && <p className="muted" role="note">This item is sold in packs of {size} {piece}. Enter {piece} here; they are kept as packs.</p>}
-      <label>{opening ? (already > 0 ? `How many more ${piece} to add`.replace("  ", " ") : `How many ${piece} you have now`.replace("  ", " ")) : size > 1 ? `How many ${piece} arrived` : "Quantity received"}<input type="number" min="0.001" step="0.001" required ref={quantityBox} value={quantity} onChange={(e) => setQuantity(e.target.value)} /></label>
+      <label>{opening ? (already > 0 ? (piece.trim() ? `Add (${piece.trim()})` : "Add") : (piece.trim() ? `In stock (${piece.trim()})` : "In stock")) : size > 1 ? `Arrived (${piece})` : "Quantity received"}<input type="number" min="0.001" step="0.001" required ref={quantityBox} value={quantity} onChange={(e) => setQuantity(e.target.value)} /></label>
       {size > 1 && Number(quantity) > 0 && <small className="muted" role="status">= {packs} packs of {size}{cost !== "" && Number(cost) > 0 ? `, bought at ${packCost} a pack` : ""}.</small>}
-      {!quick && <label>{size > 1 ? `Buying price for one ${piece.replace(/s$/, "")}${opening ? " (if you know it)" : ""}` : opening ? "Buying price for one (if you know it)" : "Buying price for one"}
+      {!quick && <label>{size > 1 ? `Buying price (one ${piece.replace(/s$/, "")}${opening ? ", optional" : ""})` : opening ? "Buying price (optional)" : "Buying price"}
         <input type="number" min={opening ? "0" : "0.01"} step="0.01" required={!opening} value={cost} onChange={(e) => setCost(e.target.value)} placeholder={opening ? "Leave empty if unknown" : undefined} />
       </label>}
       {opening && <small className="muted">Unknown buying price? Leave it empty. The stock can still be sold; it is marked cost pending until you add the price, so profit is not guessed.</small>}
-      {quick && prefilled.unit_cost == null && <label>{size > 1 ? `Buying price for one ${piece.replace(/s$/, "")}` : "Buying price for one"}
+      {quick && prefilled.unit_cost == null && <label>{size > 1 ? `Buying price (one ${piece.replace(/s$/, "")})` : "Buying price"}
         <input type="number" min="0.01" step="0.01" required value={cost} onChange={(e) => setCost(e.target.value)} /></label>}
       {quick && !prefilled.supplier_name && <SupplierPicker value={details.supplier_name} onChange={(supplier_name) => setDetails({ ...details, supplier_name })} />}
       {quick && details.document_status !== "NO_DOCUMENT" && <ReceiptDocumentFields details={details} onChange={setDetails} />}

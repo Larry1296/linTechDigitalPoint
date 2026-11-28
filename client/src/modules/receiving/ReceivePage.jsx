@@ -322,7 +322,7 @@ export function ReceivePage() {
             </div>
           )}
           <label>
-            Merchandise category from configured racks
+            Category
             <select
               value={categoryId}
               onChange={(e) => setCategoryId(e.target.value)}
@@ -391,7 +391,7 @@ export function ReceivePage() {
                   )}
                 </div>
                 <label>
-                  Search product, SKU, barcode, brand or category
+                  Search products
                   <TextBox
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
@@ -463,7 +463,7 @@ export function ReceivePage() {
                     />
                   </label>
                   <label>
-                    Buying price per unit
+                    Buying price
                     <input
                       type="number"
                       min="0"
@@ -729,7 +729,7 @@ export function ReceivePage() {
               </select>
             </label>
             <FormField
-              label="Type (e.g. size or colour)"
+              label="Type (size, colour)"
               name="variant_name"
               value={newVariantName}
               onChange={(event) => setNewVariantName(event.target.value)}
@@ -755,7 +755,7 @@ export function ReceivePage() {
               required
             />
             <FormField
-              label="Lowest price (bargaining guide, optional)"
+              label="Lowest price (optional)"
               name="minimum_price"
               type="number"
               min="0"

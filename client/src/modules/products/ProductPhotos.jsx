@@ -97,7 +97,7 @@ export function ProductPhotos({
                 />
               </label>
               <label>
-                Lowest price (bargaining guide, optional)
+                Lowest price (optional)
                 <input name="minimum_price" type="number" min="0" step="0.01" />
               </label>
             </>

@@ -96,7 +96,7 @@ async function form() {
   fireEvent.click(
     await screen.findByRole("button", { name: "Correct receipt line" }),
   );
-  fireEvent.change(screen.getByLabelText("Buying price per unit (KSh)"), {
+  fireEvent.change(screen.getByLabelText("Buying price (KSh)"), {
     target: { value: "80" },
   });
   fireEvent.change(screen.getByLabelText("Correction reason"), {
@@ -114,7 +114,7 @@ it("opens receipt history and its selected receipt", async () => {
 });
 it("requires reason, reviews old/new values, confirms 3 × 80 and shows immutable history", async () => {
   await form();
-  expect(screen.queryByLabelText("Received quantity")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Quantity")).not.toBeInTheDocument();
   const comparison = screen.getByRole("table");
   expect(within(comparison).getByText("KSh 480.00")).toBeVisible();
   expect(within(comparison).getByText("KSh 240.00")).toBeVisible();
@@ -162,13 +162,13 @@ it("supports variant selection and explicitly enabled quantity correction", asyn
   await screen.findByRole("option", {
     name: "Amaya charging cable — Black · BLACK",
   });
-  fireEvent.change(screen.getByLabelText("Selected product variant"), {
+  fireEvent.change(screen.getByLabelText("Product"), {
     target: { value: "8" },
   });
   fireEvent.click(
     screen.getByLabelText("Correct received quantity (only if necessary)"),
   );
-  fireEvent.change(screen.getByLabelText("Received quantity"), {
+  fireEvent.change(screen.getByLabelText("Quantity"), {
     target: { value: "2" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Review correction" }));
@@ -191,7 +191,7 @@ it("shows reversal/stale errors and keeps the review open", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "A reversal workflow is required.",
   );
-  expect(screen.getByLabelText("Buying price per unit (KSh)")).toHaveValue(80);
+  expect(screen.getByLabelText("Buying price (KSh)")).toHaveValue(80);
 });
 it("hides correction controls without change receipt permission", async () => {
   auth.user = { permissions: ["inventory.view_stockreceipt"] };

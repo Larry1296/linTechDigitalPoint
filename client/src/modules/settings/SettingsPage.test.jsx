@@ -94,7 +94,7 @@ it("lets anyone set their own lock PIN; a page PIN already set waits for the own
   renderAs("CASHIER");
   const card = (await screen.findByRole("heading", { name: "Lock PIN and private pages" })).closest("section");
   const fill = (pin, again = pin) => {
-    fireEvent.change(within(card).getByLabelText("New PIN (4 to 6 numbers)"), { target: { value: pin } });
+    fireEvent.change(within(card).getByLabelText("New PIN (4–6 digits)"), { target: { value: pin } });
     fireEvent.change(within(card).getByLabelText("New PIN again"), { target: { value: again } });
     fireEvent.change(within(card).getByLabelText("Your sign-in password"), { target: { value: "Sign-in-1" } });
   };
@@ -171,8 +171,8 @@ it("lets the owner describe the business in their own words and tick any tool", 
   const business = (await screen.findByRole("heading", { name: "Business details" })).closest("form");
   expect(within(business).queryByLabelText("How the business makes money")).not.toBeInTheDocument();
   expect(within(business).queryByLabelText("Kind of business")).not.toBeInTheDocument();
-  fireEvent.change(within(business).getByLabelText("What you call your kind of business"), { target: { value: "Duka & barber" } });
-  fireEvent.change(within(business).getByLabelText("What your business does, in your own words"), { target: { value: "A duka with a barber's chair at the back" } });
+  fireEvent.change(within(business).getByLabelText("Business type"), { target: { value: "Duka & barber" } });
+  fireEvent.change(within(business).getByLabelText("What it does"), { target: { value: "A duka with a barber's chair at the back" } });
   // A shop that also cuts hair ticks services alongside its stock; nothing is switched off.
   fireEvent.click(within(business).getByLabelText(/^Do work or services for customers/));
   fireEvent.click(within(business).getByRole("button", { name: "Save business details" }));
@@ -237,7 +237,7 @@ it("lets the owner tick an employee's work pages and reset their sign-in or PINs
 it("keeps letters out of a new PIN in Settings", async () => {
   renderAs("CASHIER");
   const card = (await screen.findByRole("heading", { name: "Lock PIN and private pages" })).closest("section");
-  const pin = within(card).getByLabelText("New PIN (4 to 6 numbers)");
+  const pin = within(card).getByLabelText("New PIN (4–6 digits)");
   pin.value = "12ab";
   fireEvent.input(pin);
   expect(pin).toHaveValue("12");

@@ -38,7 +38,7 @@ function PromiseForm({ start, saveLabel, onSave, onCancel, label }) {
           value={form.phone} onChange={set("phone")} autoFocus={Boolean(onCancel)} /></label>
         <label>Name <small className="muted">(if they gave it)</small><input maxLength={120} autoComplete="off" placeholder="e.g. Wanjiru"
           value={form.customer_name} onChange={set("customer_name")} /></label>
-        <label className="promiseWide">What they are looking for<input required maxLength={300} autoComplete="off" placeholder="e.g. iPhone 13 screen protectors"
+        <label className="promiseWide">Item wanted<input required maxLength={300} autoComplete="off" placeholder="e.g. iPhone 13 screen protectors"
           value={form.wanted} onChange={set("wanted")} /></label>
         <label className="promiseWide">What you promised<input required maxLength={300} autoComplete="off" placeholder="e.g. Check with the supplier and call back"
           value={form.promised} onChange={set("promised")} /></label>

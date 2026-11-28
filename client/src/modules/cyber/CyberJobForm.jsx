@@ -119,7 +119,7 @@ export function CyberJobForm({ services, onSave }) {
         defaultValue="0"
       />
       <label>
-        Operational notes only
+        Notes
         <TextArea
           name="notes"
           placeholder="Do not record passwords, PINs, OTPs, or document contents."

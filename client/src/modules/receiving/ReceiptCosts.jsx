@@ -62,7 +62,7 @@ export function ReceiptDocumentFields({ details, onChange }) {
   const set = (changes) => onChange({ ...details, ...changes });
   const noDocument = details.document_status === "NO_DOCUMENT";
   return <>
-    <label>Supplier invoice / delivery note number
+    <label>Invoice or delivery note no.
       <TextBox value={details.external_reference} disabled={noDocument} required={!noDocument}
         onChange={(e) => set({ external_reference: e.target.value })} placeholder={noDocument ? "A reference will be created" : "e.g. INV-2041"} />
     </label>

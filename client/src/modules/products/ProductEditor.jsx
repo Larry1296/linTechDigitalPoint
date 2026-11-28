@@ -19,7 +19,7 @@ const labels = {
   variant_active: "Sell this type at the till",
   ecommerce_visible: "Show in the online shop",
   online_orderable: "Can be ordered online",
-  variant_name: "Type (e.g. size or colour)",
+  variant_name: "Type (size, colour)",
   sku: "SKU",
   barcode: "Barcode",
   selling_price: "Selling price",
@@ -268,7 +268,7 @@ export function ProductEditor({ product, focusVariantId, onSaved, onDeleted, onC
               <p className="formNotice formNoticeWarning" role="status">{serviceCostWarning(variant.selling_price, variant.service_cost)}</p>}
             {!isService && canSeeCost && variant.id in latestLot && (
               <label>
-                Buying price (BP)
+                Buying price
                 <input type="number" min="0.01" step="0.01" placeholder="Not recorded" disabled={latestLot[variant.id] ? !latestLot[variant.id].can_correct : false}
                   value={bp[variant.id] ?? ""} onChange={(e) => setBp({ ...bp, [variant.id]: e.target.value })} />
                 {!latestLot[variant.id] && <small className="muted">No stock received yet: this is the cost of the stock you add below.</small>}
@@ -284,7 +284,7 @@ export function ProductEditor({ product, focusVariantId, onSaved, onDeleted, onC
         ))}
         {changedQty.length > 0 && (
           <label>
-            Why is the quantity changing?
+            Reason
             <select value={quantityReason} onChange={(e) => setQuantityReason(e.target.value)}>
               {QUANTITY_REASONS.map((reason) => <option key={reason}>{reason}</option>)}
             </select>
@@ -292,7 +292,7 @@ export function ProductEditor({ product, focusVariantId, onSaved, onDeleted, onC
         )}
         {(changedBp.length > 0 || changedQty.length > 0) && (
           <label>
-            Note (what happened)
+            Note
             <TextBox required={changedBp.length > 0} maxLength="200" value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. typed 150 instead of 1500" />
           </label>
         )}

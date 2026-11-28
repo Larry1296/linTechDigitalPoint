@@ -43,9 +43,9 @@ it("creates a missing category under a parent, and it is chosen for the product"
   fireEvent.change(screen.getByLabelText("New category name"), { target: { value: "Memory cards" } });
   fireEvent.change(screen.getByLabelText("Inside"), { target: { value: "30" } });
   // A sub-category uses its parent's rack unless another is chosen.
-  expect(within(screen.getByLabelText("Rack (physical shelf)")).getByRole("option", { name: "Same as its parent: PHONE ACCESSORIES" })).toBeInTheDocument();
+  expect(within(screen.getByLabelText("Category rack")).getByRole("option", { name: "Same as its parent: PHONE ACCESSORIES" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Add category" }));
-  await waitFor(() => expect(screen.getByLabelText(/Product category/)).toHaveValue("50"));
+  await waitFor(() => expect(screen.getByLabelText(/^Category/)).toHaveValue("50"));
   const [, request] = api.mock.calls.find(([path, options]) => path === "/api/v1/catalog/categories/" && options?.method === "POST");
   expect(JSON.parse(request.body)).toEqual({ name: "Memory cards", parent: 30, active: true });
   expect(screen.queryByLabelText("New category name")).not.toBeInTheDocument();
@@ -54,7 +54,7 @@ it("creates a missing category under a parent, and it is chosen for the product"
 it("a new top-level category needs a rack, chosen from the active racks", async () => {
   await open();
   fireEvent.change(screen.getByLabelText("New category name"), { target: { value: "Computer accessories" } });
-  const rack = screen.getByLabelText("Rack (physical shelf)");
+  const rack = screen.getByLabelText("Category rack");
   expect(within(rack).queryByRole("option", { name: /Old rack/ })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Add category" })).toBeDisabled();
   fireEvent.change(rack, { target: { value: "7" } });
@@ -67,7 +67,7 @@ it("a new top-level category needs a rack, chosen from the active racks", async 
 it("hides the rack choice without Shelf management, and New category without permission to add one", async () => {
   permissions = ["catalog.add_category"];
   await open();
-  expect(screen.queryByLabelText("Rack (physical shelf)")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Category rack")).not.toBeInTheDocument();
   expect(screen.getByText(/Only someone with Shelf management/)).toBeInTheDocument();
   permissions = [];
   render(<ProductForm zones={zones} onSaved={vi.fn()} />);

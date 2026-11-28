@@ -43,7 +43,7 @@ it("adds a chama step to registration when chama management is chosen", async ()
   await screen.findByRole("heading", { name: "Your business" });
   fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Mama Duka" } });
   await act(async () => { next(); });
-  fireEvent.change(screen.getByLabelText("What do you call your kind of business?"), { target: { value: "Duka" } });
+  fireEvent.change(screen.getByLabelText("Business type"), { target: { value: "Duka" } });
   fireEvent.click(screen.getByRole("button", { name: /^Sell products I keep in stock/ }));
   expect(screen.queryByRole("heading", { name: "Your chama" })).not.toBeInTheDocument();
   // The chama is something the owner looks after, kept apart from the business.
@@ -60,7 +60,7 @@ it("adds a chama step to registration when chama management is chosen", async ()
   expect(screen.getByRole("alert")).toHaveTextContent("Enter the chama's name.");
   fireEvent.change(screen.getByLabelText("Chama name"), { target: { value: "Wamama Chama" } });
   fireEvent.change(screen.getByLabelText(/Each member contributes/), { target: { value: "300" } });
-  fireEvent.change(screen.getByLabelText(/Fine for paying late/), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText(/Late fine/), { target: { value: "50" } });
   const ids = screen.getAllByLabelText("ID number");
   fireEvent.change(ids[0], { target: { value: "12345678" } });
   fireEvent.change(screen.getAllByLabelText("Full name")[1], { target: { value: "Mary Achieng" } });
@@ -73,12 +73,12 @@ it("adds a chama step to registration when chama management is chosen", async ()
   expect(screen.getAllByLabelText("Full name").map((input) => input.value)).toEqual(["Mary Achieng", "Larry Musau"]);
   // Give 100 every day; after a week one member receives, and the members agree who.
   fireEvent.change(screen.getByLabelText("How often"), { target: { value: "DAILY" } });
-  fireEvent.change(screen.getByLabelText(/Contributions in each turn/), { target: { value: "7" } });
+  fireEvent.change(screen.getByLabelText(/Contributions per turn/), { target: { value: "7" } });
   expect(screen.getByText(/7 means everyone gives every day for a week/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Members agree who receives next/ }));
-  fireEvent.change(screen.getByLabelText(/Who receives the first turn/), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText(/First to receive/), { target: { value: "1" } });
   fireEvent.click(screen.getByRole("button", { name: "Move Larry Musau up" }));  // the choice follows Larry's row
-  expect(screen.getByLabelText(/Who receives the first turn/)).toHaveValue("0");
+  expect(screen.getByLabelText(/First to receive/)).toHaveValue("0");
   next();
   next();
 

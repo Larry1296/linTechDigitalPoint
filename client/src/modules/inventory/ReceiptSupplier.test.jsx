@@ -26,7 +26,7 @@ it("shows what is owed and records a payment on the day it was paid, from where 
   fireEvent.click(screen.getByRole("button", { name: "I paid LYCOM MOBILE ACCESSORIES" }));
   expect(screen.getByLabelText("Amount paid (KSh)")).toHaveValue(760);
   fireEvent.change(screen.getByLabelText("Date paid"), { target: { value: "2026-10-14" } });
-  fireEvent.change(screen.getByLabelText("Where the money came from"), { target: { value: "OWNER" } });
+  fireEvent.change(screen.getByLabelText("Paid from"), { target: { value: "OWNER" } });
   fireEvent.click(screen.getByRole("button", { name: "Review payment" }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(confirmAction.mock.calls[0][0].text).toMatch(/drawer, till and bank stay as they are/);

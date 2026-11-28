@@ -605,14 +605,14 @@ function Rules({ chama, setChama, can }) {
       <FormField label={`${{ DAILY: "Daily", WEEKLY: "Weekly", MONTHLY: "Monthly" }[chama.frequency] || "Each"} contribution per member (${businessCurrency()})`}
         name="contribution_amount" type="number" min="0.01" step="0.01" required defaultValue={Number(chama.contribution_amount)} />
       <p className="muted">A new amount applies from the next contribution; contributions already due keep their amount.</p>
-      <FormField label="Days allowed to pay after it" name="grace_days" type="number" min="0" max="60" step="1" defaultValue={chama.grace_days} />
-      <FormField label={`Fine for paying late (${businessCurrency()})`} name="fine_amount" type="number" min="0" step="0.01" defaultValue={Number(chama.fine_amount)} />
+      <FormField label="Grace days" name="grace_days" type="number" min="0" max="60" step="1" defaultValue={chama.grace_days} />
+      <FormField label={`Late fine (${businessCurrency()})`} name="fine_amount" type="number" min="0" step="0.01" defaultValue={Number(chama.fine_amount)} />
       <FormField label="How often"><select name="frequency" defaultValue={chama.frequency} disabled={chama.schedule_locked}>{FREQUENCIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></FormField>
       {chama.payout_mode === "ROTATION" && <FormField label="Who receives next"><select name="turn_choice" defaultValue={chama.turn_choice}>
         <option value="ORDER">In the order the members are listed</option>
         <option value="AGREED">The members agree who receives next, each turn</option>
       </select></FormField>}
-      <FormField label="Contributions in each turn" name="periods_per_round" type="number" min="1" max="60" step="1" defaultValue={chama.periods_per_round} disabled={chama.turns_locked || chama.payout_mode !== "ROTATION"} />
+      <FormField label="Contributions per turn" name="periods_per_round" type="number" min="1" max="60" step="1" defaultValue={chama.periods_per_round} disabled={chama.turns_locked || chama.payout_mode !== "ROTATION"} />
       <FormField label="Notes (optional)"><TextArea name="notes" maxLength={2000} defaultValue={chama.notes} placeholder="e.g. agreed rules, meeting day, bank account" /></FormField>
     </fieldset>
     {chama.schedule_locked && <p className="muted">How often members contribute cannot change once contributions have started, because past records depend on it.</p>}

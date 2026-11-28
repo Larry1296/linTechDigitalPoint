@@ -47,7 +47,7 @@ it("shows every field after Change", async () => {
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Change" }));
   expect(screen.getByLabelText("Supplier")).toHaveValue("Luthuli Covers");
-  expect(screen.getByLabelText("Buying price for one")).toHaveValue(120);
+  expect(screen.getByLabelText("Buying price")).toHaveValue(120);
 });
 
 it("asks for the supplier too when none was recorded (an imported item)", async () => {
@@ -64,13 +64,13 @@ it("a product never delivered asks its buying price and supplier once, beside th
   await open();
   expect(screen.getByText(/asked this once/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Quantity received"), { target: { value: "2" } });
-  fireEvent.change(screen.getByLabelText("Buying price for one"), { target: { value: "180" } });
+  fireEvent.change(screen.getByLabelText("Buying price"), { target: { value: "180" } });
   fireEvent.change(screen.getByLabelText("Supplier"), { target: { value: "Oraimo shop" } });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Receive stock" })); });
   expect(JSON.parse(api.mock.calls.at(-1)[1].body)).toMatchObject({ supplier_name: "Oraimo shop",
     lines: [{ variant_id: 9, received_quantity: "2", unit_cost: "180", placements: [{ shelf_id: 31, quantity: "2" }] }] });
   // The next delivery of it asks only the quantity.
-  expect(screen.queryByLabelText("Buying price for one")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Buying price")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Supplier")).not.toBeInTheDocument();
 });
 

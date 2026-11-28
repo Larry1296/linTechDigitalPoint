@@ -100,7 +100,7 @@ function RepayForm({ loan, onSaved, onCancel }) {
   return (
     <form className="loanRepay" onSubmit={(event) => void submit(event)}>
       <fieldset disabled={busy} className="loanFields">
-        <FormField label={`Amount paid back (${businessCurrency()})`} name="amount" type="number" min="0.01" max={loan.outstanding} step="0.01"
+        <FormField label={`Paid back (${businessCurrency()})`} name="amount" type="number" min="0.01" max={loan.outstanding} step="0.01"
           defaultValue={Number(loan.outstanding)} required />
         <FormField label="Received by">
           <select name="method" value={method} onChange={(event) => setMethod(event.target.value)}>

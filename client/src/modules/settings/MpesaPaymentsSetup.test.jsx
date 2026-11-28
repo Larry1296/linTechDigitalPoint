@@ -6,7 +6,7 @@ import { api } from "../../core/api/client";
 vi.mock("../../core/api/client", async (original) => ({ ...(await original()), api: vi.fn() }));
 
 const REQUIREMENTS = [{ id: "number", label: "Your till or paybill number", help: "…" }, { id: "daraja", label: "A Safaricom Daraja account", help: "…" },
-  { id: "keys", label: "The app's Consumer Key and Consumer Secret", help: "…" }, { id: "passkey", label: "The Lipa na M-Pesa Online passkey", help: "…" }];
+  { id: "keys", label: "The app's Consumer Key and Consumer Secret", help: "…" }, { id: "passkey", label: "The Passkey", help: "…" }];
 const none = { kind: "NONE", ready: false, can_change: true, requirements: REQUIREMENTS, callback_ready: true, environment: "PRODUCTION" };
 beforeEach(() => vi.clearAllMocks());
 
@@ -19,12 +19,12 @@ it("lists what Safaricom needs for a till, saves it and says prompts are on", as
   expect(await screen.findByText("Manual M-Pesa only.")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: /^Till number/ }));
   expect(screen.getByRole("heading", { name: "What you need from Safaricom" })).toBeInTheDocument();
-  expect(screen.getByText("The Lipa na M-Pesa Online passkey")).toBeInTheDocument();
+  expect(screen.getByText("The Passkey")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Till number"), { target: { value: "9876543" } });
-  fireEvent.change(screen.getByLabelText("Store number (head office number)"), { target: { value: "5123456" } });
+  fireEvent.change(screen.getByLabelText("Store number"), { target: { value: "5123456" } });
   fireEvent.change(screen.getByLabelText("Consumer Key"), { target: { value: "key-1234" } });
   fireEvent.change(screen.getByLabelText("Consumer Secret"), { target: { value: "secret" } });
-  fireEvent.change(screen.getByLabelText("Lipa na M-Pesa Online passkey"), { target: { value: "pass" } });
+  fireEvent.change(screen.getByLabelText("Passkey"), { target: { value: "pass" } });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save and check with Safaricom" })); });
   expect(JSON.parse(api.mock.calls.find(([, o]) => o?.method === "PUT")[1].body)).toEqual(expect.objectContaining(
     { kind: "TILL", till_number: "9876543", shortcode: "5123456", consumer_key: "key-1234", passkey: "pass", environment: "PRODUCTION" }));

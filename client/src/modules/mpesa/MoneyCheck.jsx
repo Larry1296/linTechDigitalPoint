@@ -51,7 +51,7 @@ export function MoneyCheckForm({ dashboard, surprise, onCount, onCancel }) {
       <p className="muted">Count the agency's cash and read its float off the M-Pesa line. Carry on serving customers once it is recorded; the shift stays open.</p>
       <fieldset disabled={busy}>
         <CashCounter count={count} onChange={setCount} legend="Count the agency's own cash" />
-        <FormField label="The agency's float on the M-Pesa line" name="actual_float" type="number" min="0" step="0.01" required
+        <FormField label="Float on the line" name="actual_float" type="number" min="0" step="0.01" required
           value={float} onChange={(event) => setFloat(event.target.value)} />
         {employee ? <p className="muted">Count carefully: the business owner checks your count against the records.</p> : <dl className="reportPosition">
           <div><dt>Money in operation: counted vs records</dt><dd><strong>{amount(total)}</strong> vs {amount(expected)}{float !== "" && difference !== 0 && ` (${signed(difference)})`}</dd></div>
@@ -59,7 +59,7 @@ export function MoneyCheckForm({ dashboard, surprise, onCount, onCancel }) {
           <div><dt>Float: entered vs records</dt><dd>{amount(float)} vs {amount(dashboard.float)}</dd></div>
         </dl>}
         {splitOff && <p className="formNotice" role="status">The total agrees, but the cash and float are split differently from the records: a deposit or withdrawal may not be recorded, or recorded the wrong way round.</p>}
-        {differs && <FormField label="Why is the total different? (required)" name="reason" required value={reason}
+        {differs && <FormField label="Reason for the difference" name="reason" required value={reason}
           onChange={(event) => setReason(event.target.value)} />}
         <div className="actionRow">
           <button>Record the count</button>

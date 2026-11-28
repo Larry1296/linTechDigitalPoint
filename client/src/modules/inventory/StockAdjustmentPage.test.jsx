@@ -79,7 +79,7 @@ async function form(count = "4") {
   fireEvent.change(screen.getByLabelText("Compartment"), {
     target: { value: "1" },
   });
-  fireEvent.change(await screen.findByLabelText("Physical counted quantity"), {
+  fireEvent.change(await screen.findByLabelText("Counted"), {
     target: { value: count },
   });
   fireEvent.change(screen.getByLabelText("Reason"), {
@@ -122,7 +122,7 @@ it("blocks negative counts and requires a reason", async () => {
   expect(
     screen.getByRole("button", { name: "Review and post adjustment" }),
   ).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Physical counted quantity"), {
+  fireEvent.change(screen.getByLabelText("Counted"), {
     target: { value: "4" },
   });
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "" } });
@@ -142,7 +142,7 @@ it("keeps the count after rejection and reports the server conflict", async () =
     screen.getByRole("button", { name: "Review and post adjustment" }),
   );
   expect(await screen.findByRole("alert")).toHaveTextContent("Stock changed");
-  expect(screen.getByLabelText("Physical counted quantity")).toHaveValue(4);
+  expect(screen.getByLabelText("Counted")).toHaveValue(4);
   expect(screen.queryByText(/Stock change #1 saved/)).not.toBeInTheDocument();
 });
 it("denies unauthorized staff without fetching stock", () => {
@@ -191,10 +191,10 @@ it("says why the adjustment cannot be posted yet", async () => {
   const button = screen.getByRole("button", { name: "Review and post adjustment" });
   expect(button).toBeDisabled();
   expect(button).toHaveAccessibleDescription("The count matches the system quantity (2), so there is nothing to adjust.");
-  fireEvent.change(screen.getByLabelText("Physical counted quantity"), { target: { value: "5" } });
+  fireEvent.change(screen.getByLabelText("Counted"), { target: { value: "5" } });
   fireEvent.change(screen.getByLabelText("Which delivery"), { target: { value: "" } });
   expect(button).toHaveAccessibleDescription("Enter what one found item cost, or choose which delivery it belongs to.");
-  fireEvent.change(screen.getByLabelText(/Found stock unit cost/), { target: { value: "30" } });
+  fireEvent.change(screen.getByLabelText(/Unit cost/), { target: { value: "30" } });
   expect(button).toBeEnabled();
   expect(screen.queryByText(/nothing to adjust|unit cost, or/)).not.toBeInTheDocument();
 });
@@ -204,7 +204,7 @@ it("suggests matching items with live stock from the first letter typed", async 
       <StockAdjustmentPage />
     </MemoryRouter>,
   );
-  fireEvent.change(screen.getByRole("combobox", { name: "Find the item to adjust" }), {
+  fireEvent.change(screen.getByRole("combobox", { name: "Item" }), {
     target: { value: "a" },
   });
   const option = await screen.findByRole("option", { name: /Amaya — Type-B/ });
@@ -238,11 +238,11 @@ it("lists every place the item is stored, prefills the count and adjusts unplace
   expect(await screen.findByText(/5 in the system in total/)).toBeInTheDocument();
   const unplaced = screen.getByRole("radio", { name: /Not assigned to a shelf · 3 in system/ });
   expect(unplaced).toBeChecked();
-  expect(await screen.findByLabelText("Physical counted quantity")).toHaveValue(3);
+  expect(await screen.findByLabelText("Counted")).toHaveValue(3);
   fireEvent.click(screen.getByRole("radio", { name: /Compartment 1 · 2 in system/ }));
-  await waitFor(() => expect(screen.getByLabelText("Physical counted quantity")).toHaveValue(2));
+  await waitFor(() => expect(screen.getByLabelText("Counted")).toHaveValue(2));
   fireEvent.click(unplaced);
-  fireEvent.change(screen.getByLabelText("Physical counted quantity"), { target: { value: "0" } });
+  fireEvent.change(screen.getByLabelText("Counted"), { target: { value: "0" } });
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Data-entry correction" } });
   expect(screen.getByText("Adjustment: -3")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Review and post adjustment" }));

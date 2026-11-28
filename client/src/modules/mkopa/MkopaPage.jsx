@@ -199,13 +199,13 @@ function SellForm({ phones, seeMoney, onSaved, onCancel }) {
             {selling.map((p) => <option key={p.id} value={p.id}>{p.name}{p.tracks_stock ? ` (${p.in_hand} in hand)` : ""}</option>)}
           </select>
         </FormField>
-        {phone.plans.length > 1 ? <FormField label="Plan the customer chose">
+        {phone.plans.length > 1 ? <FormField label="Plan">
           <select value={String(plan.id)} onChange={(event) => setPlanId(event.target.value)}>
             {phone.plans.map((p) => <option key={p.id} value={p.id}>{planWords(p)}</option>)}
           </select>
         </FormField> : <p className="muted mkopaOnePlan">Plan: {planWords(plan)}</p>}
         <FormField label="Customer's name" name="customer_name" required minLength={2} maxLength={120} autoComplete="off" />
-        <FormField label="Customer's phone number (optional)" name="customer_phone" type="tel" maxLength={30} autoComplete="off" />
+        <FormField label="Phone (optional)" name="customer_phone" type="tel" maxLength={30} autoComplete="off" />
         <FormField label="IMEI (optional)" name="imei" inputMode="numeric" maxLength={30} autoComplete="off" placeholder="On the box, or dial *#06#" />
         <FormField label="Date sold" name="sold_on" type="date" max={today()} defaultValue={today()} required />
       </fieldset>
@@ -276,7 +276,7 @@ function GiveStockForm({ phones, current, days, onSaved, onCancel }) {
       <fieldset disabled={busy} className="loanFields">
         <FormField label="Date given" type="date" min={current?.given_on} max={today()} value={givenOn} required
           onChange={(event) => { setGivenOn(event.target.value); if (!current && !touched) setReturnBy(addDays(event.target.value, days)); }} />
-        <FormField label="Return the unsold ones by" type="date" min={current?.given_on || givenOn} value={returnBy} required
+        <FormField label="Return unsold by" type="date" min={current?.given_on || givenOn} value={returnBy} required
           onChange={(event) => { setReturnBy(event.target.value); setTouched(true); }} />
         <FormField label="Note (optional)" name="notes" maxLength={300} autoComplete="off" placeholder="e.g. 5 more X30 for selling well" />
       </fieldset>
@@ -345,7 +345,7 @@ function ClearForm({ round, phones, days, onSaved, onCancel }) {
         <label className="mkopaCheck"><input type="checkbox" checked={more} onChange={(event) => setMore(event.target.checked)} /> M-KOPA gave me new stock now</label>
         {more && <>
           <CountFields phones={phones.filter((phone) => phone.active)} values={next} onChange={setNext} label={(phone) => `${phone.name}: how many new`} />
-          <div className="loanFields"><FormField label="Return the unsold ones by" type="date" min={clearedOn} value={nextBy} required
+          <div className="loanFields"><FormField label="Return unsold by" type="date" min={clearedOn} value={nextBy} required
             onChange={(event) => setNextBy(event.target.value)} /></div>
           {!nextCount && <p className="muted">Type how many of each M-KOPA gave you, or untick this to record the new stock later.</p>}
         </>}
@@ -493,7 +493,7 @@ function CommissionForm({ methods, unpaid, only, onSaved, onCancel }) {
       </fieldset>
       <fieldset disabled={busy} className="loanFields">
         {each ? <div className="mkopaPayTotal"><span>Total M-KOPA paid</span><strong>{money(sum)}</strong></div>
-          : <FormField label={`Total M-KOPA paid (${businessCurrency()})`} type="number" min="0.01" step="0.01" required value={total}
+          : <FormField label={`Total paid (${businessCurrency()})`} type="number" min="0.01" step="0.01" required value={total}
             onChange={(event) => setTotal(event.target.value)} />}
         <FormField label="Paid into">
           <select value={method} onChange={(event) => setMethod(event.target.value)}>{methods.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>

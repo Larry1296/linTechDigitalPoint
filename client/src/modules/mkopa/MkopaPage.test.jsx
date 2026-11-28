@@ -52,7 +52,7 @@ it("works out what selling more phones would earn", async () => {
 it("sells a phone on the plan the customer chose", async () => {
   render(<MkopaPage />);
   fireEvent.click(await screen.findByRole("button", { name: "Sell a phone" }));
-  fireEvent.change(screen.getByLabelText("Plan the customer chose"), { target: { value: "12" } });
+  fireEvent.change(screen.getByLabelText("Plan"), { target: { value: "12" } });
   fireEvent.change(screen.getByLabelText("Customer's name"), { target: { value: "Mary Achieng" } });
   fireEvent.click(screen.getByRole("button", { name: "Record sale" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/api/v1/mkopa/sales/", expect.objectContaining({ method: "POST" })));
@@ -168,7 +168,7 @@ it("still takes one total for several phones when M-KOPA's statement gives only 
   const form = screen.getByRole("form", { name: "Record commission" });
   fireEvent.click(within(form).getByLabelText("One total for several phones"));
   fireEvent.click(within(form).getByLabelText(/Ann Wairimu/, { selector: "input[type=checkbox]" }));
-  fireEvent.change(within(form).getByLabelText(/Total M-KOPA paid/), { target: { value: "2700" } });
+  fireEvent.change(within(form).getByLabelText(/Total paid/), { target: { value: "2700" } });
   expect(within(form).getByRole("status")).toHaveTextContent(/expected KSh 2,700 for 2 phones/);
   fireEvent.click(within(form).getByRole("button", { name: "Record commission" }));
   await waitFor(() => expect(posted()).toMatchObject({ amount: "2700", sales: [1, 2] }));

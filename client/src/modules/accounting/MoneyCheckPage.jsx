@@ -70,7 +70,7 @@ function CountForm({ place, onSaved, canAddStarting, onStartingAdded }) {
     <form className="moneyCount" onSubmit={(event) => void submit(event)}>
       <fieldset disabled={busy}>
         {cash ? <CashCounter count={count} onChange={setCount} legend={`Count the cash in the ${place.unit ? place.label.toLowerCase() : "drawer"}`} />
-          : <FormField label={`Amount you have on ${place.label} (${businessCurrency()})`} type="number" min="0" step="0.01" required
+          : <FormField label={`${place.label} (${businessCurrency()})`} type="number" min="0" step="0.01" required
             value={amount} onChange={(event) => setAmount(event.target.value)} />}
         {(cash || amount !== "") && <p className="moneyCompare">You have <b>{money(actual)}</b> · the app expects <b>{money(place.expected)}</b> · {differenceText(actual - Number(place.expected))}</p>}
         {canAddStarting && extra > 0 && (cash || amount !== "") && <div className="formNotice formNoticeInfo">

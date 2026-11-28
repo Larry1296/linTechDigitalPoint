@@ -137,7 +137,7 @@ function IncomeLine({ line, state, sections, fixedService, number, onChange, onR
         <>
           <FormField label={`How many ${unit(option.billing_unit)[2]}`} type="number" min="0.001" step="any" required value={line.quantity}
             onChange={(event) => onChange({ quantity: event.target.value, ...(mustType ? {} : { typed: "" }) })} />
-          <FormField label={`Amount charged (${businessCurrency()})`} type="number" min="0.01" step="0.01" required inputMode="decimal"
+          <FormField label={`Amount (${businessCurrency()})`} type="number" min="0.01" step="0.01" required inputMode="decimal"
             value={line.typed !== "" ? line.typed : mustType ? "" : listed} readOnly={!canEdit} placeholder={mustType ? "Type the amount" : undefined}
             onChange={(event) => onChange({ typed: event.target.value })} aria-describedby={id("rule")} />
           <p id={id("rule")} className={tooLow || tooHigh ? "formNotice" : "muted"}>
@@ -322,9 +322,9 @@ function OptionFields({ option, canSeeCost }) {
         defaultValue={option && option.price !== "" ? Number(option.price) : ""} />
       <label className="checkLabel"><input type="checkbox" name="price_varies" checked={varies} onChange={(event) => setVaries(event.target.checked)} />
         The amount varies: staff type what the customer paid</label>
-      {!varies && <FormField label={`Lowest price staff may accept (${businessCurrency()}, optional)`} name="minimum_price" type="number" min="0" step="0.01"
+      {!varies && <FormField label={`Lowest price (${businessCurrency()}, optional)`} name="minimum_price" type="number" min="0" step="0.01"
         defaultValue={option && Number(option.minimum_price) ? Number(option.minimum_price) : ""} placeholder="Leave empty for a fixed price" />}
-      {canSeeCost && <FormField label={`Your cost per unit, e.g. paper and ink (${businessCurrency()}, optional)`} name="cost" type="number" min="0" step="0.01"
+      {canSeeCost && <FormField label={`Cost per unit (${businessCurrency()}, optional)`} name="cost" type="number" min="0" step="0.01"
         defaultValue={option?.cost && Number(option.cost) ? Number(option.cost) : ""} />}
       {option?.id && <label className="checkLabel"><input type="checkbox" name="active" defaultChecked={option.active} /> In use (untick to hide this option)</label>}
     </>

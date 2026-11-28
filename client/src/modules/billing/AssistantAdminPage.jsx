@@ -77,7 +77,7 @@ function ChatSettings({ data, onSaved }) {
         <h3>Website help chat</h3>
         <label className="checkRow"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> Show the chat on the website</label>
         <FormField label="Greeting" value={greeting} maxLength={600} placeholder={data.default_greeting} onChange={(event) => setGreeting(event.target.value)} />
-        <label>Suggested questions (one per line, up to 8)
+        <label>Suggested questions (up to 8)
           <TextArea rows={5} value={suggestions} placeholder={data.default_suggestions.join("\n")} onChange={(event) => setSuggestions(event.target.value)} />
         </label>
         <p className="muted">Leave the greeting or questions empty to use the built-in ones (shown faded).</p>

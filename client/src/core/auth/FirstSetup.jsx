@@ -38,8 +38,8 @@ export function FirstSetup() {
         Keep both to yourself: nobody else, not even the owner, will know them.</p>
       <form onSubmit={(event) => void save(event)}>
         <PasswordField label="Your new password" autoComplete="new-password" minLength={8} autoFocus {...field("password")} />
-        <PasswordField label="Your new password again" autoComplete="new-password" minLength={8} {...field("again")} />
-        <PasswordField label="Your lock PIN (4 to 6 numbers)" inputMode="numeric" autoComplete="off" maxLength={6} {...field("pin")} />
+        <PasswordField label="Confirm password" autoComplete="new-password" minLength={8} {...field("again")} />
+        <PasswordField label="Lock PIN (4–6 digits)" inputMode="numeric" autoComplete="off" maxLength={6} {...field("pin")} />
         <PasswordField label="Your lock PIN again" inputMode="numeric" autoComplete="off" maxLength={6} {...field("pinAgain")} />
         <button type="submit" disabled={busy}>{busy ? "Saving…" : "Save and continue"}</button>
         <FormError title="Could not save." message={error} />

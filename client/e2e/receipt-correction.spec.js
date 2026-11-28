@@ -93,7 +93,7 @@ for (const [width, theme] of [
       .getByRole("button", { name: "Correct receipt line", exact: true })
       .click();
     await page
-      .getByLabel("Buying price per unit (KSh)", { exact: true })
+      .getByLabel("Buying price (KSh)", { exact: true })
       .fill("80");
     await page.getByLabel("Correction reason", { exact: true }).fill(reason);
     await expect(
