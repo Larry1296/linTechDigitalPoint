@@ -22,7 +22,8 @@ for (const width of [390, 768, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (width <= 1100) await page.getByRole('button', {name: 'Open navigation', exact: true}).click();
     await page.getByRole('navigation').getByRole('link', {name: 'Features', exact: true}).click();
-    await expect(page).toHaveURL(/#features$/);
+    await expect(page).toHaveURL(/\/features\/?$/);
+    await expect(page.getByRole('heading', {name: 'Connected tools for everyday operations.'})).toBeInViewport();
     await page.goto('/admin/dashboard');
     await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fdashboard/);
   });
