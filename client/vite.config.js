@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PUBLIC_PAGES, applyPage } from "./src/seo/publicPages.js";
+import { PUBLIC_PAGES, applyPage, llmsText, notFoundPage, sitemapXml } from "./src/seo/publicPages.js";
 
 // Each public page gets its own HTML file (dist/pricing/index.html and dist/pricing.html, ...) carrying its own title, description,
 // link-preview tags and plain text, so crawlers and link previews read them without running JavaScript.
@@ -17,7 +17,7 @@ function seoPages() {
       const dir = options.dir;
       const html = readFileSync(join(dir, "index.html"), "utf8");
       for (const page of PUBLIC_PAGES) {
-        const written = applyPage(html, page);
+        const written = applyPage(html, page, env);
         if (page.path === "/") { writeFileSync(join(dir, "index.html"), written); continue; }
         // Hosts differ in which file answers /pricing: pricing/index.html or pricing.html. Both are written.
         const slug = page.path.slice(1);
@@ -25,6 +25,11 @@ function seoPages() {
         writeFileSync(join(dir, slug, "index.html"), written);
         writeFileSync(join(dir, `${slug}.html`), written);
       }
+      // The sitemap is dated the day the site was built; llms.txt describes DukaFlow for AI assistants; 404.html is
+      // what the host sends, with status 404, for a page that does not exist (see docs/seo.md for the host's rewrites).
+      writeFileSync(join(dir, "sitemap.xml"), sitemapXml(new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" })));
+      writeFileSync(join(dir, "llms.txt"), llmsText());
+      writeFileSync(join(dir, "404.html"), notFoundPage(html));
     },
   };
 }

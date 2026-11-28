@@ -1,6 +1,7 @@
 # DukaFlow: the public pages are open to all crawlers; the business workspace and private links are not.
 User-agent: *
 Allow: /
+Allow: /llms.txt
 Disallow: /admin
 Disallow: /onboarding
 Disallow: /select-business
