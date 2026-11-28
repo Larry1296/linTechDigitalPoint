@@ -40,7 +40,7 @@ beforeEach(() => {
 it("shows what the MMF holds, what went in and the interest, with dated history", async () => {
   render(<InvestmentsPage />);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
-  expect(screen.getByText(/Say whose it is each time/)).toBeInTheDocument();
+  expect(screen.getByText(/The business's account holds the business's money/)).toBeInTheDocument();
   // Whose the money is: the business's (put in from its places, plus all the interest) and the owner's own.
   expect(screen.getByText("The business's money").nextSibling).toHaveTextContent("KSh 12,150");
   expect(screen.getByText("Your own money").nextSibling).toHaveTextContent("KSh 8,000");
@@ -103,8 +103,8 @@ it("puts in the business's money from the place chosen, or the owner's own money
   const form = within(card).getByRole("form", { name: "Add money" });
   // The business's money is the default: it comes from one of its places, never the M-Pesa agency.
   expect(within(form).getByLabelText(/The business's money/)).toBeChecked();
-  expect([...within(form).getByLabelText("Sent from").options].map((o) => o.value)).toEqual(["MPESA", "CASH", "BANK", "OTHER"]);
-  fireEvent.change(within(form).getByLabelText("Sent from"), { target: { value: "BANK" } });
+  expect([...within(form).getByLabelText("From").options].map((o) => o.value)).toEqual(["MPESA", "CASH", "BANK", "OTHER"]);
+  fireEvent.change(within(form).getByLabelText("From"), { target: { value: "BANK" } });
   fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "5000" } });
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money added" })); });
   const [, options] = api.mock.calls.find(([p]) => p === "/api/v1/accounting/investments/3/move/");
@@ -117,10 +117,10 @@ it("puts the owner's own money into the business without touching any of its pla
   fireEvent.click(within(card).getByRole("button", { name: "Add money" }));
   const form = within(card).getByRole("form", { name: "Add money" });
   fireEvent.click(within(form).getByLabelText(/My own money, put into the business/));
-  expect(within(form).queryByLabelText("Sent from")).toBeNull();
-  expect(within(form).getByText(/Your own money from outside the business, now the business's/)).toBeInTheDocument();
+  expect(within(form).queryByLabelText("From")).toBeNull();
+  expect(within(form).getByLabelText(/My own money, put into the business/)).toBeChecked();
   fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "900000" } });
-  fireEvent.change(within(form).getByLabelText("Date the money went in"), { target: { value: "2026-08-15" } });
+  fireEvent.change(within(form).getByLabelText("Date"), { target: { value: "2026-08-15" } });
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money added" })); });
   const body = JSON.parse(api.mock.calls.find(([p]) => p === "/api/v1/accounting/investments/3/move/")[1].body);
   expect(body).toEqual(expect.objectContaining({ kind: "DEPOSIT", amount: "900000", source: "CAPITAL", occurred_on: "2026-08-15" }));
@@ -141,7 +141,7 @@ it("takes out the business's money back to a place, or the owner's own back to t
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money taken out" })); });
   expect(api.mock.calls.find(([p]) => p === "/api/v1/accounting/investments/3/move/")).toBeUndefined();
   fireEvent.click(within(form).getByLabelText(/Instant/));
-  expect(within(form).getByLabelText(/Instant charge/)).toHaveValue(100);
+  expect(within(form).getByLabelText(/^Charge/)).toHaveValue(100);
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money taken out" })); });
   const [, options] = api.mock.calls.find(([p]) => p === "/api/v1/accounting/investments/3/move/");
   expect(JSON.parse(options.body)).toEqual(expect.objectContaining({ kind: "WITHDRAWAL", amount: "1000", source: "OWNER", speed: "INSTANT", charge: "100" }));
@@ -191,7 +191,7 @@ it("records a statement balance and can undo a mistake", async () => {
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   fireEvent.click(within(card).getByRole("button", { name: "Update from statement" }));
   const form = within(card).getByRole("form", { name: "Record statement balance" });
-  fireEvent.change(within(form).getByLabelText(/Balance on the statement/), { target: { value: "20300" } });
+  fireEvent.change(within(form).getByLabelText(/^Balance \(/), { target: { value: "20300" } });
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record statement" })); });
   expect(JSON.parse(api.mock.calls.find(([p]) => p === "/api/v1/accounting/investments/3/statement/")[1].body)).toEqual(expect.objectContaining({ balance: "20300" }));
   await act(async () => { fireEvent.click(within(card).getAllByRole("button", { name: "Undo" })[0]); });
@@ -205,10 +205,10 @@ it("compares a statement with what was held on its date, or takes the interest f
   const form = within(card).getByRole("form", { name: "Record statement balance" });
   // On 25 Sep the account held 20,000 put in, less 5,000 taken out on the 20th; later interest is left out.
   fireEvent.change(within(form).getByLabelText(/Statement date/), { target: { value: "2026-09-25" } });
-  expect(form.textContent).toMatch(/the app expects \S+ 15,000\./);
-  fireEvent.click(within(form).getByLabelText(/interest earned for a month/));
-  fireEvent.change(within(form).getByLabelText(/Interest earned/), { target: { value: "412.50" } });
-  fireEvent.change(within(form).getByLabelText(/For the month/), { target: { value: "2026-09" } });
+  expect(form.textContent).toMatch(/Expected on Sep 25, 2026: \S+ 15,000\./);
+  fireEvent.click(within(form).getByLabelText(/Interest for a month/));
+  fireEvent.change(within(form).getByLabelText(/Interest after tax/), { target: { value: "412.50" } });
+  fireEvent.change(within(form).getByLabelText(/^Month/), { target: { value: "2026-09" } });
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record statement" })); });
   const body = JSON.parse(api.mock.calls.find(([p]) => p === "/api/v1/accounting/investments/3/statement/")[1].body);
   expect(body).toEqual(expect.objectContaining({ interest: "412.50", occurred_on: "2026-09-30" }));
@@ -281,9 +281,9 @@ it("prompts for the monthly check and records the rate with the statement balanc
   fireEvent.click(within(banner).getByRole("button", { name: "Do the check" }));
   const form = screen.getByRole("form", { name: "Monthly check" });
   expect(within(form).getByLabelText(/Yearly rate/)).toHaveValue(12);
-  expect(within(form).getByLabelText(/Balance on the statement/)).toHaveAttribute("placeholder", "About 20,161.26 expected");
+  expect(within(form).getByLabelText(/^Balance/)).toHaveAttribute("placeholder", "Optional · about 20,161.26");
   fireEvent.change(within(form).getByLabelText(/Yearly rate/), { target: { value: "12.5" } });
-  fireEvent.change(within(form).getByLabelText(/Balance on the statement/), { target: { value: "20170" } });
+  fireEvent.change(within(form).getByLabelText(/^Balance/), { target: { value: "20170" } });
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record monthly check" })); });
   const [, options] = api.mock.calls.find(([p]) => p === "/api/v1/accounting/investments/3/monthly/");
   expect(JSON.parse(options.body)).toEqual(expect.objectContaining({ annual_rate: "12.5", balance: "20170" }));
@@ -356,10 +356,10 @@ it("adds money to a new investment in a fund the app follows, its rate and risk 
   fireEvent.click(within(chooser).getByRole("button", { name: "Continue" }));
   const form = screen.getByRole("form", { name: "New investment" });
   expect(within(form).getByRole("option", { name: "CIC Money Market Fund (KES) · 8.12% a year now" })).toBeInTheDocument();
-  fireEvent.change(within(form).getByLabelText("Where are you investing?"), { target: { value: "KCB_MMF_KES" } });
-  expect(within(form).getByLabelText("Name of the fund or account")).toHaveValue("KCB MMF");
+  fireEvent.change(within(form).getByLabelText("Fund"), { target: { value: "KCB_MMF_KES" } });
+  expect(within(form).getByLabelText("Account name")).toHaveValue("KCB MMF");
   expect(within(form).getByText(/Low risk/)).toBeInTheDocument();
-  expect(within(form).getByText(/reads KCB's rate on its own website now/)).toBeInTheDocument();
+  expect(within(form).getByText(/KCB's rate is read from its website/)).toBeInTheDocument();
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Next: the amount" })); });
   const [, options] = api.mock.calls.find(([p, o]) => p === "/api/v1/accounting/investments/" && o?.method === "POST");
   expect(JSON.parse(options.body)).toEqual(expect.objectContaining({ name: "KCB MMF", fund: "KCB_MMF_KES", kind: "MMF", annual_rate: null }));
@@ -371,7 +371,7 @@ it("shows the risk of another kind of account, chosen when it is added", async (
   render(<InvestmentsPage />);
   fireEvent.click(await screen.findByRole("button", { name: "Add investment account" }));
   const form = screen.getByRole("form", { name: "New investment" });
-  fireEvent.change(within(form).getByLabelText("What kind is it?"), { target: { value: "SACCO" } });
+  fireEvent.change(within(form).getByLabelText("Kind"), { target: { value: "SACCO" } });
   expect(within(form).getByText(/Low to medium risk · 2 of 5/)).toBeInTheDocument();
 });
 
@@ -379,13 +379,13 @@ it("suggests following CIC's rate when a new account is named after it", async (
   api.mockImplementation(async (path, options) => (options?.method === "POST" ? {} : listing(mmf)));
   render(<InvestmentsPage />);
   fireEvent.click(await screen.findByRole("button", { name: "Add investment account" }));
-  const name = screen.getByLabelText("Name of the fund or account");
-  const rate = screen.getByLabelText("Where are you investing?");
+  const name = screen.getByLabelText("Account name");
+  const rate = screen.getByLabelText("Fund");
   expect(rate).toHaveValue("");
-  expect(screen.getByLabelText(/Yearly interest rate it pays now/)).toBeInTheDocument();
+  expect(within(screen.getByRole("form", { name: "New investment" })).getByLabelText(/Yearly rate/)).toBeInTheDocument();
   fireEvent.change(name, { target: { value: "CIC MMF" } });
   expect(rate).toHaveValue("CIC_MMF_KES");
-  expect(screen.queryByLabelText(/Yearly interest rate it pays now/)).toBeNull();
+  expect(within(screen.getByRole("form", { name: "New investment" })).queryByLabelText(/Yearly rate/)).toBeNull();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add account" })); });
   const [, options] = api.mock.calls.find(([p, o]) => p === "/api/v1/accounting/investments/" && o?.method === "POST");
   expect(JSON.parse(options.body)).toEqual(expect.objectContaining({ name: "CIC MMF", fund: "CIC_MMF_KES", annual_rate: null }));
@@ -415,8 +415,8 @@ it("puts the business's money in from several places in one step, filled in from
   expect(screen.queryByRole("status", { name: "Business money not marked" })).not.toBeInTheDocument();
   fireEvent.click(within(card).getByRole("button", { name: "Put in the business's money" }));
   const form = within(card).getByRole("form", { name: "Put in the business's money" });
-  expect(within(form).getByLabelText(/From lipa na m-pesa till/)).toHaveValue(6000);
-  expect(within(form).getByLabelText(/From cash in the drawer/)).toHaveValue(3000);  // all of it, not limited by the owner's own money
+  expect(within(form).getByLabelText(/Lipa na M-Pesa till · holds/)).toHaveValue(6000);
+  expect(within(form).getByLabelText(/Cash in the drawer · holds/)).toHaveValue(3000);  // all of it, not limited by the owner's own money
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Put it in" })); });
   const [, options] = api.mock.calls.find(([p]) => p.endsWith("/business-money/"));
   expect(JSON.parse(options.body)).toEqual(expect.objectContaining({ amounts: { MPESA: "6000", "CASH-SHOP": "3000" } }));
@@ -445,10 +445,10 @@ it("puts in everything sold and not invested yet from the drawer, till and bank 
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   fireEvent.click(within(card).getByRole("button", { name: "Add money" }));
   const form = within(card).getByRole("form", { name: "Add money" });
-  expect(within(form).getByLabelText("Sent from")).toHaveValue("MPESA");
+  expect(within(form).getByLabelText("From")).toHaveValue("MPESA");
   expect(within(form).getByLabelText(/Amount/)).toHaveValue(3490);
   expect(within(form).getByLabelText(/Amount/)).toHaveAttribute("min", "3490");
-  expect(within(form).getByText(/cash in the drawer KSh 3,290, bank KSh 200, KSh 3,490 in all/)).toBeInTheDocument();
+  expect(within(form).getByText(/Not invested yet: KSh 3,490 \(cash in the drawer KSh 3,290, bank KSh 200\)/)).toBeInTheDocument();
 });
 
 it("invests everything sold, cost of goods and profit, into the business's account", async () => {
@@ -494,7 +494,7 @@ it("moves the business's money to its own account and can make the old one your 
   fireEvent.click(within(card).getByRole("button", { name: "Move to another account" }));
   const form = within(card).getByRole("form", { name: "Move to another account" });
   expect(within(form).getByLabelText(/Amount/)).toHaveValue(12150);
-  expect(within(form).getByLabelText(/Then make Sanlam MMF my own account/)).toBeChecked();
+  expect(within(form).getByLabelText(/Then make this my own account/)).toBeChecked();
   await act(async () => { fireEvent.submit(form); });
   const sent = JSON.parse(api.mock.calls.find(([path]) => path === "/api/v1/accounting/investments/3/transfer/")[1].body);
   expect(sent).toMatchObject({ to: 6, amount: "12150", whose: "BUSINESS", make_own: true });
@@ -511,7 +511,7 @@ it("moves the business's money to your own account, and your own into the busine
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   fireEvent.click(within(card).getByRole("button", { name: "Move to another account" }));
   const form = within(card).getByRole("form", { name: "Move to another account" });
-  expect(within(form).getByText(/it becomes your own money, out of the business/)).toBeInTheDocument();
+  expect(within(form).getByText(/It becomes your own money, out of the business/)).toBeInTheDocument();
   fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "2000" } });
   await act(async () => { fireEvent.submit(form); });
   const sent = JSON.parse(api.mock.calls.find(([path]) => path === "/api/v1/accounting/investments/3/transfer/")[1].body);

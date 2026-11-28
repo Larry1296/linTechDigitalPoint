@@ -1745,8 +1745,19 @@ form a:not(.button, .pageBackLink),
   justify-content: center;
   align-items: stretch;
 }
+/* Even rows (2026-11-29, owner: five cards are three on top and two below, sharing the space evenly): how many go in a
+   row depends on how many cards there are, never leaving one alone; the cards of the last row share its width.
+   On narrow screens they wrap by their least width. */
+.admin :is(.cards, .metrics, .reportCards, .reportPosition, .explainFacts, .factTiles, .outletCards, .recordsGrid, .accountingKpis, .platformStats, .chamaCards) {
+  --cols: 4;
+}
+.admin :is(.cards, .metrics, .reportCards, .reportPosition, .explainFacts, .factTiles, .outletCards, .recordsGrid, .accountingKpis, .platformStats, .chamaCards):is(
+  :has(> :last-child:nth-child(3)), :has(> :last-child:nth-child(5)), :has(> :last-child:nth-child(6)), :has(> :last-child:nth-child(9))) { --cols: 3; }
+.admin :is(.cards, .metrics, .reportCards, .reportPosition, .explainFacts, .factTiles, .outletCards, .recordsGrid, .accountingKpis, .platformStats, .chamaCards):has(> :last-child:nth-child(2)) { --cols: 2; }
+.admin :is(.cards, .metrics, .reportCards, .reportPosition, .explainFacts, .factTiles, .outletCards, .recordsGrid, .accountingKpis, .platformStats, .chamaCards):is(
+  :has(> :last-child:nth-child(10)), :has(> :last-child:nth-child(15))) { --cols: 5; }
 .admin :is(.cards, .metrics, .reportCards, .reportPosition, .explainFacts, .factTiles, .outletCards, .recordsGrid, .accountingKpis, .platformStats, .chamaCards) > * {
-  flex: 1 0 auto;
+  flex: 1 1 calc(100% / var(--cols) - 24px);
   /* Wide enough that a description wraps onto a few lines, not many, so cards stay low. */
   min-width: min(210px, 100%);
   max-width: 100%;
@@ -3221,12 +3232,8 @@ a.dashKpi:hover, a.dashKpi:focus-visible { border-color: var(--primary); transfo
 /* Cards share each row evenly: as many as fit, each at least 210px, so none is left alone at a different width. */
 /* Investments: every card in a row is the same width, with the same gap. Four across (the top row and the calculator),
    two on a tablet, one on a phone; the analysis's six cards go three across, then two, then one, so no row has a gap. */
-.admin .metrics.investMetrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
-.admin .investAnalysis .metrics.investMetrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.admin .metrics.investMetrics > * { min-width: 0; }
+.admin .metrics.investMetrics { gap: 16px; margin: 16px 0; }
 .admin .metrics.investMetrics > * > span { white-space: normal; }
-@media (max-width: 900px) { .admin .metrics.investMetrics, .admin .investAnalysis .metrics.investMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 440px) { .admin .metrics.investMetrics, .admin .investAnalysis .metrics.investMetrics { grid-template-columns: minmax(0, 1fr); } }
 /* A figure with a long value or note takes two columns, so it is not squeezed into a tall narrow one. */
 .loanFigures > .loanFigureWide { grid-column: span 2; }
 @media (max-width: 400px) { .loanFigures > .loanFigureWide { grid-column: auto; } }
@@ -3699,3 +3706,21 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
 .investSoldParts dt { font-weight: 600; }
 .investSoldParts dt small { display: block; font-weight: 400; color: var(--muted); }
 .investSoldParts dd { margin: 0; font-weight: 700; }
+
+/* Investments forms: plain, compact fields in an even grid; choices as one row of radios; one short line of help. */
+.admin .investForm .loanFields { grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); align-items: end; gap: 10px 14px; }
+.admin .investForm .loanFields > :is(p, fieldset, .checkRow, .investHint) { grid-column: 1 / -1; }
+.admin .investForm label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.admin .investForm :is(input:not([type="radio"]):not([type="checkbox"]), select) { height: 38px; min-height: 38px; padding: 0 10px; font-size: 14px; font-weight: 500; }
+.admin .investForm fieldset.investWhose { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin: 0; padding: 0; border: 0; }
+.admin .investForm fieldset.investWhose legend { float: left; margin: 0 4px 0 0; padding: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.admin .investForm .investWhose label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; color: var(--text); }
+.admin .investForm .investWhose input { width: auto; height: auto; min-height: 0; margin: 0; }
+.admin .investForm .investWhose small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.admin .investForm .investWhose small::before { content: "· "; }
+.admin .investForm label.checkRow { display: flex; font-weight: 500; color: var(--text); font-size: 14px; }
+.admin .investForm :is(p.muted, .investHint) { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.admin .investForm .investHint b { color: var(--text); }
+.admin .investForm h2 { font-size: 18px; margin: 0 0 4px; }
+.admin .investForm .loanFields label:has(textarea) { grid-column: auto; }
+.admin .investForm textarea { min-height: 38px; padding: 8px 10px; font-size: 14px; font-weight: 500; line-height: 1.4; resize: none; }

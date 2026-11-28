@@ -12,7 +12,6 @@ import { FormError } from "../../components/forms/FormNotice";
 import { useLiveRefresh } from "../../core/data/liveRefresh";
 import { InterestCalculator } from "./InterestCalculator";
 import { InvestmentAnalysis } from "./InvestmentAnalysis";
-import { TextArea } from "../../components/forms/TextBox";
 
 // Each time money goes in or comes out, the owner says whose it is. The business's money comes from (or goes back to)
 // one of its places and is still the business's while it is in the investment, so its money and figures stay as they
@@ -135,39 +134,35 @@ function NewInvestmentForm({ funds, kinds, thenAdd, holder: startHolder = BUSINE
     }
   };
   return (
-    <form className="formCard" onSubmit={(event) => void submit(event)} aria-label="New investment">
+    <form className="formCard investForm" onSubmit={(event) => void submit(event)} aria-label="New investment">
       <h2>{thenAdd ? "Add money to a new investment" : "Add an investment account"}</h2>
       <fieldset disabled={busy} className="loanFields">
         <fieldset className="investWhose">
-          <legend>Whose account is it?</legend>
-          <label><input type="radio" name="holder-choice" checked={holder === BUSINESS_ACCOUNT} onChange={() => setHolder(BUSINESS_ACCOUNT)} /> The business's
-            <small> · the cost of goods sold waits here to buy the stock again</small></label>
-          <label><input type="radio" name="holder-choice" checked={holder === OWN_ACCOUNT} onChange={() => setHolder(OWN_ACCOUNT)} /> My own
-            <small> · the profit from sales comes here; its interest is yours, not the business's</small></label>
+          <legend>Whose account</legend>
+          <label><input type="radio" name="holder-choice" checked={holder === BUSINESS_ACCOUNT} onChange={() => setHolder(BUSINESS_ACCOUNT)} /> The business's</label>
+          <label><input type="radio" name="holder-choice" checked={holder === OWN_ACCOUNT} onChange={() => setHolder(OWN_ACCOUNT)} /> My own</label>
         </fieldset>
-        <FormField label="Where are you investing?">
+        <FormField label="Fund">
           <select value={chosen} onChange={(event) => pick(event.target.value)}>
             {funds.map((f) => <option key={f.code} value={f.code}>
               {f.name}{f.annual_rate != null ? ` · ${percent(f.annual_rate)} a year now` : ""}</option>)}
-            <option value="">Another fund, Sacco, bank or account (I'll enter the rate)</option>
+            <option value="">Other (enter the rate)</option>
           </select>
         </FormField>
-        <FormField label="Name of the fund or account" name="name" required minLength={2} maxLength={120} placeholder="e.g. CIC MMF"
+        <FormField label="Account name" name="name" required minLength={2} maxLength={120} placeholder="e.g. CIC MMF"
           autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} />
-        {!chosen && <FormField label="What kind is it?">
+        {!chosen && <FormField label="Kind">
           <select value={kind} onChange={(event) => setKind(event.target.value)}>
             {kinds.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}
           </select>
         </FormField>}
-        <FormField label="Account number (optional)" name="account_number" maxLength={60} autoComplete="off" />
-        {!chosen && <FormField label="Yearly interest rate it pays now (%)" name="annual_rate" type="number" min="0" max="100" step="0.001"
-          placeholder="e.g. 13.25 — the annual yield in the fund's app or SMS" />}
-        <FormField label="Withholding tax on interest (%)" name="tax_rate" type="number" min="0" max="100" step="0.01" defaultValue="15" required />
-        <FormField label="Note (optional)"><TextArea name="notes" maxLength={500} placeholder="e.g. withdraw takes 2 days" /></FormField>
+        <FormField label="Account number" name="account_number" maxLength={60} autoComplete="off" placeholder="Optional" />
+        {!chosen && <FormField label="Yearly rate (%)" name="annual_rate" type="number" min="0" max="100" step="0.001" placeholder="e.g. 13.25" />}
+        <FormField label="Withholding tax (%)" name="tax_rate" type="number" min="0" max="100" step="0.01" defaultValue="15" required />
+        <FormField label="Note" name="notes" maxLength={500} autoComplete="off" placeholder="Optional" />
       </fieldset>
       <Risk kind={risk} />
-      {followed && <p className="muted">The app reads {followed.short}'s rate on its own website{followed.annual_rate == null ? " now" : ""} and checks it
-        again every 10 days, so interest estimates stay right without a monthly check. You still record the balance from your statement now and then.</p>}
+      {followed && <p className="investHint">{followed.short}'s rate is read from its website every 10 days.</p>}
       <div className="actionRow">
         <button disabled={busy}>{thenAdd ? "Next: the amount" : "Add account"}</button>
         <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
@@ -186,7 +181,7 @@ function AddMoneyChooser({ investments, onPick, onNew, onCancel }) {
     else onPick(Number(target));
   };
   return (
-    <form className="formCard investChooser" onSubmit={submit} aria-label="Add money to">
+    <form className="formCard investForm investChooser" onSubmit={submit} aria-label="Add money to">
       <h2>Add money to</h2>
       <fieldset className="loanFields">
         <legend className="visuallyHidden">Add money to</legend>
@@ -271,58 +266,42 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
     }
   };
   return (
-    <form className="loanRepay" onSubmit={(event) => void submit(event)} aria-label={putIn ? "Add money" : "Take money out"}>
+    <form className="loanRepay investForm" onSubmit={(event) => void submit(event)} aria-label={putIn ? "Add money" : "Take money out"}>
       <fieldset disabled={busy} className="loanFields">
-        {ownAccount ? <p className="muted">Your own account: only your own money goes in or comes out. The profit from sales comes in with
-          “Invest what was sold” at the top of the page.</p> : <fieldset className="investWhose">
-          <legend>Whose money {putIn ? "is it" : "is coming out"}?</legend>
+        {ownAccount ? <p className="muted">Your own account: only your own money.</p> : <fieldset className="investWhose">
+          <legend>Whose money</legend>
           <label><input type="radio" name="whose" checked={business} onChange={() => choose(BUSINESS)} /> The business's money
-            {!putIn && <small> · {money(investment.shop_value)} in it</small>}</label>
+            {!putIn && <small>{money(investment.shop_value)}</small>}</label>
           {businessAccount && putIn
-            ? <label><input type="radio" name="whose" checked={whose === CAPITAL} onChange={() => choose(CAPITAL)} /> My own money, put into the business
-              <small> · it becomes the business's money</small></label>
+            ? <label><input type="radio" name="whose" checked={whose === CAPITAL} onChange={() => choose(CAPITAL)} /> My own money, put into the business</label>
             : (!businessAccount || ownIn) && <label><input type="radio" name="whose" checked={!business} onChange={() => choose(OWNER)} /> My own money
-              {!putIn && <small> · {money(investment.owner_value)} in it</small>}</label>}
+              {!putIn && <small>{money(investment.owner_value)}</small>}</label>}
         </fieldset>}
-        {business && <FormField label={putIn ? "Sent from" : "Put back into"}>
+        {!putIn && <fieldset className="investWhose">
+          <legend>How</legend>
+          <label><input type="radio" name="speed" value="STANDARD" checked={speed === "STANDARD"} onChange={() => setSpeed("STANDARD")} required /> Standard<small>free</small></label>
+          <label><input type="radio" name="speed" value="INSTANT" checked={instant} onChange={() => setSpeed("INSTANT")} /> Instant<small>charged</small></label>
+        </fieldset>}
+        {business && <FormField label={putIn ? "From" : "To"}>
           <select value={place} onChange={(event) => setPlace(event.target.value)}>
             {PLACES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </FormField>}
-        {business && parts.length > 1 && <FormField label="Which part's money">
+        {business && parts.length > 1 && <FormField label="Part">
           <select name="unit" value={part} onChange={(event) => setPart(event.target.value)}>{parts.map((part) => <option key={part.key} value={part.key}>{part.name}</option>)}</select>
         </FormField>}
         <FormField label={`Amount (${businessCurrency()})`} name="amount" type="number" min={least > 0 ? String(least) : "0.01"} step="0.01"
           max={putIn ? undefined : Math.max(Number(holds) || 0, 0)} value={amount} onChange={(event) => setAmount(event.target.value)} required />
-        {business && putIn && <p className="muted">{least > 0
-          ? <>Everything sold and not invested yet goes in together: {holding.map((p) => `${p.label.toLowerCase()} ${money(p.expected)}`).join(", ")}, {money(least)} in all.
-            Put in at least that; the drawer, till and bank are all emptied, so what shows there later is only money sold after this.</>
-          : "The drawer, till and bank hold nothing that is not invested yet: anything you put in now is your own money put into the business."}</p>}
-        {business && putIn && Number(amount) > 0 && <p className="investSplit">
-          From the drawer, till and bank {money(Math.min(Number(amount), Math.max(least, 0)))}
-          {Number(amount) > least ? <> + your own money put into the business {money(Number(amount) - Math.max(least, 0))}</> : null}
-          {" "}= {money(amount)} of the business's money in {investment.name}</p>}
-        <p className="muted">{whose === CAPITAL ? "Your own money from outside the business, now the business's: you can move it back to your own account later."
-          : business
-          ? `Still the business's money while it is in the investment, so its money and each part's figures stay the same. ${APART}`
-          : `Not the business's money: nothing in the business changes. ${APART}`}</p>
-        {!putIn && <fieldset className="investWhose">
-          <legend>How was it taken out?</legend>
-          <label><input type="radio" name="speed" value="STANDARD" checked={speed === "STANDARD"} onChange={() => setSpeed("STANDARD")} required /> Standard, to the bank
-            <small> · free, takes a day or two</small></label>
-          <label><input type="radio" name="speed" value="INSTANT" checked={instant} onChange={() => setSpeed("INSTANT")} /> Instant
-            <small> · straight away, for a charge</small></label>
-        </fieldset>}
-        {instant && <FormField label={`Instant charge (${businessCurrency()})`} name="charge" type="number" min="0" step="0.01" value={charge}
+        {instant && <FormField label={`Charge (${businessCurrency()})`} name="charge" type="number" min="0" step="0.01" value={charge}
           onChange={(event) => setCharge(event.target.value)} required />}
-        {instant && <p className="muted">The charge leaves {investment.name} too, paid from your own money in it: the fund goes down by the amount and the charge.</p>}
-        <FormField label={putIn ? "Date the money went in" : "Date the money came out"} name="occurred_on" type="date" max={today()} defaultValue={today()} required />
-        {putIn && <p className="muted">Already invested earlier? Choose the day it really went in: interest is worked out from that day.</p>}
-        <FormField label="Transaction code or reference (optional)" name="reference" maxLength={120} autoComplete="off" />
-        <FormField label="Note (optional)" name="note" maxLength={500} autoComplete="off" />
+        <FormField label="Date" name="occurred_on" type="date" max={today()} defaultValue={today()} required />
+        <FormField label="Reference" name="reference" maxLength={120} autoComplete="off" placeholder="Optional" />
+        <FormField label="Note" name="note" maxLength={500} autoComplete="off" placeholder="Optional" />
+        {business && putIn && <p className="investHint">{least > 0
+          ? <>Not invested yet: {money(least)} ({holding.map((p) => `${p.label.toLowerCase()} ${money(p.expected)}`).join(", ")}). At least this goes in.</>
+          : "Nothing is waiting in the drawer, till or bank."}
+          {Number(amount) > least + 0.004 && <> <b>{money(Number(amount) - Math.max(least, 0))}</b> of it is your own money put into the business.</>}</p>}
       </fieldset>
-      {!putIn && <p className="muted">Paying a supplier for stock? Record it when you receive the stock: choose
-        “Paid the supplier now → from my investment”. The business's money in it pays first, so the withdrawal and the stock it paid for are linked.</p>}
       <div className="actionRow">
         <button disabled={busy}>{putIn ? "Record money added" : "Record money taken out"}</button>
         <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
@@ -376,29 +355,26 @@ function StatementForm({ investment, onSaved, onCancel }) {
     }
   };
   return (
-    <form className="loanRepay" onSubmit={(event) => void submit(event)} aria-label="Record statement balance">
+    <form className="loanRepay investForm" onSubmit={(event) => void submit(event)} aria-label="Record statement balance">
       <fieldset disabled={busy} className="loanFields">
         <fieldset className="investWhose">
-          <legend>What does the statement give?</legend>
-          <label><input type="radio" name="mode" checked={mode === "BALANCE"} onChange={() => setMode("BALANCE")} /> The balance on its date</label>
-          <label><input type="radio" name="mode" checked={mode === "INTEREST"} onChange={() => setMode("INTEREST")} /> The interest earned for a month</label>
+          <legend>Record</legend>
+          <label><input type="radio" name="mode" checked={mode === "BALANCE"} onChange={() => setMode("BALANCE")} /> Balance</label>
+          <label><input type="radio" name="mode" checked={mode === "INTEREST"} onChange={() => setMode("INTEREST")} /> Interest for a month</label>
         </fieldset>
         {mode === "BALANCE" ? <>
-          <FormField key="balance" label={`Balance on the statement or app (${businessCurrency()})`} name="balance" type="number" min="0" step="0.01" required />
-          <FormField label="Statement date (the date printed on it)" name="occurred_on" type="date" max={today()} value={day}
+          <FormField key="balance" label={`Balance (${businessCurrency()})`} name="balance" type="number" min="0" step="0.01" required />
+          <FormField label="Statement date" name="occurred_on" type="date" max={today()} value={day}
             onChange={(event) => setDay(event.target.value || today())} required />
         </> : <>
-          <FormField key="interest" label={`Interest earned (${businessCurrency()}, after tax; below zero for fees)`} name="interest" type="number" step="0.01" required />
-          <FormField label="For the month" name="month" type="month" max={thisMonth()} value={month}
+          <FormField key="interest" label={`Interest after tax (${businessCurrency()})`} name="interest" type="number" step="0.01" required />
+          <FormField label="Month" name="month" type="month" max={thisMonth()} value={month}
             onChange={(event) => setMonth(event.target.value || thisMonth())} required />
         </>}
-        <FormField label="Note (optional)" name="note" maxLength={500} autoComplete="off" />
+        <FormField label="Note" name="note" maxLength={500} autoComplete="off" placeholder="Optional" />
+        <p className="investHint">{mode === "BALANCE" ? <>Expected on {date(day)}: <b>{money(expected)}</b>. The difference is interest.
+          {later && ` Moves after ${date(day)} are left out.`}</> : <>Expected at {date(monthEnd(month))}: <b>{money(expected)}</b> plus this interest. Fees: enter below zero.</>}</p>
       </fieldset>
-      {mode === "BALANCE"
-        ? <p className="muted">On {date(day)} the app expects {money(expected)}. The difference is the interest (or fees if lower), and it goes into the business's profit.
-          {later && ` Money put in or taken out after ${date(day)} is left out, since the statement does not include it.`}</p>
-        : <p className="muted">Recorded on {date(monthEnd(month))}: {investment.name} then holds {money(expected)} plus this interest. Use this when the
-          statement lists the interest, or the balance already includes money moved since.</p>}
       <div className="actionRow">
         <button disabled={busy}>Record statement</button>
         <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
@@ -435,17 +411,16 @@ function MonthlyCheckForm({ investment, month, onSaved, onCancel }) {
     }
   };
   return (
-    <form className="loanRepay" onSubmit={(event) => void submit(event)} aria-label="Monthly check">
+    <form className="loanRepay investForm" onSubmit={(event) => void submit(event)} aria-label="Monthly check">
       <h4 className="investFormTitle">Monthly check · {month}</h4>
       <fieldset disabled={busy} className="loanFields">
-        <FormField label="Yearly rate it pays now (%)" name="annual_rate" type="number" min="0" max="100" step="0.001" required
+        <FormField label="Yearly rate (%)" name="annual_rate" type="number" min="0" max="100" step="0.001" required
           defaultValue={investment.current_rate ? Number(investment.current_rate.annual_rate) : undefined} placeholder="e.g. 13.25" />
-        <FormField label={`Balance on the statement or app today (${businessCurrency()}, optional)`} name="balance" type="number" min="0" step="0.01"
-          placeholder={estimate ? `About ${Number(estimate.value).toLocaleString()} expected` : undefined} />
-        <FormField label="Note (optional)" name="note" maxLength={500} autoComplete="off" />
+        <FormField label={`Balance today (${businessCurrency()})`} name="balance" type="number" min="0" step="0.01"
+          placeholder={estimate ? `Optional · about ${Number(estimate.value).toLocaleString()}` : "Optional"} />
+        <FormField label="Note" name="note" maxLength={500} autoComplete="off" placeholder="Optional" />
+        <p className="investHint">The annual yield from the fund's app or SMS.{estimate ? ` Expected balance about ${money(estimate.value)}.` : ""}</p>
       </fieldset>
-      <p className="muted">Use the annual yield shown in the fund's app, statement or SMS. The app records {money(investment.value)};
-        {estimate ? ` with about ${money(estimate.net)} interest since ${date(estimate.since)}, expect around ${money(estimate.value)}.` : " a balance above that is interest earned."}</p>
       <div className="actionRow">
         <button disabled={busy}>Record monthly check</button>
         <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
@@ -614,17 +589,15 @@ function BusinessMoneyForm({ investment, places, onSaved, onCancel }) {
     } catch (err) { setError(err.message); setBusy(false); }
   };
   return (
-    <form className="loanRepay" onSubmit={(event) => void submit(event)} aria-label="Put in the business's money">
+    <form className="loanRepay investForm" onSubmit={(event) => void submit(event)} aria-label="Put in the business's money">
       <h4 className="investFormTitle">Put in the business's money</h4>
-      <p className="muted">The business's money (what it sold and earned, less what it spent) you are sending to {investment.name}. Each place shows
-        what it holds that is not invested yet: everything goes in together, so every place holding money is included and emptied. Enter at least what each holds; anything more is your own money put into the business.</p>
       <fieldset disabled={busy} className="loanFields">
-        {places.map((p) => <FormField key={p.key} label={`From ${p.label.toLowerCase()} (holds ${money(p.expected)})`} type="number"
+        {places.map((p) => <FormField key={p.key} label={`${p.label} · holds ${money(p.expected)}`} type="number"
           min={Number(p.expected) > 0 ? String(Number(p.expected)) : "0"} step="0.01"
           value={amounts[p.key]} onChange={(event) => setAmounts({ ...amounts, [p.key]: event.target.value })} />)}
         <FormField label="Date" name="occurred_on" type="date" max={today()} defaultValue={today()} required />
+        <p className="investHint">Total <b>{money(total)}</b>. At least what each place holds; more is your own money put into the business.</p>
       </fieldset>
-      <p className="muted">Together {money(total)}: {investment.name} goes up by that much.</p>
       <div className="actionRow">
         <button disabled={busy || total <= 0}>Put it in</button>
         <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
@@ -662,13 +635,13 @@ function InvestSoldForm({ split, investments, onSaved, onCancel }) {
       setBusy(false);
     }
   };
-  if (!businessFunds.length) return <section className="formCard" aria-label="Invest what was sold">
+  if (!businessFunds.length) return <section className="formCard investForm" aria-label="Invest what was sold">
     <h2>Invest what was sold</h2>
     <p>Add the business's account first: what was sold goes there.</p>
     <div className="actionRow"><button type="button" className="secondary" onClick={onCancel}>Close</button></div>
   </section>;
   return (
-    <form className="formCard" onSubmit={(event) => void submit(event)} aria-label="Invest what was sold">
+    <form className="formCard investForm" onSubmit={(event) => void submit(event)} aria-label="Invest what was sold">
       <h2>Invest what was sold</h2>
       <p className="muted">{money(held)} was sold and is not invested yet. All of it goes into the business's account.</p>
       <dl className="investSoldParts">
@@ -735,29 +708,29 @@ function TransferForm({ investment, others, canRename, onSaved, onCancel }) {
     }
   };
   return (
-    <form className="loanRepay" onSubmit={(event) => void submit(event)} aria-label="Move to another account">
+    <form className="loanRepay investForm" onSubmit={(event) => void submit(event)} aria-label="Move to another account">
       <fieldset disabled={busy} className="loanFields">
         <fieldset className="investWhose">
-          <legend>Whose money is moving?</legend>
-          <label><input type="radio" name="transfer-whose" checked={whose === BUSINESS} disabled={!business} onChange={() => choose(BUSINESS)} /> The business's money
-            <small> · {money(investment.shop_value)} in it, with its interest</small></label>
-          <label><input type="radio" name="transfer-whose" checked={whose === OWNER} onChange={() => choose(OWNER)} /> My own money
-            <small> · {money(investment.owner_value)} in it</small></label>
+          <legend>Whose money</legend>
+          <label><input type="radio" name="transfer-whose" checked={whose === BUSINESS} disabled={!business} onChange={() => choose(BUSINESS)} /> The business's
+            <small>{money(investment.shop_value)}</small></label>
+          <label><input type="radio" name="transfer-whose" checked={whose === OWNER} onChange={() => choose(OWNER)} /> My own
+            <small>{money(investment.owner_value)}</small></label>
         </fieldset>
-        <FormField label="Move it to">
+        <FormField label="To">
           <select value={to} onChange={(event) => setTo(event.target.value)} required>
             {targets.map((i) => <option key={i.id} value={i.id}>{i.name}{isOwn(i) ? " (your own)" : " (business)"}</option>)}
           </select>
         </FormField>
         <FormField label={`Amount (${businessCurrency()})`} type="number" min="0.01" max={String(holds)} step="0.01" value={amount}
           onChange={(event) => setAmount(event.target.value)} required />
-        <FormField label="Date it moved" name="occurred_on" type="date" max={today()} defaultValue={today()} required />
+        <FormField label="Date" name="occurred_on" type="date" max={today()} defaultValue={today()} required />
         {canRename && whose === BUSINESS && !isOwn(investment) && <label className="checkRow">
           <input type="checkbox" checked={makeOwn && all} disabled={!all} onChange={(event) => setMakeOwn(event.target.checked)} />
-          Then make {investment.name} my own account{!all ? " (only when all the business's money moves)" : ""}</label>}
+          Then make this my own account</label>}
+        {target && (whose === BUSINESS) === isOwn(target) && <p className="investHint">{whose === BUSINESS
+          ? "It becomes your own money, out of the business." : "It becomes the business's money."}</p>}
       </fieldset>
-      {target && (whose === BUSINESS) === isOwn(target) && <p className="muted">{whose === BUSINESS
-        ? `Into your own account: it becomes your own money, out of the business.` : `Into the business's account: it becomes the business's money.`}</p>}
       {!targets.length && <p className="investWarning">Add the other account first.</p>}
       <div className="actionRow">
         <button disabled={busy || !targets.length}>Move it</button>
@@ -1014,9 +987,7 @@ export function InvestmentsPage() {
           {can("accounting.add_investment") && <button type="button" className="secondary" onClick={() => setAdding(true)}>Add investment account</button>}
         </div>}
       </div>
-      <p className="muted">Money kept earning in a fund such as an MMF until it is needed. Say whose it is each time: the business's
-        stays the business's, yours stays out of its books. Interest in the business's accounts is its profit; in your own account it is yours.
-        “Invest what was sold” sends the cost of goods to the business's account and the profit to yours.</p>
+      <p className="muted">The business's account holds the business's money; your own account holds yours.</p>
       <div className="metrics investMetrics">
         <article><span>Total invested</span><strong>{money(data.total_value)}</strong>
           <small>{money(data.invested)} put in + {money(data.interest_earned)} interest; matches the statement</small></article>
