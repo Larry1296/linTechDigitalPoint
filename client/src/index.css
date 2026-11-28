@@ -4,6 +4,7 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme) prefix(tw);
 @import "tailwindcss/utilities.css" layer(utilities) prefix(tw);
+@import "sweetalert2/dist/sweetalert2.min.css" layer(base);
 @import "./assets/styles/base.css" layer(components);
 @import "./assets/styles/modules.css" layer(components);
 @import "./assets/styles/public.css" layer(components);

@@ -15,6 +15,26 @@
   --chrome-muted: #b9d4fa;
   --chrome-line: #183b67;
   --shadow: 0 16px 40px #123b7517;
+
+  /* Pop-up dialogs (confirmations, small forms, errors). Change these to restyle every dialog at once. */
+  --dialog-bg: var(--surface);
+  --dialog-text: var(--text);
+  --dialog-muted: var(--muted);
+  --dialog-line: var(--line);
+  --dialog-field-bg: var(--bg);
+  --dialog-backdrop: color-mix(in srgb, var(--bg) 45%, transparent);
+  --dialog-radius: 20px;
+  --dialog-width: 460px;
+  --dialog-confirm-bg: var(--primary);
+  --dialog-confirm-text: var(--on-primary);
+  --dialog-cancel-bg: transparent;
+  --dialog-cancel-text: var(--text);
+  --dialog-danger: #b91c1c;
+  --dialog-warning: #b45309;
+  --dialog-success: #15803d;
+  --dialog-tone-text: #ffffff;
+  --dialog-problem-bg: #fef2f2;
+  --dialog-problem-text: #991b1b;
   @apply tw:[color-scheme:light];
 }
 [data-theme="dark"] {
@@ -33,6 +53,12 @@
   --chrome-muted: #a8c7f2;
   --chrome-line: #17345b;
   --shadow: 0 16px 40px #0005;
+  --dialog-danger: #f87171;
+  --dialog-warning: #fbbf24;
+  --dialog-success: #4ade80;
+  --dialog-tone-text: #06101f;
+  --dialog-problem-bg: #3b1515;
+  --dialog-problem-text: #fecaca;
   @apply tw:[color-scheme:dark];
 }
 [data-theme="dark"] .formNoticeError {
@@ -619,10 +645,77 @@ main {
   }
 }
 
+/* Every pop-up dialog (core/ui/alerts.js): a card in the page's own theme, the page blurred behind it.
+   Colours, corners and width come from the --dialog-* tokens at the top of this file. */
+.appDialogBackdrop.swal2-container {
+  padding: 16px;
+  background: var(--dialog-backdrop) !important;
+  backdrop-filter: blur(8px) saturate(120%);
+  -webkit-backdrop-filter: blur(8px) saturate(120%);
+}
+.appDialog.swal2-popup {
+  width: min(var(--dialog-width), 100%);
+  padding: 26px 24px 22px;
+  border: 1px solid var(--dialog-line);
+  border-top: 4px solid var(--dialog-confirm-bg);
+  border-radius: var(--dialog-radius);
+  background: var(--dialog-bg);
+  color: var(--dialog-text);
+  box-shadow: var(--shadow), 0 2px 8px #0000001a;
+  font-family: inherit;
+}
+.appDialog .swal2-icon { margin: 4px auto 12px; transform: scale(0.8); }
+.appDialog .appDialogTitle { padding: 0; color: var(--dialog-text); font-size: 1.25rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.appDialog .appDialogText { margin: 10px 0 0; padding: 0; color: var(--dialog-muted); font-size: 0.97rem; line-height: 1.5; text-align: center; overflow-wrap: anywhere; }
+.appDialog .appDialogText:has(.swalField) { text-align: left; }
+.appDialog .appDialogText strong { color: var(--dialog-text); }
+.appDialog .appDialogLabel { color: var(--dialog-text); font-size: 13px; }
+.appDialog .appDialogInput {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 44px;
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dialog-line);
+  border-radius: 10px;
+  background: var(--dialog-field-bg);
+  color: var(--dialog-text);
+  box-shadow: none;
+  font: inherit;
+}
+.appDialog .appDialogInput:focus { border-color: var(--dialog-confirm-bg); box-shadow: none; outline: 3px solid color-mix(in srgb, var(--dialog-confirm-bg) 35%, transparent); outline-offset: 1px; }
+.appDialog .appDialogProblem.swal2-validation-message { margin: 14px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--dialog-problem-bg); color: var(--dialog-problem-text); font-size: 0.93rem; }
+.appDialog .appDialogProblem.swal2-validation-message::before { background-color: var(--dialog-danger); color: var(--dialog-tone-text); }
+.appDialog .appDialogActions { width: 100%; margin: 20px 0 0; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.appDialog .appDialogButton { min-width: 120px; margin: 0; padding: 10px 20px; border-radius: 12px; font: inherit; font-weight: 600; }
+.appDialog .appDialogConfirm { background: var(--dialog-confirm-bg); color: var(--dialog-confirm-text); border: 1px solid transparent; }
+.appDialog .appDialogConfirm.tone-danger { background: var(--dialog-danger); color: var(--dialog-tone-text); }
+.appDialog .appDialogConfirm.tone-warning { background: var(--dialog-warning); color: var(--dialog-tone-text); }
+.appDialog .appDialogConfirm.tone-success { background: var(--dialog-success); color: var(--dialog-tone-text); }
+.appDialog:has(.swal2-confirm.tone-danger) { border-top-color: var(--dialog-danger); }
+.appDialog:has(.swal2-confirm.tone-warning) { border-top-color: var(--dialog-warning); }
+.appDialog:has(.swal2-confirm.tone-success) { border-top-color: var(--dialog-success); }
+.appDialog .appDialogCancel { background: var(--dialog-cancel-bg); color: var(--dialog-cancel-text); border: 1px solid var(--dialog-line); box-shadow: none; }
+.appDialog .appDialogButton:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.appDialog .appDialogLoader.swal2-loader { border-color: var(--dialog-confirm-bg) transparent var(--dialog-confirm-bg) transparent; }
+.appDialog .swal2-close { color: var(--dialog-muted); }
+.appDialog .swal2-close:hover { color: var(--dialog-text); }
+/* The success tick's moving parts are painted in the card's colour so they disappear on a dark card too. */
+.appDialog .swal2-success-circular-line-left,
+.appDialog .swal2-success-circular-line-right,
+.appDialog .swal2-success-fix { background: var(--dialog-bg) !important; }
+@media (max-width: 480px) {
+  .appDialog.swal2-popup { padding: 22px 16px 18px; }
+  .appDialog .appDialogActions { flex-direction: column-reverse; }
+  .appDialog .appDialogButton { width: 100%; }
+}
+
 /* Save outcome (core/ui/outcome.js): a centred card in the page's theme over the page, blurred behind it. */
 .outcomeOverlay.swal2-container {
   padding: 16px;
-  background: color-mix(in srgb, var(--bg) 45%, transparent) !important;
+  background: var(--dialog-backdrop) !important;
   backdrop-filter: blur(8px) saturate(120%);
   -webkit-backdrop-filter: blur(8px) saturate(120%);
 }

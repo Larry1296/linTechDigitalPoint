@@ -3,7 +3,7 @@ import Swal from "sweetalert2";
 import { Check, Crown, Smartphone } from "lucide-react";
 import { api } from "../../core/api/client";
 import { useAuth } from "../../core/auth/AuthContext";
-import { confirmAction, showError, showSuccess } from "../../core/ui/alerts";
+import { confirmAction, dialog, showError, showSuccess } from "../../core/ui/alerts";
 import { ErrorState, Loading } from "../../components/States";
 import { FormError } from "../../components/forms/FormNotice";
 import { SubscriptionStatus } from "./SubscriptionBanner";
@@ -70,7 +70,7 @@ export function SubscriptionPage() {
     setBusy(true);
     try {
       const payment = await api("/api/v1/tenancy/billing/pay/", { method: "POST", body: JSON.stringify({ plan: plan.code, phone, method: "MPESA" }) });
-      void Swal.fire({ title: "Check your phone", html: `Enter your M-Pesa PIN to pay <strong>${money(plan.currency, plan.price)}</strong>.<br/>This window updates by itself once the payment is received.`,
+      void dialog({ title: "Check your phone", html: `Enter your M-Pesa PIN to pay <strong>${money(plan.currency, plan.price)}</strong>.<br/>This window updates by itself once the payment is received.`,
         icon: "info", allowOutsideClick: false, showConfirmButton: false, didOpen: () => Swal.showLoading() });
       const result = await waitForPayment(payment.id);
       Swal.close();

@@ -30,6 +30,10 @@ function seoPages() {
 }
 export default defineConfig({
   plugins: [react(), tailwindcss(), seoPages()],
+  // SweetAlert's default build injects its own styles at runtime, unlayered, so they beat the app's theme and dialogs
+  // stay white with unreadable text. Its plain build injects nothing: its styles are imported in index.css under the
+  // app's own, and the dialogs wear the app theme (base.css, .appDialog).
+  resolve: { alias: [{ find: /^sweetalert2$/, replacement: "sweetalert2/dist/sweetalert2.esm.js" }] },
   server: { proxy: { "/api": (env.VITE_API_PROXY || "http://127.0.0.1:8000"), "/media": (env.VITE_API_PROXY || "http://127.0.0.1:8000"), "/platform-admin": (env.VITE_API_PROXY || "http://127.0.0.1:8000") } },
   test: {
     environment: "jsdom",

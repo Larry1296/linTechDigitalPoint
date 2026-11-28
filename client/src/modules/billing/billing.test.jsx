@@ -10,7 +10,7 @@ import { useAuth } from "../../core/auth/AuthContext";
 
 vi.mock("../../core/api/client", () => ({ api: vi.fn() }));
 vi.mock("../../core/auth/AuthContext", () => ({ useAuth: vi.fn() }));
-vi.mock("../../core/ui/alerts", () => ({ askForm: vi.fn(async () => null), confirmAction: vi.fn(async () => true), showError: vi.fn(async () => {}), showSuccess: vi.fn(async () => {}) }));
+vi.mock("../../core/ui/alerts", () => ({ askForm: vi.fn(async () => null), dialog: vi.fn(async () => ({})), confirmAction: vi.fn(async () => true), showError: vi.fn(async () => {}), showSuccess: vi.fn(async () => {}) }));
 vi.mock("sweetalert2", () => ({ default: { fire: vi.fn(async () => ({})), close: vi.fn(), showLoading: vi.fn() } }));
 
 const refresh = vi.fn(async () => {});
