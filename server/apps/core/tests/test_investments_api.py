@@ -1145,6 +1145,9 @@ def test_the_businesss_money_moves_to_its_own_account_and_the_old_one_becomes_yo
     assert (D(str(rows[business]["value"])), D(str(rows[business]["shop_value"]))) == (D("3100"), D("3100"))
     assert _books(org)[0]["1400"]["balance"] == before  # still the business's money in investments
     assert not any(_places(client).values())  # no place was touched
+    with organization_context(org):
+        from apps.accounting.investments import business_split
+        assert business_split()["total"] == D("3100")  # its interest went with it, though earned in the old account
     # Undoing either half undoes both.
     came = next(m for m in rows[business]["movements"] if m["transfer"])
     client.post(f"/api/v1/accounting/investments/{mixed}/holder/", {"holder": "BUSINESS"}, format="json")

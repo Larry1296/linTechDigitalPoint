@@ -1025,8 +1025,9 @@ def business_split():
     rows = CashEntry.objects.filter(account__payment_method__in=BUSINESS).exclude(kind="INVESTMENT")
     lines = [(at, pk, kind, amount, cogs) for at, pk, kind, amount, cogs in
              rows.values_list("occurred_at", "pk", "kind", "amount", "cogs").iterator()]
-    earned = InvestmentMovement.objects.filter(kind__in=(InvestmentMovement.INTEREST, InvestmentMovement.FEE), reversed_at__isnull=True,
-                                               investment__holder=Investment.BUSINESS)
+    # The business's share of each interest or fee (none in the owner's own accounts), even in an account that has
+    # since become the owner's own: the business's interest moved out of it with its money.
+    earned = InvestmentMovement.objects.filter(kind__in=(InvestmentMovement.INTEREST, InvestmentMovement.FEE), reversed_at__isnull=True)
     interest = Decimal("0")
     for day, pk, kind, amount in earned.values_list("occurred_on", "pk", "kind", "business_amount"):
         signed = SIGN[kind] * (amount or Decimal("0"))
