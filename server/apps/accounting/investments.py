@@ -180,8 +180,9 @@ def set_holder(*, investment, user, holder):
     if holder == investment.holder:
         return investment
     if holder == Investment.OWN and business_value(investment):
-        raise ValidationError(f"{investment.name} holds {business_value(investment):,.2f} of the business's money. Only an account "
-                              "holding none of it can be your own: keep it as the business's and add your own account beside it.")
+        raise ValidationError(f"{investment.name} still holds {business_value(investment):,.2f} of the business's money. Move it to the "
+                              "business's account first: “Move to another account” on this card, with “Then make it my own account” ticked, "
+                              "does both in one step.")
     Investment.objects.filter(pk=investment.pk).update(holder=holder)
     investment.refresh_from_db()
     audit(investment, user, f"{investment.name} is now {'your own account' if holder == Investment.OWN else 'the business' + chr(39) + 's account'}")
