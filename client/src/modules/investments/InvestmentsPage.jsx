@@ -74,10 +74,10 @@ function BusinessSources({ total, breakdown }) {
 }
 const date = (value) => (value ? new Date(`${String(value).slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—");
 const today = () => new Date().toLocaleDateString("en-CA");
-// The business's money put in may be more than the app expects in its place (business money it has not seen yet):
-// it is allowed, the extra is recorded as money that place had, and the place stops at zero, never below it.
+// The business's money put in is only what its place holds: anything more is the owner's own money put in with it
+// (2026-11-28, owner: "if anything is above, that is personal money invested"), and the place stops at zero.
 const beyond = (label, expected, amount) => (Number(amount) > Number(Math.max(Number(expected) || 0, 0))
-  ? ` ${label} is expected to hold ${money(Math.max(Number(expected) || 0, 0))}; the other ${money(Number(amount) - Math.max(Number(expected) || 0, 0))} is recorded as business money it had that the app had not seen, so it shows ${money(0)}, not below zero.`
+  ? ` ${label} holds ${money(Math.max(Number(expected) || 0, 0))} of the business's money; the other ${money(Number(amount) - Math.max(Number(expected) || 0, 0))} is recorded as your own money.`
   : "");
 const percent = (value) => `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 })}%`;
 
@@ -244,7 +244,7 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
     const text = (business
       ? (putIn
         ? `It stays the business's money, kept in the investment: ${least > 0 ? `${holding.map((p) => `the ${p.label.toLowerCase()} (${money(p.expected)})`).join(", ")} ${holding.length > 1 ? "are" : "is"} emptied` : "nothing was waiting in the drawer, till or bank"}, and the business's money, sales and profit stay as they are.`
-          + (Number(values.amount) > least ? ` The other ${money(Number(values.amount) - least)} is recorded as business money the app had not seen, so nothing shows below zero.` : "")
+          + (Number(values.amount) > least ? ` The other ${money(Number(values.amount) - least)} is more than the business held, so it is recorded as your own money.` : "")
         : `It stays the business's money: the ${placeName(place)} goes up by ${sum}, and the business's money, sales and profit stay as they are.`)
       : "It is not the business's money, so nothing in the business changes.")
       + (instant ? ` Instant: the ${money(charge)} charge also leaves ${investment.name}, from your own money, so it goes down by ${money(Number(values.amount) + Number(charge))}.`
@@ -286,7 +286,11 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
         {business && putIn && <p className="muted">{least > 0
           ? <>Everything sold and not invested yet goes in together: {holding.map((p) => `${p.label.toLowerCase()} ${money(p.expected)}`).join(", ")}, {money(least)} in all.
             Put in at least that; the drawer, till and bank are all emptied, so what shows there later is only money sold after this.</>
-          : "The drawer, till and bank hold nothing that is not invested yet: anything you put in is business money the app had not seen."}</p>}
+          : "The drawer, till and bank hold nothing that is not invested yet: anything you put in now is recorded as your own money."}</p>}
+        {business && putIn && Number(amount) > 0 && <p className="investSplit">
+          Business money {money(Math.min(Number(amount), Math.max(least, 0)))}
+          {Number(amount) > least ? <> + your own money added {money(Number(amount) - Math.max(least, 0))}</> : null}
+          {" "}= {money(amount)} into {investment.name}</p>}
         <p className="muted">{business
           ? `Still the business's money while it is in the investment, so its money and each part's figures stay the same. ${APART}`
           : `Not the business's money: nothing in the business changes. ${APART}`}</p>
@@ -587,7 +591,7 @@ function BusinessMoneyForm({ investment, places, onSaved, onCancel }) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
     if (!(await confirmAction({ title: `Put ${money(total)} of the business's money into ${investment.name}?`,
-      text: `The till, drawer or bank goes down by it, and ${investment.name} goes up by ${money(total)}, all of it the business's money. Your own money in it, sales and profit stay as they are.`
+      text: `The till, drawer or bank goes down by it, and ${investment.name} goes up by ${money(total)}. Sales and profit stay as they are.`
         + places.map((p) => beyond(p.label, p.expected, amounts[p.key])).join(""),
       confirmButtonText: "Put it in" }))) return;
     setBusy(true); setError("");
@@ -601,7 +605,7 @@ function BusinessMoneyForm({ investment, places, onSaved, onCancel }) {
     <form className="loanRepay" onSubmit={(event) => void submit(event)} aria-label="Put in the business's money">
       <h4 className="investFormTitle">Put in the business's money</h4>
       <p className="muted">The business's money (what it sold and earned, less what it spent) you are sending to {investment.name}. Each place shows
-        what it holds that is not invested yet: everything goes in together, so every place holding money is included and emptied. Enter at least what each holds, or more if you also sent money the app has not seen.</p>
+        what it holds that is not invested yet: everything goes in together, so every place holding money is included and emptied. Enter at least what each holds; anything more is recorded as your own money.</p>
       <fieldset disabled={busy} className="loanFields">
         {places.map((p) => <FormField key={p.key} label={`From ${p.label.toLowerCase()} (holds ${money(p.expected)})`} type="number"
           min={Number(p.expected) > 0 ? String(Number(p.expected)) : "0"} step="0.01"

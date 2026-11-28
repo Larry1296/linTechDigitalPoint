@@ -243,7 +243,7 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
     # All of the business's money goes in together (2026-11-18, owner: "when i mean shop i mean till, bank and drawer all
     # combined, everything is invested"): what the drawer, till and bank hold that was not invested yet goes in with it,
     # whichever place it was sent from, so putting in can never be less than all of it.
-    others = []
+    others, mine, none_held = [], amount, False
     if business and putting_in:
         others = [] if alone else _others(place, unit, _day_end(day))
         here = max(held_on(place, unit, day), Decimal("0"))
@@ -251,10 +251,12 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
         if amount < held:
             spread = _spread([(place, unit, here), *others])
             raise ValidationError(f"The business held {held:,.2f} sold and not invested yet on {day:%-d %b %Y} ({spread}). Put in at least "
-                                  f"{held:,.2f}: all of it goes into {investment.name}, and more is fine if you also sent money the app has not seen.")
-    # The business's money put in may be more than the app expects in its place (2026-11-05, owner: business money
-    # the app has not seen yet, e.g. collected elsewhere). The extra is that money, recorded as it goes in, so the place
-    # stops at zero and never shows below it (2026-11-13, owner: investing is not spending).
+                                  f"{held:,.2f}: all of it goes into {investment.name}. Anything more is recorded as your own money put in with it.")
+        # The business's money is only what it held (2026-11-28, owner: "if anything is above, that is personal money
+        # invested"): the rest is the owner's own money put in with it, out of the books like any of their own money.
+        mine = held
+        if mine <= 0:
+            business, source, none_held = False, OWNER, True
     if not putting_in:
         holds = business_value(investment) if business else own_value(investment)
         if amount > holds:
@@ -271,19 +273,25 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
         from .services import post as post_cash
         if putting_in:
             gather(rows=others, place=place, unit=unit, key=key, fund=investment.name, user=user, occurred_at=_moment(day))
-            cover(method=place, unit=unit, amount=amount, fund=investment.name, key=key, user=user, occurred_at=_moment(day))
-        entry = post_cash(unit=unit, method=place, amount=-amount if putting_in else amount, kind="INVESTMENT",
+        entry = post_cash(unit=unit, method=place, amount=-mine if putting_in else amount, kind="INVESTMENT",
                           reference=f"{words}{' from' if putting_in else ' to'} {PLACE_WORDS[place]}"[:160], key=f"investment:{key}",
                           user=user, occurred_at=_moment(day), branch=resolve_branch(), journal=False)
-    movement = InvestmentMovement.objects.create(investment=investment, kind=kind, amount=amount, business_amount=amount if business else Decimal("0"),
+    own_part = amount - mine if business else Decimal("0")
+    note = str(note or "").strip()
+    if own_part:
+        note = f"{note} · {own_part:,.2f} of it is your own money: more than the business held".lstrip(" ·")
+    elif none_held:
+        note = f"{note} · your own money: the business held none of it".lstrip(" ·")
+    movement = InvestmentMovement.objects.create(investment=investment, kind=kind, amount=amount, business_amount=mine if business else Decimal("0"),
                                                  whose=source, occurred_on=day, source=place if business else OWNER, entry=entry,
-                                                 reference=str(reference or "").strip().upper()[:120], note=str(note or "").strip(),
+                                                 reference=str(reference or "").strip().upper()[:120], note=note[:1000],
                                                  purchase=purchase, speed=speed, branch=resolve_branch(), idempotency_key=key, created_by=user)
     if business:
-        lines = paired("1400", cash_code(place), amount) if putting_in else paired(cash_code(place), "1400", amount)
+        lines = paired("1400", cash_code(place), mine) if putting_in else paired(cash_code(place), "1400", amount)
         post_journal(key=f"{MOVED}:{movement.pk}", description=f"{words}: the business's money, {'from' if putting_in else 'back to'} {PLACE_WORDS[place]}"[:255],
                      lines=lines, branch=movement.branch, date=day, user=user)
-    audit(movement, user, f"{words}: {amount} ({'the business' + chr(39) + 's money' if business else 'own money'})")
+    audit(movement, user, f"{words}: {amount} ({'the business' + chr(39) + 's money' if business else 'own money'}"
+                          f"{f', {own_part} of it own money' if own_part else ''})")
     if charge:
         _charge(movement, charge, user)
     return movement
@@ -514,8 +522,8 @@ def undo(*, movement, user, reason):
         for entry in CashEntry.objects.filter(source_key__startswith=f"{TAKEN}{base}:", kind="DRAWING", reversal_of__isnull=True):
             if not CashEntry.objects.filter(reversal_of=entry).exists():
                 reverse_cash(entry=entry, user=user, reason=reason, allow_investment=True)
-    uncover([movement.idempotency_key, f"claim:{movement.pk}", f"{movement.idempotency_key}{GATHERED}"], user, reason)
-    for prefix in (MOVED, EARNED, OWNER_HELD):
+    uncover([movement.idempotency_key, f"claim:{movement.pk}", f"{movement.idempotency_key}{GATHERED}", f"{movement.idempotency_key}{OWN_PART}"], user, reason)
+    for prefix in (MOVED, EARNED, OWNER_HELD, OWN_EXTRA):
         _reverse(f"{prefix}:{movement.pk}", user, reason, f"{prefix}-undo:{movement.pk}")
     movement.refresh_from_db()
     return movement
@@ -549,9 +557,14 @@ def claim(*, movement, user, place, amount=None, note=""):
     account_closed = DailyClosing.objects.filter(account__payment_method=place, date__gte=day).exists()
     if account_closed or FinancialPeriod.objects.filter(start__lte=day, end__gte=day, closed=True).exists():
         day = timezone.localdate()
+    # Only what the place held of the business's money can have been the business's (2026-11-28, owner): the rest
+    # stays the owner's own money.
+    held = max(held_on(place, drawer or unit, day), Decimal("0"))
+    if held <= 0:
+        raise ValidationError(f"{PLACE_WORDS[place][0].upper()}{PLACE_WORDS[place][1:]} held none of the business's money on {day:%-d %b %Y}, "
+                              "so all of it stays your own money.")
+    amount = min(amount, held)
     words = f"Put into {movement.investment.name}: the business's money, from {PLACE_WORDS[place]}"
-    cover(method=place, unit=drawer or unit or "SHOP", amount=amount, fund=movement.investment.name, key=f"claim:{movement.pk}",
-          user=user, occurred_at=_moment(day))
     entry = post_cash(unit=drawer or unit or "SHOP", method=place, amount=-amount, kind="INVESTMENT", reference=f"{words} (first recorded as own money)"[:160],
                       key=f"investment-claim:{movement.pk}", user=user, occurred_at=_moment(day), branch=movement.branch, journal=False)
     note = str(note or "").strip()
@@ -567,9 +580,8 @@ def claim(*, movement, user, place, amount=None, note=""):
 
 COVER = "investment-cover:"
 COVER_WORDS = "not recorded there before"
-# Business money put in before covers existed (2026-11-13) could leave its place below zero; settle_covers() brings
-# those places to zero once per business, then marks the business so it never runs again.
-COVERS_SETTLED = "investment_covers_settled"
+# Until 2026-11-28 the business's money put in beyond what its place held was recorded as business money the place had
+# that the app had not seen (an OPENING entry keyed investment-cover:<key>); extras_to_own() made all of it the owner's own.
 
 def _held(method, unit):
     from .money_check import expected
@@ -665,79 +677,95 @@ def ungather(key, user, reason):
     _reverse(f"{GATHER}{key}"[:180], user, reason, f"{GATHER}undo:{key}"[:180])
 
 
+OWN_PART = ":own"  # extras_to_own(): investment-cover:<key>:own and investment:<key>:own
+OWN_EXTRA = "investment-own-extra"  # its journal, investment-own-extra:<movement pk>
+
+
 @transaction.atomic
-def gather_earlier(*, since, user=None):
-    """Business money put in from one place while the business's other places held money not invested yet, recorded
-    before every place went in together (2026-11-18): the money the app recorded as unseen in the place it was sent
-    from was really the other places' money. Each such deposit since ``since``, in order, takes that money from the
-    other places instead (as much as they held then, never more than the unseen money), so the drawer no longer counts
-    money already in the investment. The investment, sales and profit do not change. Returns [(movement, amount)]."""
-    from .services import post as post_cash
+def extras_to_own(user=None):
+    """The business's money put in that was more than the business held (recorded until 2026-11-28 as business money the
+    app had not seen: a starting-money entry keyed investment-cover:) becomes the owner's own money put in with it
+    (2026-11-28, owner: "if anything is above, that is personal money invested"). For each deposit, the extra still
+    counted (its cover less what was later found to be the other places' money, :gathered) leaves the business's money in the investment: the starting
+    money is taken back out of the place and the place gets the same back from the investment, so every place, sales and
+    profit stay exactly as they are; only the business's share of the investment (1400) and the owner's money (3000)
+    go down. Extras with no deposit of their own (places once brought up to zero, less what already_invested() took off) go to
+    the deposits made before them, newest first. Each deposit keeps its own record, so undoing it still undoes all of it.
+    Runs once: a deposit already done is skipped. Returns [(movement, extra)]."""
+    from .ledger import cash_code
     lock_business()
-    done = []
-    deposits = InvestmentMovement.objects.filter(kind=InvestmentMovement.DEPOSIT, whose=BUSINESS_MONEY, reversed_at__isnull=True,
-                                                 occurred_on__gte=since).select_related("investment", "entry").order_by("entry__occurred_at", "pk")
-    for movement in deposits:
-        key = movement.idempotency_key
-        covered = CashEntry.objects.filter(source_key=f"{COVER}{key}"[:180], reversal_of__isnull=True).first()
-        if not covered or not movement.entry or CashEntry.objects.filter(source_key__startswith=f"investment:{key}:").exists():
+    live = CashEntry.objects.filter(source_key__startswith=COVER, reversal_of__isnull=True).exclude(
+        pk__in=CashEntry.objects.filter(reversal_of__isnull=False).values("reversal_of")).select_related("account")
+    deposits = list(InvestmentMovement.objects.filter(kind=InvestmentMovement.DEPOSIT, whose=BUSINESS_MONEY, reversed_at__isnull=True,
+                                                      entry__isnull=False).select_related("investment", "entry").order_by("entry__occurred_at", "pk"))
+    keyed = {m.idempotency_key: m for m in deposits}
+    extras, loose = {}, []
+    for entry in live:
+        rest = entry.source_key[len(COVER):]
+        if rest.endswith(OWN_PART):
             continue
-        at, place, unit = movement.entry.occurred_at, movement.entry.account.payment_method, movement.entry.business_unit
-        rows = _capped(_others(place, unit, at), covered.amount)
-        taken = gather(rows=rows, place=place, unit=unit, key=key, fund=movement.investment.name, user=user, occurred_at=at)
-        if taken:
-            post_cash(unit=covered.business_unit, method=place, amount=-taken, kind="OPENING", key=f"{COVER}{key}{GATHERED}"[:180], user=user,
-                      occurred_at=at, reference=f"Not unseen money after all: the business's other places' money, put into {movement.investment.name}"[:160],
-                      reason="All the business's money goes in together", branch=resolve_branch())
-            done.append((movement, taken))
+        base = rest.removesuffix(GATHERED)
+        movement = next((m for m in deposits if f"claim:{m.pk}" == base), None) if base.startswith("claim:") else keyed.get(base)
+        if movement:
+            extras.setdefault(movement.pk, [movement, entry.account.payment_method, entry.business_unit, Decimal("0")])[3] += entry.amount
+        else:
+            loose.append(entry)
+    left = sum((e.amount for e in loose), Decimal("0"))
+    if left > 0:
+        # Money with no deposit of its own goes to the deposits made before it that left the places short, newest
+        # first, each up to the business's money it put in; it is taken back from the place that got the most of it.
+        placed = {}
+        for e in loose:
+            where = (e.account.payment_method, e.business_unit)
+            placed[where] = placed.get(where, Decimal("0")) + e.amount
+        method, unit = max(placed, key=placed.get)
+        left, last = min(left, placed[(method, unit)]), max(e.occurred_at for e in loose)
+        for movement in reversed([m for m in deposits if m.entry.occurred_at <= last and m.pk not in extras]):
+            take = min(left, movement.business_amount or Decimal("0"))
+            if take > 0:
+                extras[movement.pk] = [movement, method, unit, take]
+                left -= take
+            if left <= 0:
+                break
+    done, branch = [], resolve_branch()
+    for movement, method, unit, extra in extras.values():
+        key = movement.idempotency_key
+        if extra <= 0 or CashEntry.objects.filter(source_key=f"{COVER}{key}{OWN_PART}"[:180]).exists():
+            continue
+        extra = min(extra, movement.business_amount or Decimal("0"))
+        at, fund = movement.entry.occurred_at, movement.investment.name
+        if _closed(at, method, unit):
+            at = timezone.now()
+        post(unit=unit or "SHOP", method=method, amount=-extra, kind="OPENING", key=f"{COVER}{key}{OWN_PART}"[:180], user=user, occurred_at=at,
+             reference=f"Not the business's money after all: your own, put into {fund} with it"[:160],
+             reason="More than the business held is the owner's own money", branch=branch)
+        post(unit=unit or "SHOP", method=method, amount=extra, kind="INVESTMENT", key=f"investment:{key}{OWN_PART}"[:180], user=user, occurred_at=at,
+             reference=f"Your own money in what was put into {fund}, not the business's"[:160], branch=branch, journal=False)
+        post_journal(key=f"{OWN_EXTRA}:{movement.pk}", description=f"Put into {fund}: {extra:,.2f} of it was the owner's own money, not the business's"[:255],
+                     lines=paired(cash_code(method), "1400", extra), branch=movement.branch, date=timezone.localtime(at).date(), user=user)
+        InvestmentMovement.objects.filter(pk=movement.pk).update(
+            business_amount=(movement.business_amount or Decimal("0")) - extra,
+            note=f"{movement.note} · {extra:,.2f} of it is your own money: more than the business held".lstrip(" ·")[:1000])
+        audit(movement, user, f"{extra} of {movement.amount} put into {fund} is the owner's own money: more than the business held")
+        done.append((movement, extra))
     return done
 
 
-def cover(*, method, unit, amount, fund, key, user, occurred_at=None):
-    """The business's money put into an investment that is more than its place holds: the extra is business money the
-    place had that the app never saw (sales or money collected elsewhere), recorded into the place as it goes in so the
-    place stops at zero. It is money the business already had, not a sale, so profit does not change."""
-    short = money(amount) - max(_held(method, unit), Decimal("0"))
-    if short <= 0:
-        return None
-    return post(unit=unit or "SHOP", method=method, amount=short, kind="OPENING", key=f"{COVER}{key}"[:180], user=user,
-                reference=f"Business money in {PLACE_WORDS[method]} {COVER_WORDS}, put into {fund}"[:160],
-                reason="Put into an investment: more than the app had seen in this place", occurred_at=occurred_at, branch=resolve_branch())
+def _closed(at, method, unit):
+    """True when a cash entry can no longer be posted at ``at`` in that place (its day or month is closed)."""
+    from .models import CashAccount, DailyClosing, FinancialPeriod
+    day = timezone.localtime(at).date()
+    account = CashAccount.objects.filter(business_unit=unit or "SHOP", payment_method=method).first()
+    return (FinancialPeriod.objects.filter(start__lte=day, end__gte=day, closed=True).exists()
+            or bool(account and DailyClosing.objects.filter(account=account, date__gte=day).exists()))
 
 
 def uncover(keys, user, reason):
-    """Undoing business money put in also takes back the unrecorded money it brought into its place."""
+    """Undoing business money put in also undoes the starting-money entries recorded with it (investment-cover:)."""
     for entry in CashEntry.objects.filter(source_key__in=[f"{COVER}{k}"[:180] for k in keys], reversal_of__isnull=True):
         if not CashEntry.objects.filter(reversal_of=entry).exists():
             reverse_cash(entry=entry, user=user, reason=reason)
 
-
-def settle_covers():
-    """Once per business: places left below zero by the business's money put into investments before covers existed
-    are brought to zero, the shortfall recorded as business money the place had that the app never saw (capped at what
-    was put in from there). The business is then marked, so a place that goes below zero later for another reason is
-    never covered by this: every later put-in covers itself."""
-    from apps.tenancy.context import organization_id
-    from apps.tenancy.models import Organization
-    from .money_check import PLACES, _cash_units
-    from .money_mode import separate_cash
-    org = Organization.objects.filter(pk=organization_id()).first()
-    if not org or (org.settings or {}).get(COVERS_SETTLED):
-        return
-    lock_business()
-    org.refresh_from_db(fields=["settings"])
-    if (org.settings or {}).get(COVERS_SETTLED):
-        return
-    for method, _ in PLACES:
-        for unit in (_cash_units() if method == "CASH" and separate_cash() else [None]):
-            rows = CashEntry.objects.filter(account__payment_method=method, kind="INVESTMENT")
-            invested = -((rows.filter(business_unit=unit) if unit else rows).aggregate(v=Sum("amount"))["v"] or Decimal("0"))
-            short = min(-_held(method, unit), invested)
-            if short > 0:
-                post(unit=unit or "SHOP", method=method, amount=short, kind="OPENING", key=f"{COVER}settle:{method}:{unit or ''}",
-                     reference=f"Business money in {PLACE_WORDS[method]} {COVER_WORDS}, put into investments"[:160],
-                     reason="Put into investments before 13 Nov 2026: more than the app had seen in this place", branch=resolve_branch())
-    Organization.objects.filter(pk=org.pk).update(settings={**(org.settings or {}), COVERS_SETTLED: True})
 
 ALREADY = f"{COVER}already:"
 
@@ -869,7 +897,6 @@ def settle_books():
     through the M-Pesa agency stays as the agency recorded it: on the agency side it was already the owner's money
     coming in or going out. Afterwards there is nothing left to do."""
     _separate()
-    settle_covers()
     book_earnings()  # then interest and fees count in profit
 
 

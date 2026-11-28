@@ -569,14 +569,16 @@ def test_money_first_recorded_as_the_owners_own_is_marked_as_the_businesss_from_
     week_ago = timezone.localdate() - timedelta(days=7)
     with organization_context(org):
         from apps.accounting.services import post
-        post(unit="SHOP", method="MPESA", amount=D("20000"), kind="INCOME", reference="Sales", key="sales", user=owner)
+        post(unit="SHOP", method="MPESA", amount=D("20000"), kind="INCOME", reference="Sales", key="sales", user=owner,
+             occurred_at=timezone.now() - timedelta(days=8))
     deposit = _move(client, mmf, "DEPOSIT", "25000", "OWNER", "old", occurred_on=str(week_ago)).json()["movements"][0]["id"]
     money = lambda: {p["method"]: D(str(p["expected"])) for p in client.get("/api/v1/accounting/money-check/").json()["places"]}
     listed = client.get("/api/v1/accounting/investments/").json()
     assert (D(str(listed["shop_value"])), D(str(listed["business_in_places"]))) == (D("0"), D("20000"))
     mark = lambda **body: client.post(f"/api/v1/accounting/investments/movements/{deposit}/business/", body, format="json")
     assert mark().status_code == 400  # where it came from must be said
-    row = mark(place="MPESA", amount="20000").json()
+    assert "held none" in str(mark(place="BANK").json())  # the bank had none of it: it stays the owner's own
+    row = mark(place="MPESA").json()  # all 25,000 said, but the till held only 20,000: the rest stays the owner's own
     assert (D(str(row["shop_value"])), D(str(row["owner_value"])), D(str(row["value"]))) == (D("20000"), D("5000"), D("25000"))
     assert money()["MPESA"] == 0
     accounts, *_ = _books(org)
@@ -703,10 +705,10 @@ def test_an_instant_withdrawal_takes_its_charge_out_of_the_fund_too_and_a_standa
     assert all(m["reversed_at"] for m in back["movements"] if m["charge_of"] == withdrawal["id"])
 
 
-def test_the_businesss_money_put_in_may_be_more_than_its_place_is_expected_to_hold(shop):
-    """2026-11-05, owner: 3,000 of the business's money invested while the app expected less in the place (business
-    money it had not seen yet). 2026-11-13, owner: investing is not spending, so no place shows below zero: the extra
-    2,000 is recorded as business money the till had, the till stops at zero and the business's money is all there."""
+def test_more_than_the_business_held_is_the_owners_own_money(shop):
+    """2026-11-28, owner: "you know what the business money is so if anything is above, that is personal money invested".
+    3,000 put in as the business's while the till held 1,000: 1,000 is the business's, 2,000 the owner's own, the till
+    stops at zero and nothing is recorded as money the app had not seen."""
     client, org, owner, *_ = shop
     mmf = _mmf(client)
     with organization_context(org):
@@ -715,44 +717,23 @@ def test_the_businesss_money_put_in_may_be_more_than_its_place_is_expected_to_ho
     put = _move(client, mmf, "DEPOSIT", "3000", "BUSINESS", "beyond", place="MPESA")
     assert put.status_code == 201, put.content
     row = put.json()
-    assert (D(str(row["value"])), D(str(row["shop_value"])), D(str(row["owner_value"]))) == (D("3000"), D("3000"), D("0"))
+    assert (D(str(row["value"])), D(str(row["shop_value"])), D(str(row["owner_value"]))) == (D("3000"), D("1000"), D("2000"))
+    deposit = row["movements"][0]
+    assert D(str(deposit["business_amount"])) == D("1000") and "2,000.00 of it is your own money" in deposit["note"]
     places = lambda: {p["method"]: D(str(p["expected"])) for p in client.get("/api/v1/accounting/money-check/").json()["places"]}
     assert places()["MPESA"] == 0
+    assert not client.get("/api/v1/accounting/money-check/").json()["starting"]
     accounts, checks, pl = _books(org)
-    assert accounts["1400"]["balance"] == D("3000") and pl["net_profit_before_tax"] == 0
+    assert accounts["1400"]["balance"] == D("1000") and pl["net_profit_before_tax"] == 0
     assert all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
-    # The recorded extra is part of putting it in: it cannot be undone as starting money, only with the put-in.
-    starting = client.get("/api/v1/accounting/money-check/").json()["starting"]
-    extra = next(e for e in starting if D(str(e["amount"])) == D("2000"))
-    assert not extra["can_undo"]
-    # A place expected to hold nothing is still offered, and money can be put in from it too; it stays at zero.
-    keys = {row["key"] for row in client.get("/api/v1/accounting/investments/").json()["business_places"]}
-    assert {"MPESA", "CASH"} <= keys
+    # Nothing held at all: all of it is the owner's own, and no place changes.
     swept = client.post(f"/api/v1/accounting/investments/{mmf}/business-money/", {"amounts": {"CASH": "500"}, "idempotency_key": "cash"}, format="json")
     assert swept.status_code == 201, swept.content
-    assert places()["CASH"] == 0
-    # Undoing the put-in takes the extra back too: the till holds its 1,000 of sales again.
-    undone = client.post(f"/api/v1/accounting/investments/movements/{row['movements'][0]['id']}/undo/", {"reason": "Mistake"}, format="json")
+    assert D(str(swept.json()["owner_value"])) == D("2500") and places()["CASH"] == 0
+    # Undoing the put-in gives the till its 1,000 of sales again; the owner's 2,000 leaves with it.
+    undone = client.post(f"/api/v1/accounting/investments/movements/{deposit['id']}/undo/", {"reason": "Mistake"}, format="json")
     assert undone.status_code == 200, undone.content
-    assert places()["MPESA"] == D("1000")
-
-
-def test_places_left_below_zero_by_money_put_in_before_are_brought_to_zero_once(shop):
-    """Records from before 2026-11-13 left the till below zero (more put in from it than it had recorded). The first
-    look brings it to zero with the shortfall recorded as business money it had; a later shortfall is not covered."""
-    client, org, owner, *_ = shop
-    with organization_context(org):
-        from apps.tenancy.models import Organization
-        from apps.accounting.services import post
-        post(unit="SHOP", method="MPESA", amount=D("3139"), kind="INCOME", reference="Sales", key="sales", user=owner)
-        post(unit="SHOP", method="MPESA", amount=D("-8039"), kind="INVESTMENT", reference="Put into CIC", key="old", user=owner, journal=False)
-        settings = Organization.objects.get(pk=org.pk).settings or {}
-        Organization.objects.filter(pk=org.pk).update(settings={k: v for k, v in settings.items() if k != "investment_covers_settled"})
-    places = lambda: {p["method"]: D(str(p["expected"])) for p in client.get("/api/v1/accounting/money-check/").json()["places"]}
-    assert places()["MPESA"] == 0
-    with organization_context(org):
-        post(unit="SHOP", method="MPESA", amount=D("-100"), kind="EXPENSE", reference="Paid out", key="later", user=owner)
-    assert places()["MPESA"] == D("-100")
+    assert places()["MPESA"] == D("1000") and D(str(undone.json()["owner_value"])) == D("500")
 
 
 def test_the_businesss_money_shows_which_part_it_came_from_and_the_shops_cost_of_goods_and_profit(shop, monkeypatch):
@@ -807,7 +788,7 @@ def test_the_businesss_money_put_in_is_never_less_than_its_place_held_that_day(s
     assert _move(client, mmf, "DEPOSIT", "600", "BUSINESS", "y-short", place="CASH", occurred_on=str(yesterday)).status_code == 400
     assert _move(client, mmf, "DEPOSIT", "700", "BUSINESS", "y-all", place="CASH", occurred_on=str(yesterday)).status_code == 201
     assert money()["CASH"] == D("300")  # only what was sold since
-    # More than it holds is fine: the extra is business money the app had not seen, and the drawer stops at zero.
+    # More than it holds is fine: the extra is the owner's own money, and the drawer stops at zero.
     assert _move(client, mmf, "DEPOSIT", "450", "BUSINESS", "t-more", place="CASH").status_code == 201
     assert money()["CASH"] == D("0")
     # From several places at once, each place is emptied too.
@@ -854,12 +835,13 @@ def test_the_businesss_money_put_in_takes_everything_from_the_drawer_till_and_ba
     accounts, checks, pl = _books(org)
     assert accounts["1400"]["balance"] == D("3500") and pl["net_profit_before_tax"] == 0
     assert all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
-    # More than everything is still fine: only the extra is money the app had not seen.
+    # More than everything is still fine: only the extra is the owner's own money.
     with organization_context(org):
         post(unit="SHOP", method="CASH", amount=D("100"), kind="INCOME", reference="Sales", key="later", user=owner)
-    assert _move(client, mmf, "DEPOSIT", "250", "BUSINESS", "more", place="MPESA").status_code == 201
+    more = _move(client, mmf, "DEPOSIT", "250", "BUSINESS", "more", place="MPESA")
+    assert more.status_code == 201 and D(str(more.json()["owner_value"])) == D("150")
     assert _places(client) == {"CASH": 0, "MPESA": 0, "BANK": 0}
-    assert [D(str(e["amount"])) for e in client.get("/api/v1/accounting/money-check/").json()["starting"]] == [D("150")]
+    assert not client.get("/api/v1/accounting/money-check/").json()["starting"]
     # Undone, the money goes back to each place it came from.
     first = next(m for m in client.get("/api/v1/accounting/investments/").json()["investments"][0]["movements"] if D(str(m["amount"])) == D("3500"))
     undone = client.post(f"/api/v1/accounting/investments/movements/{first['id']}/undo/", {"reason": "Mistake"}, format="json")
@@ -867,7 +849,7 @@ def test_the_businesss_money_put_in_takes_everything_from_the_drawer_till_and_ba
     assert _places(client) == {"CASH": D("3000"), "MPESA": 0, "BANK": D("500")}
     assert _parts(org, "CASH") == {"SHOP": D("2600"), "CYBER": D("400")}
     accounts, checks, _ = _books(org)
-    assert accounts["1400"]["balance"] == D("250") and all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
+    assert accounts["1400"]["balance"] == D("100") and all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
 
 
 def test_several_places_at_once_must_include_every_place_holding_money(shop):
@@ -883,43 +865,56 @@ def test_several_places_at_once_must_include_every_place_holding_money(shop):
     assert _places(client) == {"CASH": 0, "MPESA": 0}
 
 
-def test_money_put_in_earlier_from_the_till_while_the_drawer_held_sales_is_taken_from_the_drawer(shop):
-    """Before 2026-11-18 a deposit took only its own place: sent from the empty till while the drawer held the sales, the
-    app recorded it as unseen till money and kept counting the drawer. gather_earlier() takes it from the drawer instead."""
+def test_money_put_in_earlier_beyond_what_the_business_held_becomes_the_owners_own(shop):
+    """Before 2026-11-28 money put in beyond what the business held was recorded as business money the app had not
+    seen (a starting-money entry keyed investment-cover:). extras_to_own() makes it the owner's own: every place, sales
+    and profit stay as they are; the business's share of the investment goes down and the owner's goes up."""
     from io import StringIO
     from django.core.management import call_command
     client, org, owner, *_ = shop
     mmf = _mmf(client)
     with organization_context(org):
-        from apps.accounting.investments import move
+        from apps.accounting.investments import move, undo
         from apps.accounting.models import Investment, InvestmentMovement
         from apps.accounting.services import post
-        post(unit="SHOP", method="CASH", amount=D("900"), kind="INCOME", reference="Sales", key="day1", user=owner,
-             occurred_at=timezone.now() - timedelta(hours=3))
         investment = Investment.objects.get(pk=mmf)
-        move(investment=investment, user=owner, kind=InvestmentMovement.DEPOSIT, amount=D("1100"), source="BUSINESS", place="MPESA", key="old-1", alone=True)
-        post(unit="CYBER", method="CASH", amount=D("300"), kind="INCOME", reference="Services", key="day2", user=owner)
-        move(investment=investment, user=owner, kind=InvestmentMovement.DEPOSIT, amount=D("200"), source="BUSINESS", place="MPESA", key="old-2", alone=True)
-        post(unit="SHOP", method="CASH", amount=D("50"), kind="INCOME", reference="Sales", key="after", user=owner)
-    assert _places(client)["CASH"] == D("1250")
+        from datetime import datetime, time
+        yesterday = timezone.localdate() - timedelta(days=1)
+        at = lambda hour: timezone.make_aware(datetime.combine(yesterday, time(hour)))
+        # Yesterday 1,000 went in while the till held 600; that evening a place-wide entry brought the till up to zero.
+        post(unit="SHOP", method="MPESA", amount=D("600"), kind="INCOME", reference="Sales", key="s0", user=owner, occurred_at=at(8))
+        post(unit="SHOP", method="MPESA", amount=D("400"), kind="OPENING", reference="Unseen", key="investment-cover:settle:MPESA:", user=owner,
+             occurred_at=at(20))
+        move(investment=investment, user=owner, kind=InvestmentMovement.DEPOSIT, amount=D("1000"), source="BUSINESS", place="MPESA", key="old-0",
+             occurred_on=yesterday)
+        # A later one, the old way: 1,500 put in while the till held 1,000; the 500 extra recorded as unseen till money.
+        post(unit="SHOP", method="MPESA", amount=D("1000"), kind="INCOME", reference="Sales", key="s1", user=owner)
+        post(unit="SHOP", method="MPESA", amount=D("500"), kind="OPENING", reference="Unseen", key="investment-cover:old-1", user=owner)
+        move(investment=investment, user=owner, kind=InvestmentMovement.DEPOSIT, amount=D("1500"), source="BUSINESS", place="MPESA", key="old-1")
+        post(unit="SHOP", method="MPESA", amount=D("50"), kind="INCOME", reference="Sales", key="s2", user=owner)
+    before = _places(client)
+    assert before["MPESA"] == D("50")
+    listed = lambda: client.get("/api/v1/accounting/investments/").json()["investments"][0]
+    assert (D(str(listed()["shop_value"])), D(str(listed()["owner_value"]))) == (D("2500"), D("0"))
     shown = StringIO()
-    call_command("gather_earlier_deposits", business=org.pk, since=str(timezone.localdate() - timedelta(days=1)), stdout=shown)
-    assert "900.00" in shown.getvalue() and _places(client)["CASH"] == D("1250")  # shown, nothing recorded
-    call_command("gather_earlier_deposits", business=org.pk, since=str(timezone.localdate() - timedelta(days=1)), apply=True, stdout=StringIO())
-    # 900 went in with the first, 200 of the cyber's 300 with the second; only the 50 sold since and 100 cyber stay.
-    assert _places(client) == {"CASH": D("150"), "MPESA": 0}
-    assert _parts(org, "CASH") == {"SHOP": D("50"), "CYBER": D("100")}
-    unseen = sorted(D(str(e["amount"])) for e in client.get("/api/v1/accounting/money-check/").json()["starting"])
-    assert sum(unseen) == D("200")  # 1100 - 900 of the first was money the app had not seen
-    accounts, checks, _ = _books(org)
-    assert accounts["1400"]["balance"] == D("1300") and all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
-    call_command("gather_earlier_deposits", business=org.pk, since=str(timezone.localdate() - timedelta(days=1)), apply=True, stdout=StringIO())
-    assert _places(client) == {"CASH": D("150"), "MPESA": 0}  # once only
+    call_command("extras_to_own", business=org.pk, stdout=shown)
+    assert "900.00 becomes own money" in shown.getvalue() and D(str(listed()["owner_value"])) == 0  # shown, nothing recorded
+    call_command("extras_to_own", business=org.pk, apply=True, stdout=StringIO())
+    assert _places(client) == before
+    assert (D(str(listed()["value"])), D(str(listed()["shop_value"])), D(str(listed()["owner_value"]))) == (D("2500"), D("1600"), D("900"))
+    assert sum(D(str(e["amount"])) for e in client.get("/api/v1/accounting/money-check/").json()["starting"]) == 0
+    accounts, checks, pl = _books(org)
+    assert accounts["1400"]["balance"] == D("1600") and pl["net_profit_before_tax"] == 0
+    assert all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
+    call_command("extras_to_own", business=org.pk, apply=True, stdout=StringIO())
+    assert D(str(listed()["owner_value"])) == D("900")  # once only
     # Undoing one still puts everything back where it was.
     with organization_context(org):
-        from apps.accounting.investments import undo
-        undo(movement=InvestmentMovement.objects.get(idempotency_key="old-2"), user=owner, reason="test")
-    assert _places(client) == {"CASH": D("350"), "MPESA": 0}
+        undo(movement=InvestmentMovement.objects.get(idempotency_key="old-1"), user=owner, reason="test")
+    assert _places(client)["MPESA"] == D("1050")
+    assert (D(str(listed()["shop_value"])), D(str(listed()["owner_value"]))) == (D("600"), D("400"))
+    accounts, checks, _ = _books(org)
+    assert accounts["1400"]["balance"] == D("600") and all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
 
 
 def _own(client, name="My own MMF"):
