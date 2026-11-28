@@ -2,7 +2,7 @@ import { ThemePicker } from "../../components/ThemePicker";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
-import { sectionOf } from "../../seo/publicPages";
+import { FAQS, PUBLIC_PAGES, sectionOf } from "../../seo/publicPages";
 import { ArrowDownRight, ArrowUpRight, Boxes, MessageCircle, Building2, ChartNoAxesCombined, CircleCheck, LogIn, Menu, ReceiptText, ShieldCheck, Store, UserPlus, Users, Wrench, X } from "lucide-react";
 import { usePlatform } from "./PlatformContext";
 import { PlatformLogo } from "../../components/Brand";
@@ -34,14 +34,7 @@ const audiences = [
   ["Mixed businesses", "Sell products and services side by side, with materials tracked when a service uses stock."],
   ["Growing teams", "Give staff their own access and keep cost and profit details limited to the people who need them."],
 ];
-const faqs = [
-  ["What can I manage in the workspace?", "Inventory, a point of sale, services and reports. You choose the modules your business needs when you set it up."],
-  ["Can my staff use it too?", "Yes. The owner adds staff in Settings and gives each person a role, such as cashier, inventory or accountant, that decides what they can see and do."],
-  ["Is my business data kept separate?", "Yes. Your organization is the boundary for your products, locations, transactions and reports. Other subscribers cannot see them."],
-  ["Can I run more than one business?", "You can switch between the businesses you are authorized to access, each with its own private workspace."],
-  ["How are M-Pesa payments handled?", "Cash and M-Pesa payments are recorded manually alongside each sale, so your payment records sit next to your inventory."],
-  ["How much does it cost?", "The first month is free. After that, Basic is KES 500 a month and Pro, with every feature, is KES 1,000 a month, paid by M-Pesa."],
-];
+const faqs = FAQS;
 // Opened from the hamburger, the menu covers the whole screen with every link and button
 // stacked in the centre. It is rendered on <body> so the floating home navbar cannot clip it.
 function PublicMenuOverlay({ onClose, returnFocus }) {
@@ -93,7 +86,7 @@ export function PublicFooter() {
     <div><PlatformLogo /></div>
     <div><b>Product</b><Link to="/features/">Features</Link><Link to="/pricing/">Subscriptions</Link><Link to="/login">Login</Link><Link to="/register">Register a business</Link></div>
     <div><b>Features</b><a href="/#inventory">Inventory</a><a href="/#pos">Point of sale</a><a href="/#services">Services</a><a href="/#analytics">Reports</a></div>
-    <div><b>Company & support</b><Link to="/about/">About</Link><Link to="/contact/">Contact</Link><Link to="/forgot-password">Account recovery</Link>{platform.contact_email && <a href={`mailto:${platform.contact_email}`}>{platform.contact_email}</a>}</div>
+    <div><b>Company & support</b><Link to="/about/">About</Link><Link to="/faq/">Questions</Link><Link to="/contact/">Contact</Link><Link to="/forgot-password">Account recovery</Link>{platform.contact_email && <a href={`mailto:${platform.contact_email}`}>{platform.contact_email}</a>}</div>
   </footer>;
 }
 // Sections fade up as they scroll into view. Without IntersectionObserver, or with reduced
@@ -123,6 +116,10 @@ function useScrollToSection() {
   const reduced = usePrefersReducedMotion();
   const first = useRef(true);
   useEffect(() => {
+    // Moving between the public pages keeps the tab's title the page's own, as its HTML gives it.
+    const path = pathname.replace(/(.)\/+$/, "$1");
+    const shown = PUBLIC_PAGES.find((one) => one.path === path);
+    if (shown) document.title = shown.title;
     const id = sectionOf(pathname);
     const instant = first.current || reduced;
     first.current = false;
