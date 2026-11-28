@@ -128,10 +128,12 @@ def money_bridge(sold_total, interest):
     starting = by_kind.get("OPENING", ZERO) - own - found
     received = by_kind.get("INCOME", ZERO)
     interest = interest or ZERO
-    lines = [("not_received", -(sold_total - interest - received)), ("starting", starting), ("own_for_suppliers", own),
+    from apps.accounting.investments import owner_moves_total
+    put_in, taken = owner_moves_total()  # the owner's money put into or taken from the business's investment accounts
+    lines = [("not_received", -(sold_total - interest - received)), ("starting", starting), ("own_put_in", put_in), ("own_for_suppliers", own),
              ("found", found), ("agency", by_kind.get("TRANSFER", ZERO)), ("suppliers", by_kind.get("PURCHASE", ZERO)),
              ("expenses", by_kind.get("EXPENSE", ZERO)), ("loans", by_kind.get("LOAN", ZERO)),
-             ("taken_by_owner", by_kind.get("DRAWING", ZERO)),
+             ("taken_by_owner", by_kind.get("DRAWING", ZERO) - taken),
              ("other", sum((v for k, v in by_kind.items() if k not in {"INCOME", "OPENING", "TRANSFER", "PURCHASE", "EXPENSE", "LOAN", "INVESTMENT", "DRAWING"}), ZERO))]
     in_places = sum(by_kind.values(), ZERO)
     kept = kept_in_investments()

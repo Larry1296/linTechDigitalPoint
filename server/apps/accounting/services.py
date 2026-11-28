@@ -151,6 +151,11 @@ def cancel_expense(*, expense, user, reason):
     for entry in CashEntry.objects.filter(pk__in=payments):
         if not CashEntry.objects.filter(reversal_of=entry).exists():
             reverse(entry=entry, user=user, reason=reason)
+    # Paid from an investment: the money goes back into it.
+    from .investments import cost_paid_from, undo
+    withdrawal = cost_paid_from(expense)
+    if withdrawal:
+        undo(movement=withdrawal, user=user, reason=f"The expense it paid was cancelled: {reason}")
     return expense
 
 

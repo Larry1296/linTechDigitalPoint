@@ -17,7 +17,7 @@ separated once by settle_books() and stay as the owner's own. The M-Pesa agency'
 from datetime import datetime, time
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Q as models_q, Sum
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from apps.tenancy.transactions import lock_business
@@ -33,6 +33,9 @@ EARLIER = "EARLIER"
 WORDS = {"CASH": "the cash drawer", "MPESA": "the Lipa na M-Pesa till", "BANK": "the bank", "OTHER": "other money",
          "AGENCY_CASH": "the agency's cash", "AGENCY_FLOAT": "the agency's float", EARLIER: "business money put in earlier"}
 BUSINESS_MONEY = "BUSINESS"
+# The owner's own money put into the business (2026-11-29, owner: "personal money… vise versa"): it goes into a
+# business account and becomes the business's money (Dr 1400 / Cr 3000), as the owner putting money into the business.
+CAPITAL = "CAPITAL"
 SOURCES = {OWNER, BUSINESS_MONEY}
 PLACE_WORDS = {"CASH": "the cash drawer", "MPESA": "the Lipa na M-Pesa till", "BANK": "the bank", "OTHER": "other money"}
 APART = ("Say whose money it is: the business's, from or back to its cash drawer, till, bank or other money, or your own. "
@@ -219,14 +222,19 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
     if kind not in {InvestmentMovement.DEPOSIT, InvestmentMovement.WITHDRAWAL}:
         raise ValidationError("Choose money put in or money taken out.")
     source = str(source or OWNER).upper()
+    capital = source == CAPITAL
+    if capital:
+        if kind != InvestmentMovement.DEPOSIT or investment.holder != Investment.BUSINESS:
+            raise ValidationError("Your own money is put into the business by adding it to the business's account.")
+        source = BUSINESS_MONEY
     if source not in SOURCES:
         raise ValidationError(APART)
     business = source == BUSINESS_MONEY
     if business and investment.holder == Investment.OWN:
         raise ValidationError(f"{investment.name} is your own account: the business's money goes into the business's account. "
                               "The profit from sales comes here with “Invest what was sold”.")
-    place = str(place or "").upper()
-    if business and place not in BUSINESS:
+    place = "" if capital else str(place or "").upper()
+    if business and not capital and place not in BUSINESS:
         raise ValidationError("Choose where the business's money " + ("comes from" if kind == InvestmentMovement.DEPOSIT else "goes")
                               + ": the cash drawer, Lipa na M-Pesa till, bank or other money.")
     amount, day = _amount(amount), _day(occurred_on)
@@ -237,26 +245,26 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
     charge = Decimal("0") if speed != INSTANT else INSTANT_CHARGE if charge in (None, "") else money(charge)
     if charge < 0:
         raise ValidationError("The instant withdrawal charge cannot be below zero.")
-    unit = (_drawer(place, unit) or (unit if unit else "SHOP")) if business else None
+    unit = (_drawer(place, unit) or (unit if unit else "SHOP")) if business and not capital else None
     # The business's money put in empties its place (2026-11-14, owner: what was sold and not yet invested sits in the
     # drawer, and putting money in can never be less than it, so what is left in the drawer is only money sold since).
     # All of the business's money goes in together (2026-11-18, owner: "when i mean shop i mean till, bank and drawer all
     # combined, everything is invested"): what the drawer, till and bank hold that was not invested yet goes in with it,
     # whichever place it was sent from, so putting in can never be less than all of it.
-    others, mine, none_held = [], amount, False
-    if business and putting_in:
+    others, mine = [], Decimal("0") if capital else amount
+    if business and putting_in and not capital:
         others = [] if alone else _others(place, unit, _day_end(day))
         here = max(held_on(place, unit, day), Decimal("0"))
         held = here + sum((v for *_, v in others), Decimal("0"))
         if amount < held:
             spread = _spread([(place, unit, here), *others])
             raise ValidationError(f"The business held {held:,.2f} sold and not invested yet on {day:%-d %b %Y} ({spread}). Put in at least "
-                                  f"{held:,.2f}: all of it goes into {investment.name}. Anything more is recorded as your own money put in with it.")
-        # The business's money is only what it held (2026-11-28, owner: "if anything is above, that is personal money
-        # invested"): the rest is the owner's own money put in with it, out of the books like any of their own money.
+                                  f"{held:,.2f}: all of it goes into {investment.name}. Anything more is your own money put into the business.")
+        # What the places held is the business's money from them; anything more is the owner's own money put into the
+        # business with it (2026-11-29, owner: the business's account holds only the business's money), so all of it is
+        # the business's from now on. ``mine`` is what came from the places.
         mine = held
-        if mine <= 0:
-            business, source, none_held = False, OWNER, True
+    charge_business = False
     if not putting_in:
         holds = business_value(investment) if business else own_value(investment)
         if amount > holds:
@@ -264,36 +272,44 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
             raise ValidationError(f"{investment.name} only holds {holds:,.2f} {whose_words} as far as the app knows. "
                                   "If the statement shows more, record the interest first.")
         own_left = own_value(investment) - (Decimal("0") if business else amount)
-        if charge > own_left:
-            raise ValidationError(f"The {charge:,.2f} instant charge is paid from your own money in {investment.name}, and only "
-                                  f"{max(own_left, Decimal('0')):,.2f} of it would be left. Take out less, or choose standard.")
+        # The charge is the owner's own cost where their own money is in the account (2026-11-02); in the business's
+        # account it is the business's cost, a fee paid from its money (2026-11-29).
+        business_left = business_value(investment) - (amount if business else Decimal("0"))
+        charge_business = charge > own_left
+        if charge > own_left and (investment.holder != Investment.BUSINESS or charge > business_left):
+            raise ValidationError(f"The {charge:,.2f} instant charge also leaves {investment.name}, and only "
+                                  f"{max(own_left if investment.holder != Investment.BUSINESS else business_left, Decimal('0')):,.2f} would be left to pay it. "
+                                  "Take out less, or choose standard.")
     words = f"{'Put into' if putting_in else 'Taken out of'} {investment.name}"
     entry = None
-    if business:
+    if business and mine:
         from .services import post as post_cash
         if putting_in:
             gather(rows=others, place=place, unit=unit, key=key, fund=investment.name, user=user, occurred_at=_moment(day))
         entry = post_cash(unit=unit, method=place, amount=-mine if putting_in else amount, kind="INVESTMENT",
                           reference=f"{words}{' from' if putting_in else ' to'} {PLACE_WORDS[place]}"[:160], key=f"investment:{key}",
                           user=user, occurred_at=_moment(day), branch=resolve_branch(), journal=False)
-    own_part = amount - mine if business else Decimal("0")
+    own_part = amount - mine if business and putting_in else Decimal("0")
     note = str(note or "").strip()
     if own_part:
-        note = f"{note} · {own_part:,.2f} of it is your own money: more than the business held".lstrip(" ·")
-    elif none_held:
-        note = f"{note} · your own money: the business held none of it".lstrip(" ·")
-    movement = InvestmentMovement.objects.create(investment=investment, kind=kind, amount=amount, business_amount=mine if business else Decimal("0"),
-                                                 whose=source, occurred_on=day, source=place if business else OWNER, entry=entry,
+        note = (f"{note} · your own money put into the business" if not mine else
+                f"{note} · {own_part:,.2f} of it is your own money put into the business").lstrip(" ·")
+    movement = InvestmentMovement.objects.create(investment=investment, kind=kind, amount=amount, business_amount=amount if business else Decimal("0"),
+                                                 whose=source, occurred_on=day, source=(place if mine else CAPITAL) if business else OWNER, entry=entry,
                                                  reference=str(reference or "").strip().upper()[:120], note=note[:1000],
                                                  purchase=purchase, speed=speed, branch=resolve_branch(), idempotency_key=key, created_by=user)
     if business:
-        lines = paired("1400", cash_code(place), mine) if putting_in else paired(cash_code(place), "1400", amount)
-        post_journal(key=f"{MOVED}:{movement.pk}", description=f"{words}: the business's money, {'from' if putting_in else 'back to'} {PLACE_WORDS[place]}"[:255],
-                     lines=lines, branch=movement.branch, date=day, user=user)
+        if putting_in:
+            lines = [("1400", amount, 0)] + ([(cash_code(place), 0, mine)] if mine else []) + ([("3000", 0, own_part)] if own_part else [])
+            where = ", ".join(part for part in (mine and f"{mine:,.2f} from {PLACE_WORDS[place]}", own_part and f"{own_part:,.2f} your own money put in") if part)
+            words_in = f"{words}: the business's money ({where})"
+        else:
+            lines, words_in = paired(cash_code(place), "1400", amount), f"{words}: the business's money, back to {PLACE_WORDS[place]}"
+        post_journal(key=f"{MOVED}:{movement.pk}", description=words_in[:255], lines=lines, branch=movement.branch, date=day, user=user)
     audit(movement, user, f"{words}: {amount} ({'the business' + chr(39) + 's money' if business else 'own money'}"
                           f"{f', {own_part} of it own money' if own_part else ''})")
     if charge:
-        _charge(movement, charge, user)
+        _charge(movement, charge, user, business=charge_business)
     return movement
 
 
@@ -302,9 +318,19 @@ INSTANT = "INSTANT"
 INSTANT_CHARGE = Decimal("100")  # CIC's charge for an instant withdrawal
 
 
-def _charge(withdrawal, amount, user):
-    """The instant-withdrawal charge: it leaves the fund with its withdrawal, from the owner's own money."""
+def _charge(withdrawal, amount, user, business=False):
+    """The instant-withdrawal charge: it leaves the fund with its withdrawal, from the owner's own money; in the
+    business's account (``business``) it is the business's cost, a fee from its money in the account."""
     words = f"Instant withdrawal charge ({withdrawal.amount:,.2f} taken out)"
+    if business:
+        charge = InvestmentMovement.objects.create(investment=withdrawal.investment, kind=InvestmentMovement.FEE, amount=amount,
+                                                   business_amount=amount, whose=BUSINESS_MONEY, occurred_on=withdrawal.occurred_on,
+                                                   charge_of=withdrawal, reference=withdrawal.reference, note=f"{words}, the business's cost",
+                                                   branch=withdrawal.branch, idempotency_key=f"{withdrawal.idempotency_key}:charge"[:100],
+                                                   created_by=user)
+        book_earned(charge, user)
+        audit(charge, user, f"{words}: {amount}")
+        return charge
     charge = InvestmentMovement.objects.create(investment=withdrawal.investment, kind=InvestmentMovement.WITHDRAWAL, amount=amount,
                                                business_amount=Decimal("0"), whose=OWNER, source=OWNER, occurred_on=withdrawal.occurred_on,
                                                charge_of=withdrawal, reference=withdrawal.reference, note=f"{words}, paid from my own money",
@@ -492,6 +518,8 @@ def undo(*, movement, user, reason):
         if value(came.investment) - came.amount < 0 or (came.business_amount and business_value(came.investment) - came.business_amount < 0):
             raise ValidationError(f"Money has since been taken out of {came.investment.name}. Undo that first.")
         InvestmentMovement.objects.filter(pk__in=[out.pk, came.pk]).update(reversed_at=timezone.now(), reverse_reason=reason)
+        base = out.idempotency_key.removeprefix(MOVE).removesuffix(":out")
+        _reverse(f"{MOVE_BOOKS}{base}"[:180], user, reason, f"{MOVE_BOOKS}undo:{base}"[:180])
         audit(out, user, f"Move from {out.investment.name} to {came.investment.name} undone: {reason}")
         movement.refresh_from_db()
         return movement
@@ -505,6 +533,7 @@ def undo(*, movement, user, reason):
         return movement
     for charge in movement.charges.filter(reversed_at__isnull=True):
         InvestmentMovement.objects.filter(pk=charge.pk).update(reversed_at=timezone.now(), reverse_reason=f"Its withdrawal was undone: {reason}")
+        _reverse(f"{EARNED}:{charge.pk}", user, reason, f"{EARNED}-undo:{charge.pk}")
     if SIGN[movement.kind] > 0 and value(movement.investment) - movement.amount < 0:
         raise ValidationError("Money has since been taken out of this investment. Undo that first.")
     mine = movement.business_amount or Decimal("0")
@@ -1003,6 +1032,11 @@ def business_split():
         signed = SIGN[kind] * (amount or Decimal("0"))
         interest += signed
         lines.append((timezone.make_aware(datetime.combine(day, time.max)), -pk, "EARNED", signed, Decimal("0")))
+    # The owner putting their own money into the business's account (Cr 3000) adds to the business's money, on the cost
+    # side like any money put in; the owner taking it to their own account (Dr 3000) comes off the profit.
+    for day, pk, debit, credit in _owner_moves():
+        lines.append((timezone.make_aware(datetime.combine(day, time.max)), -10**9 - pk, "DRAWING" if debit else "OTHER",
+                      credit - debit, Decimal("0")))
     cost = profit = Decimal("0")
     for *_, kind, amount, cogs in sorted(lines, key=lambda line: (line[0], line[1])):
         cost, profit = _bucket(cost, profit, kind, amount, cogs)
@@ -1013,6 +1047,22 @@ def business_split():
     elif kept["profit"] < 0 < kept["cost"]:
         kept = {"cost": kept["cost"] + kept["profit"], "profit": Decimal("0")}
     return {"total": cost + profit, "cost": cost, "profit": profit, "interest": interest, "in_investments": kept}
+
+
+def _owner_moves():
+    """[(day, line pk, debit, credit)]: the owner's money (3000) put into or taken from the business's money in its
+    investments, through an account (money put in beyond what the places held, own money put into the business's
+    account, money moved between the business's and the owner's accounts), less any undone."""
+    from .models import JournalLine
+    live = JournalLine.objects.filter(account__code="3000", entry__reversal_of__isnull=True, entry__reversal__isnull=True).filter(
+        models_q(entry__source_key__startswith=f"{MOVED}:") | models_q(entry__source_key__startswith=MOVE_BOOKS))
+    return list(live.values_list("entry__posting_date", "pk", "debit", "credit"))
+
+
+def owner_moves_total():
+    """(put in, taken) of _owner_moves(): the owner's money put into the business through its accounts, and taken out."""
+    rows = _owner_moves()
+    return sum((c for *_, c in rows), Decimal("0")), sum((d for _, _, d, _ in rows), Decimal("0"))
 
 
 @transaction.atomic
@@ -1063,6 +1113,7 @@ def invest_sold(*, business_fund, own_fund=None, user, key, occurred_on=None, pr
 
 
 MOVE = "transfer:"  # transfer(): transfer:<key>:out from one account, transfer:<key>:in to the other
+MOVE_BOOKS = "transfer-books:"  # its journal when the money changes hands: business to the owner's own, or the other way
 
 
 def _transfer_pair(movement):
@@ -1079,9 +1130,10 @@ def _transfer_pair(movement):
 @transaction.atomic
 def transfer(*, source, target, user, amount, whose, key, occurred_on=None, note="", make_own=False):
     """Money moved from one investment account to another (2026-11-28, owner: business and own money were in one CIC
-    account; now the business has its own and its money moves there). Whose it is stays the same: the business's money
-    stays the business's (no place is touched and the books do not change: it is in investments either way), the
-    owner's own stays the owner's. Recorded as money taken out of ``source`` and put into ``target`` on the same day,
+    account; now the business has its own and its money moves there). ``whose`` is the money leaving ``source``; what
+    arrives is whose ``target`` is (2026-11-29): the business's money into the owner's own account is the owner taking
+    it, the owner's own into the business's account is the owner putting it into the business, and within one side
+    nothing in the books changes. No place is touched. Recorded as money taken out of ``source`` and put into ``target`` on the same day,
     linked, so undoing one undoes both. ``make_own``: afterwards ``source`` becomes the owner's own account (only when
     no business money is left in it)."""
     lock_business()
@@ -1103,9 +1155,13 @@ def transfer(*, source, target, user, amount, whose, key, occurred_on=None, note
     if amount > holds:
         raise ValidationError(f"{source.name} only holds {max(holds, Decimal('0')):,.2f} {'of the business' + chr(39) + 's money' if business else 'of your own money'} "
                               "as far as the app knows. If the statement shows more, record the interest first.")
-    if business and target.holder == Investment.OWN:
-        raise ValidationError(f"{target.name} is your own account: the business's money goes to a business account.")
+    # What arrives is whose the account it goes into is (2026-11-29, owner: "business money can be moved to personal or
+    # vise versa"): the business's money into the owner's own account is the owner taking it out of the business
+    # (Dr 3000 / Cr 1400, profit unchanged); the owner's own into the business's account is the owner putting it into
+    # the business (Dr 1400 / Cr 3000). A move within the same side changes nothing in the books.
+    arrives = OWNER if target.holder == Investment.OWN else BUSINESS_MONEY
     words = "the business's money" if business else "your own money"
+    then = {OWNER: "your own money", BUSINESS_MONEY: "the business's money"}[arrives]
     note = str(note or "").strip()
     share = amount if business else Decimal("0")
     branch = resolve_branch()
@@ -1113,11 +1169,53 @@ def transfer(*, source, target, user, amount, whose, key, occurred_on=None, note
                                             whose=whose, occurred_on=day, source=OWNER if not business else "", branch=branch,
                                             note=f"Moved to {target.name}: {words}{f' · {note}' if note else ''}"[:1000],
                                             idempotency_key=f"{MOVE}{key}:out", created_by=user)
-    came = InvestmentMovement.objects.create(investment=target, kind=InvestmentMovement.DEPOSIT, amount=amount, business_amount=share,
-                                             whose=whose, occurred_on=day, source=OWNER if not business else "", branch=branch,
-                                             note=f"Moved from {source.name}: {words}{f' · {note}' if note else ''}"[:1000],
+    changed = arrives != whose
+    came = InvestmentMovement.objects.create(investment=target, kind=InvestmentMovement.DEPOSIT, amount=amount,
+                                             business_amount=amount if arrives == BUSINESS_MONEY else Decimal("0"),
+                                             whose=arrives, occurred_on=day, source=OWNER if arrives == OWNER else "", branch=branch,
+                                             note=(f"Moved from {source.name}: {words}{f', now {then}' if changed else ''}{f' · {note}' if note else ''}")[:1000],
                                              idempotency_key=f"{MOVE}{key}:in", created_by=user)
-    audit(came, user, f"Moved {amount} ({words}) from {source.name} to {target.name}")
+    if changed:
+        lines = paired("3000", "1400", amount) if business else paired("1400", "3000", amount)
+        post_journal(key=f"{MOVE_BOOKS}{key}"[:180], description=(f"Taken by the owner: {source.name} to {target.name}" if business
+                     else f"Put into the business by the owner: {source.name} to {target.name}")[:255], lines=lines, branch=branch, date=day, user=user)
+    audit(came, user, f"Moved {amount} ({words}{f', now {then}' if changed else ''}) from {source.name} to {target.name}")
     if make_own:
         set_holder(investment=source, user=user, holder=Investment.OWN)
     return came
+
+
+SPENT = "expense:"  # pay_cost(): its withdrawal, expense:<expense key>:investment
+
+
+@transaction.atomic
+def pay_cost(*, investment_id, user, key, amount, **expense):
+    """A running cost (rent, wages, electricity…) paid straight from the business's account (2026-11-29, owner: "then i
+    want to be able to pay rent, pay employer and so on"): the business's money is taken out to "other money" and paid
+    on at once, so no place changes; the cost is recorded like any paid expense (``expense``: record_expense's details),
+    so profit goes down by it. Cancelling the expense puts the money back into the account."""
+    from apps.tenancy.permissions import has_business_permission
+    from .services import record_expense
+    lock_business()
+    done = InvestmentMovement.objects.filter(idempotency_key=f"{SPENT}{key}:investment"[:100]).first()
+    if done:
+        return record_expense(user=user, key=key, amount=amount, method="OTHER", paid=True, **expense)
+    if not user or not has_business_permission(user, "accounting.add_investmentmovement"):
+        raise ValidationError("You are not allowed to take money out of investments. Pay from cash, M-Pesa or bank instead.")
+    investment = Investment.objects.filter(pk=investment_id, removed_at__isnull=True).first()
+    if not investment or investment.holder != Investment.BUSINESS:
+        raise ValidationError("Choose the business's account the money comes out of.")
+    amount = _amount(amount)
+    if amount > business_value(investment):
+        raise ValidationError(f"{investment.name} only holds {max(business_value(investment), Decimal('0')):,.2f} of the business's money "
+                              "as far as the app knows. If the statement shows more, record the interest first.")
+    paid = record_expense(user=user, key=key, amount=amount, method="OTHER", paid=True, **expense)
+    move(investment=investment, user=user, kind=InvestmentMovement.WITHDRAWAL, amount=amount, source=BUSINESS_MONEY, place="OTHER",
+         unit=paid.business_unit, key=f"{SPENT}{key}:investment"[:100], note=f"To pay: {paid.description}"[:1000])
+    return paid
+
+
+def cost_paid_from(expense):
+    """The withdrawal from an investment that paid this expense, if it was paid that way and not undone."""
+    return InvestmentMovement.objects.filter(idempotency_key=f"{SPENT}{expense.idempotency_key}:investment"[:100],
+                                             reversed_at__isnull=True).select_related("investment").first()

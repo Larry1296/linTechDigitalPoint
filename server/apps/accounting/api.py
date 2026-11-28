@@ -87,7 +87,9 @@ class EntryViewSet(ReadBook):
 class ExpenseInput(serializers.Serializer):
     category = serializers.PrimaryKeyRelatedField(queryset=ExpenseCategory.objects.all())
     business_unit = serializers.ChoiceField(choices=BusinessUnit.choices)
-    payment_method = serializers.ChoiceField(choices=['CASH', 'BANK', 'MPESA', 'OTHER'], required=False, default='CASH')
+    # INVESTMENT: paid straight from the business's account ``investment_id`` (rent, wages… from the MMF).
+    payment_method = serializers.ChoiceField(choices=['CASH', 'BANK', 'MPESA', 'OTHER', 'INVESTMENT'], required=False, default='CASH')
+    investment_id = serializers.IntegerField(required=False, allow_null=True)
     amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal('0.01'))
     description = serializers.CharField(max_length=160)
     idempotency_key = serializers.CharField(max_length=100)
@@ -125,9 +127,13 @@ class ExpenseViewSet(ReadBook):
         form = ExpenseInput(data=request.data); form.is_valid(raise_exception=True)
         d = form.validated_data
         from .expense_shares import split
-        obj = record_expense(user=request.user, category=d['category'], unit=d['business_unit'], method=d['payment_method'],
-            amount=d['amount'], description=d['description'], key=d['idempotency_key'], paid=d['paid'],
-            incurred_on=d.get('incurred_on'), due_date=d.get('due_date'), shares=split(d['amount'], d['split'], d['shares']))
+        details = dict(category=d['category'], unit=d['business_unit'], description=d['description'], incurred_on=d.get('incurred_on'),
+                       due_date=d.get('due_date'), shares=split(d['amount'], d['split'], d['shares']))
+        if d['payment_method'] == 'INVESTMENT':
+            from .investments import pay_cost
+            obj = pay_cost(investment_id=d.get('investment_id'), user=request.user, key=d['idempotency_key'], amount=d['amount'], **details)
+        else:
+            obj = record_expense(user=request.user, method=d['payment_method'], amount=d['amount'], key=d['idempotency_key'], paid=d['paid'], **details)
         return Response(expense_row(obj), status=201)
     @action(detail=True, methods=['post'])
     def pay(self, request, pk=None):

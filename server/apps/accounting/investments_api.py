@@ -12,7 +12,7 @@ from apps.tenancy.permissions import has_business_permission
 from . import fund_rates
 from .investment_interest import (current_rate, day_by_day, due, earnings, estimate, first_rate, month_label, month_of, rate_now, record_month,
                                   statement_checks)
-from .investments import KINDS, SOURCES, business_money_in, business_split, invest_sold, set_holder, split, transfer, business_sources, business_places, claim, kind_row, move, open_investment, record_statement, remove, settle_books, shares, switch_half, totals, undo, value
+from .investments import CAPITAL, KINDS, SOURCES, business_money_in, business_split, invest_sold, set_holder, split, transfer, business_sources, business_places, claim, kind_row, move, open_investment, record_statement, remove, settle_books, shares, switch_half, totals, undo, value
 from .models import Investment, InvestmentMovement
 
 
@@ -180,7 +180,7 @@ class InvestmentsView(APIView):
 class MoveInput(serializers.Serializer):
     kind = serializers.ChoiceField(choices=["DEPOSIT", "WITHDRAWAL"])
     amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
-    source = serializers.ChoiceField(choices=sorted(SOURCES), required=False, default="OWNER")  # whose money: BUSINESS or OWNER
+    source = serializers.ChoiceField(choices=sorted(SOURCES | {CAPITAL}), required=False, default="OWNER")  # BUSINESS, OWNER, or CAPITAL (own money put into the business)
     place = serializers.ChoiceField(choices=["CASH", "MPESA", "BANK", "OTHER"], required=False, allow_null=True)
     unit = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
     occurred_on = serializers.DateField(required=False, allow_null=True)

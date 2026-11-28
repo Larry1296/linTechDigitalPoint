@@ -103,6 +103,13 @@ export function ExpensesPage() {
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [action, setAction] = useState(null);
   const [notice, setNotice] = useState(null);
+  // The business's investment accounts: rent, wages and other costs can be paid straight from them (2026-11-29, owner).
+  // Only those allowed to take money out of investments see them; for anyone else the list stays empty.
+  const [funds, setFunds] = useState([]);
+  useEffect(() => {
+    api('/api/v1/accounting/investments/').then((data) => setFunds((data.investments || []).filter((i) => i.holder !== "OWN" && Number(i.shop_value) > 0)))
+      .catch(() => setFunds([]));
+  }, []);
   const shownExpenses = usePages(rows, { size: 20 });
   const load = async () => {
     const [expenses, groups] = await Promise.all([api('/api/v1/accounting/expenses/'), api('/api/v1/accounting/categories/')]);
@@ -120,8 +127,9 @@ export function ExpensesPage() {
       if (!category) category = await api('/api/v1/accounting/categories/', { method: 'POST', body: JSON.stringify({ name: values.category_name.trim() }) });
       const shared = sharing && expenseFor.for === "SHARED";
       const unit = !sharing ? values.business_unit || 'SHOP' : shared ? expenseFor.payer : expenseFor.for;
+      const [method, fund] = String(values.payment_method || 'CASH').split(':');
       await api('/api/v1/accounting/expenses/', { method: 'POST', body: JSON.stringify({ category: category.id, business_unit: unit,
-        payment_method: values.payment_method || 'CASH', amount: values.amount, description: values.description, idempotency_key: key, paid,
+        payment_method: method, ...(fund ? { investment_id: Number(fund) } : {}), amount: values.amount, description: values.description, idempotency_key: key, paid,
         incurred_on: values.incurred_on || null, due_date: paid ? null : values.due_date || null,
         ...(shared ? { split: expenseFor.how, shares: expenseFor.how === "AMOUNTS" ? expenseFor.amounts : {} } : {}) }) });
       setKey(crypto.randomUUID()); form.reset(); setPaid(true); setAmount(""); setExpenseFor(freshFor()); await load();
@@ -156,7 +164,8 @@ export function ExpensesPage() {
       <label><input type="radio" name="paid_choice" checked={paid} onChange={() => setPaid(true)} /> Yes, paid now</label>
       <label><input type="radio" name="paid_choice" checked={!paid} onChange={() => setPaid(false)} /> No, to be paid later</label>
     </fieldset>
-    {paid ? <label>Paid from<select name="payment_method"><option value="CASH">Cash</option><option value="BANK">Bank</option><option value="MPESA">Lipa na M-Pesa (till)</option><option value="OTHER">Other confirmed payment</option></select></label>
+    {paid ? <label>Paid from<select name="payment_method"><option value="CASH">Cash</option><option value="BANK">Bank</option><option value="MPESA">Lipa na M-Pesa (till)</option><option value="OTHER">Other confirmed payment</option>
+      {funds.map((f) => <option key={f.id} value={`INVESTMENT:${f.id}`}>{f.name}: the business's investment ({Number(f.shop_value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} in it)</option>)}</select></label>
       : <label>Due date (optional)<input name="due_date" type="date" /></label>}
     <button disabled={busy}>{busy ? 'Recording…' : 'Record expense'}</button><FormError title="Could not record the expense." message={error} /></form>
     <h2>Recorded expenses</h2>

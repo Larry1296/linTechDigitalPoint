@@ -705,10 +705,10 @@ def test_an_instant_withdrawal_takes_its_charge_out_of_the_fund_too_and_a_standa
     assert all(m["reversed_at"] for m in back["movements"] if m["charge_of"] == withdrawal["id"])
 
 
-def test_more_than_the_business_held_is_the_owners_own_money(shop):
-    """2026-11-28, owner: "you know what the business money is so if anything is above, that is personal money invested".
-    3,000 put in as the business's while the till held 1,000: 1,000 is the business's, 2,000 the owner's own, the till
-    stops at zero and nothing is recorded as money the app had not seen."""
+def test_more_than_the_business_held_is_the_owners_own_money_put_into_the_business(shop):
+    """2026-11-29, owner: the business's account holds only the business's money. 3,000 put in while the till held
+    1,000: the till's 1,000 and 2,000 of the owner's own money put into the business, all of it the business's now. The
+    till stops at zero, nothing is recorded as money the app had not seen, and profit does not change."""
     client, org, owner, *_ = shop
     mmf = _mmf(client)
     with organization_context(org):
@@ -717,23 +717,117 @@ def test_more_than_the_business_held_is_the_owners_own_money(shop):
     put = _move(client, mmf, "DEPOSIT", "3000", "BUSINESS", "beyond", place="MPESA")
     assert put.status_code == 201, put.content
     row = put.json()
-    assert (D(str(row["value"])), D(str(row["shop_value"])), D(str(row["owner_value"]))) == (D("3000"), D("1000"), D("2000"))
+    assert (D(str(row["value"])), D(str(row["shop_value"])), D(str(row["owner_value"]))) == (D("3000"), D("3000"), D("0"))
     deposit = row["movements"][0]
-    assert D(str(deposit["business_amount"])) == D("1000") and "2,000.00 of it is your own money" in deposit["note"]
-    places = lambda: {p["method"]: D(str(p["expected"])) for p in client.get("/api/v1/accounting/money-check/").json()["places"]}
-    assert places()["MPESA"] == 0
-    assert not client.get("/api/v1/accounting/money-check/").json()["starting"]
+    assert "2,000.00 of it is your own money put into the business" in deposit["note"]
+    assert _places(client)["MPESA"] == 0 and not client.get("/api/v1/accounting/money-check/").json()["starting"]
     accounts, checks, pl = _books(org)
-    assert accounts["1400"]["balance"] == D("1000") and pl["net_profit_before_tax"] == 0
+    assert (accounts["1400"]["balance"], accounts["3000"]["balance"], pl["net_profit_before_tax"]) == (D("3000"), D("-2000"), 0)
     assert all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
-    # Nothing held at all: all of it is the owner's own, and no place changes.
-    swept = client.post(f"/api/v1/accounting/investments/{mmf}/business-money/", {"amounts": {"CASH": "500"}, "idempotency_key": "cash"}, format="json")
-    assert swept.status_code == 201, swept.content
-    assert D(str(swept.json()["owner_value"])) == D("2500") and places()["CASH"] == 0
-    # Undoing the put-in gives the till its 1,000 of sales again; the owner's 2,000 leaves with it.
+    # Straight from the owner's pocket: no place changes, all of it the business's.
+    pocket = _move(client, mmf, "DEPOSIT", "500", "CAPITAL", "pocket")
+    assert pocket.status_code == 201, pocket.content
+    assert D(str(pocket.json()["shop_value"])) == D("3500") and not any(_places(client).values())
+    with organization_context(org):
+        from apps.accounting.investments import business_split
+        assert business_split()["total"] == D("3500")
+    # Undone, the till holds its 1,000 of sales again and the owner's money leaves the books.
     undone = client.post(f"/api/v1/accounting/investments/movements/{deposit['id']}/undo/", {"reason": "Mistake"}, format="json")
     assert undone.status_code == 200, undone.content
-    assert places()["MPESA"] == D("1000") and D(str(undone.json()["owner_value"])) == D("500")
+    assert _places(client)["MPESA"] == D("1000") and D(str(undone.json()["shop_value"])) == D("500")
+    accounts, *_ = _books(org)
+    assert (accounts["1400"]["balance"], accounts["3000"]["balance"]) == (D("500"), D("-500"))
+    # Your own money is never put into your own account as the business's.
+    own = client.post("/api/v1/accounting/investments/", {"name": "My own MMF", "holder": "OWN"}, format="json").json()["id"]
+    assert _move(client, own, "DEPOSIT", "100", "CAPITAL", "own-cap").status_code == 400
+
+
+def test_money_moves_between_the_business_and_the_owners_own_accounts_both_ways(shop):
+    """2026-11-29, owner: "business money can be moved to personal or vise versa". The business's money into the owner's
+    own account is the owner taking it (the business's money goes down, profit stays); the owner's own into the
+    business's account is the owner putting it in. No place changes; undoing one half undoes both."""
+    client, org, owner, *_ = shop
+    business = _mmf(client)
+    own = client.post("/api/v1/accounting/investments/", {"name": "My own MMF", "holder": "OWN"}, format="json").json()["id"]
+    with organization_context(org):
+        from apps.accounting.services import post
+        post(unit="SHOP", method="CASH", amount=D("3000"), cogs=D("2000"), kind="INCOME", reference="Sales", key="s", user=owner)
+    assert _move(client, business, "DEPOSIT", "3000", "BUSINESS", "in", place="CASH").status_code == 201
+    assert _move(client, own, "DEPOSIT", "5000", "OWNER", "mine").status_code == 201
+    rows = lambda: {i["id"]: i for i in client.get("/api/v1/accounting/investments/").json()["investments"]}
+    taken = client.post(f"/api/v1/accounting/investments/{business}/transfer/", {"to": own, "amount": "800", "whose": "BUSINESS",
+                        "idempotency_key": "take"}, format="json")
+    assert taken.status_code == 201, taken.content
+    assert (D(str(rows()[business]["shop_value"])), D(str(rows()[own]["owner_value"]))) == (D("2200"), D("5800"))
+    accounts, checks, pl = _books(org)
+    assert (accounts["1400"]["balance"], accounts["3000"]["balance"], pl["net_profit_before_tax"]) == (D("2200"), D("800"), 0)
+    assert all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
+    with organization_context(org):
+        from apps.accounting.investments import business_split
+        split = business_split()
+    assert (split["total"], split["cost"], split["profit"]) == (D("2200"), D("2000"), D("200"))  # taken off the profit
+    back = client.post(f"/api/v1/accounting/investments/{own}/transfer/", {"to": business, "amount": "1000", "whose": "OWNER",
+                       "idempotency_key": "give"}, format="json")
+    assert back.status_code == 201, back.content
+    assert (D(str(rows()[business]["shop_value"])), D(str(rows()[own]["owner_value"]))) == (D("3200"), D("4800"))
+    assert _books(org)[0]["3000"]["balance"] == D("-200")
+    assert not any(_places(client).values())
+    # Undoing the money taken puts it back in the business, and the books with it.
+    out = next(m for m in rows()[business]["movements"] if m["transfer"] and m["kind"] == "WITHDRAWAL")
+    assert client.post(f"/api/v1/accounting/investments/movements/{out['id']}/undo/", {"reason": "Mistake"}, format="json").status_code == 200
+    assert (D(str(rows()[business]["shop_value"])), D(str(rows()[own]["owner_value"]))) == (D("4000"), D("4000"))
+    accounts, checks, _ = _books(org)
+    assert (accounts["1400"]["balance"], accounts["3000"]["balance"]) == (D("4000"), D("-1000"))
+    assert all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
+
+
+def test_rent_and_wages_are_paid_straight_from_the_businesss_account(shop):
+    """2026-11-29, owner: "then i want to be able to pay rent, pay employer and so on" from the business's account. No
+    place changes, the cost counts in profit, and cancelling the expense puts the money back into the account."""
+    client, org, owner, *_ = shop
+    business = _mmf(client)
+    with organization_context(org):
+        from apps.accounting.services import post
+        post(unit="SHOP", method="CASH", amount=D("5000"), kind="INCOME", reference="Sales", key="s", user=owner)
+        from apps.accounting.models import ExpenseCategory
+        rent = ExpenseCategory.objects.create(name="Rent")
+    assert _move(client, business, "DEPOSIT", "5000", "BUSINESS", "in", place="CASH").status_code == 201
+    pay = lambda amount, key: client.post("/api/v1/accounting/expenses/", {"category": rent.pk, "business_unit": "SHOP", "payment_method": "INVESTMENT",
+                                          "investment_id": business, "amount": amount, "description": "November rent", "idempotency_key": key}, format="json")
+    assert pay("9000", "too-much").status_code == 400
+    paid = pay("3000", "rent")
+    assert paid.status_code == 201, paid.content
+    assert paid.json()["status"] == "PAID"
+    assert pay("3000", "rent").status_code == 201  # the same click again pays nothing more
+    listed = client.get("/api/v1/accounting/investments/").json()["investments"][0]
+    assert D(str(listed["shop_value"])) == D("2000") and not any(_places(client).values())
+    accounts, checks, pl = _books(org)
+    assert accounts["1400"]["balance"] == D("2000") and pl["net_profit_before_tax"] == D("-3000")  # the rent counts
+    assert all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
+    cancelled = client.post(f"/api/v1/accounting/expenses/{paid.json()['id']}/cancel/", {"reason": "Wrong"}, format="json")
+    assert cancelled.status_code == 200, cancelled.content
+    assert D(str(client.get("/api/v1/accounting/investments/").json()["investments"][0]["shop_value"])) == D("5000")
+    assert not any(_places(client).values())
+    accounts, checks, pl = _books(org)
+    assert accounts["1400"]["balance"] == D("5000") and pl["net_profit_before_tax"] == 0
+
+
+def test_an_instant_charge_from_the_businesss_account_is_the_businesss_cost(shop):
+    client, org, owner, *_ = shop
+    business = _mmf(client)
+    with organization_context(org):
+        from apps.accounting.services import post
+        post(unit="SHOP", method="CASH", amount=D("5000"), kind="INCOME", reference="Sales", key="s", user=owner)
+    assert _move(client, business, "DEPOSIT", "5000", "BUSINESS", "in", place="CASH").status_code == 201
+    out = _move(client, business, "WITHDRAWAL", "1000", "BUSINESS", "out", place="CASH", speed="INSTANT")
+    assert out.status_code == 201, out.content
+    assert (D(str(out.json()["value"])), D(str(out.json()["shop_value"]))) == (D("3900"), D("3900"))
+    accounts, checks, pl = _books(org)
+    assert accounts["1400"]["balance"] == D("3900") and pl["net_profit_before_tax"] == D("-100")  # the charge is a cost
+    withdrawal = next(m for m in out.json()["movements"] if m["kind"] == "WITHDRAWAL")
+    assert client.post(f"/api/v1/accounting/investments/movements/{withdrawal['id']}/undo/", {"reason": "Mistake"}, format="json").status_code == 200
+    accounts, _, pl = _books(org)
+    assert accounts["1400"]["balance"] == D("5000") and pl["net_profit_before_tax"] == 0
 
 
 def test_the_businesss_money_shows_which_part_it_came_from_and_the_shops_cost_of_goods_and_profit(shop, monkeypatch):
@@ -835,11 +929,11 @@ def test_the_businesss_money_put_in_takes_everything_from_the_drawer_till_and_ba
     accounts, checks, pl = _books(org)
     assert accounts["1400"]["balance"] == D("3500") and pl["net_profit_before_tax"] == 0
     assert all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
-    # More than everything is still fine: only the extra is the owner's own money.
+    # More than everything is still fine: the extra is the owner's own money put into the business.
     with organization_context(org):
         post(unit="SHOP", method="CASH", amount=D("100"), kind="INCOME", reference="Sales", key="later", user=owner)
     more = _move(client, mmf, "DEPOSIT", "250", "BUSINESS", "more", place="MPESA")
-    assert more.status_code == 201 and D(str(more.json()["owner_value"])) == D("150")
+    assert more.status_code == 201 and (D(str(more.json()["shop_value"])), D(str(more.json()["owner_value"]))) == (D("3750"), D("0"))
     assert _places(client) == {"CASH": 0, "MPESA": 0, "BANK": 0}
     assert not client.get("/api/v1/accounting/money-check/").json()["starting"]
     # Undone, the money goes back to each place it came from.
@@ -849,7 +943,7 @@ def test_the_businesss_money_put_in_takes_everything_from_the_drawer_till_and_ba
     assert _places(client) == {"CASH": D("3000"), "MPESA": 0, "BANK": D("500")}
     assert _parts(org, "CASH") == {"SHOP": D("2600"), "CYBER": D("400")}
     accounts, checks, _ = _books(org)
-    assert accounts["1400"]["balance"] == D("100") and all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
+    assert accounts["1400"]["balance"] == D("250") and all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
 
 
 def test_several_places_at_once_must_include_every_place_holding_money(shop):
@@ -1051,9 +1145,6 @@ def test_the_businesss_money_moves_to_its_own_account_and_the_old_one_becomes_yo
     assert (D(str(rows[business]["value"])), D(str(rows[business]["shop_value"]))) == (D("3100"), D("3100"))
     assert _books(org)[0]["1400"]["balance"] == before  # still the business's money in investments
     assert not any(_places(client).values())  # no place was touched
-    # Own money can't go to the business, and the business's can't go into an own account.
-    assert client.post(f"/api/v1/accounting/investments/{business}/transfer/", {"to": mixed, "amount": "100", "whose": "BUSINESS",
-                       "idempotency_key": "back"}, format="json").status_code == 400
     # Undoing either half undoes both.
     came = next(m for m in rows[business]["movements"] if m["transfer"])
     client.post(f"/api/v1/accounting/investments/{mixed}/holder/", {"holder": "BUSINESS"}, format="json")
