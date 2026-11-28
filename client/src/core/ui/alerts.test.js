@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import Swal from "sweetalert2";
-import { askForm, confirmAction, dialogClasses, showError } from "./alerts";
+import { askForm, confirmAction, destructive, dialogClasses, showError } from "./alerts";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -25,4 +25,13 @@ it("errors and small forms use the themed dialog too", async () => {
   await askForm({ title: "Amount", fields: [{ name: "a", label: "Amount", type: "number" }] });
   expect(fire.mock.calls.every(([options]) => options.customClass?.popup === "appDialog")).toBe(true);
   expect(fire.mock.calls[1][0].html).toContain("appDialogInput");
+});
+
+it("delete and remove confirmations are red by themselves; others stay the app colour", async () => {
+  const fire = vi.spyOn(Swal, "fire").mockResolvedValue({ isConfirmed: false });
+  for (const confirmButtonText of ["Delete product", "Remove", "Yes, delete for good", "Save rules"]) await confirmAction({ title: "?", confirmButtonText });
+  expect(fire.mock.calls.map(([options]) => options.customClass.confirmButton.split(" ").pop())).toEqual(["tone-danger", "tone-danger", "tone-danger", "tone-primary"]);
+  await confirmAction({ title: "?", confirmButtonText: "Delete", tone: "warning" });
+  expect(fire.mock.calls[4][0].customClass.confirmButton).toContain("tone-warning");
+  expect(destructive("Removed items list", "warning")).toBe(false);
 });

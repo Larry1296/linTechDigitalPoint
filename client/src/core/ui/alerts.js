@@ -21,13 +21,17 @@ export const dialogClasses = (tone = "primary") => ({
 export const Dialog = Swal.mixin({ buttonsStyling: false, customClass: dialogClasses(), returnFocus: true });
 export const dialog = ({ tone, customClass, ...options }) => Dialog.fire({ ...options, customClass: { ...dialogClasses(tone), ...customClass } });
 
+// A confirmation whose button deletes or removes something (or one shown as an error) gets the red danger tone by
+// itself, so every delete looks like one without each page asking. A page can still pass tone to choose.
+export const destructive = (confirmButtonText, icon) => icon === "error" || /\b(delete|remove|erase|discard)\b/i.test(String(confirmButtonText ?? ""));
+
 export async function confirmAction({
   title,
   text,
   confirmButtonText = "Confirm",
   cancelButtonText = "Cancel",
   icon = "warning",
-  tone = icon === "error" ? "danger" : "primary",
+  tone = destructive(confirmButtonText, icon) ? "danger" : "primary",
 }) {
   const result = await dialog({
     tone,
