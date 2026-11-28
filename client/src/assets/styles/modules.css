@@ -3724,3 +3724,19 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
 .admin .investForm h2 { font-size: 18px; margin: 0 0 4px; }
 .admin .investForm .loanFields label:has(textarea) { grid-column: auto; }
 .admin .investForm textarea { min-height: 38px; padding: 8px 10px; font-size: 14px; font-weight: 500; line-height: 1.4; resize: none; }
+
+/* Where the business's money came from: one card per part, its cost of goods and profit, and what made the profit. */
+.investParts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; margin-top: 10px; }
+.investPart { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.investPart > header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.investPart h3 { margin: 0; font-size: 15px; }
+.investPart > header strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.investPartSplit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+.investPartSplit > div { padding: 6px 8px; border-radius: 8px; background: var(--primary2); }
+.investPartSplit dt { font-size: 12px; color: var(--muted); }
+.investPartSplit dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.investMade summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--primary); }
+.investMade table { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: 13px; }
+.investMade caption { text-align: left; color: var(--muted); font-size: 12px; padding-bottom: 4px; }
+.investMade th, .investMade td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+.investMade th:first-child, .investMade td:first-child { text-align: left; overflow-wrap: anywhere; }

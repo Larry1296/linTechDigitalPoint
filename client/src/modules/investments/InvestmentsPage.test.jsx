@@ -68,21 +68,26 @@ it("shows what the MMF holds, what went in and the interest, with dated history"
   expect(within(rows[2]).queryByRole("button", { name: "It was the business's money" })).toBeNull();
 });
 
-it("shows where the business's money came from: each part, the shop's cost of goods and gross profit, and interest", async () => {
-  const breakdown = { parts: [{ unit: "SHOP", label: "Shop sales", amount: "10000.00" }, { unit: "CYBER", label: "Cyber and services", amount: "1500.00" },
-    { unit: "MPESA", label: "M-Pesa commission", amount: "500.00" }], interest: "150.00", shop_cost: "6000.00", shop_profit: "4000.00", shop_margin: "40.0" };
+it("shows each part's money with its cost of goods and profit, and what made the profit", async () => {
+  const breakdown = { parts: [
+    { unit: "SHOP", label: "Shop sales", amount: "10000.00", cost: "6000.00", profit: "4000.00", margin: "40.0", made_title: "Goods sold since the start",
+      made: [{ name: "Padlock", quantity: "2.000", sold: "1000.00", cost: "400.00", profit: "600.00" }] },
+    { unit: "CYBER", label: "Cyber and services", amount: "1500.00", cost: "0.00", profit: "1500.00", margin: "100.0", made_title: "Services done since the start",
+      made: [{ name: "Printing", quantity: "79.000", sold: "815.00", cost: "0.00", profit: "815.00" }] },
+    { unit: "MPESA", label: "M-Pesa commission", amount: "500.00", cost: "0", profit: "500.00", margin: "100.0", made_title: "Commission Safaricom paid, by month",
+      made: [{ name: "October 2026", profit: "500.00" }] }],
+    interest: "150.00", interest_made: [{ name: "October 2026 · CIC MMF", profit: "150.00" }] };
   api.mockImplementation(async () => ({ ...listing(mmf), business_breakdown: breakdown }));
   render(<InvestmentsPage />);
   const panel = await screen.findByRole("region", { name: "Where the business's money came from" });
   expect(panel).toHaveTextContent("KSh 12,150");
-  const line = (name) => within(panel).getByText(name, { exact: false }).nextSibling;
-  expect(line("Shop sales")).toHaveTextContent("KSh 10,000");
-  expect(line("Cost of goods sold")).toHaveTextContent("KSh 6,000");
-  expect(line("Gross profit")).toHaveTextContent("KSh 4,000");
-  expect(within(panel).getByText("40% of what the shop sells")).toBeInTheDocument();
-  expect(line("Cyber and services")).toHaveTextContent("KSh 1,500");
-  expect(line("M-Pesa commission")).toHaveTextContent("KSh 500");
-  expect(line("Interest earned")).toHaveTextContent("KSh 150");
+  const part = (name) => within(panel).getByRole("heading", { name }).closest("article");
+  expect(part("Shop sales")).toHaveTextContent("Shop salesKSh 10,000Cost of goodsKSh 6,000Profit · 40%KSh 4,000");
+  expect(part("Shop sales")).toHaveTextContent("Padlock2KSh 1,000KSh 400KSh 600");
+  expect(part("Cyber and services")).toHaveTextContent("Printing");
+  expect(part("M-Pesa commission")).toHaveTextContent("ProfitKSh 500");
+  expect(part("M-Pesa commission")).toHaveTextContent("October 2026KSh 500");
+  expect(part("Interest earned")).toHaveTextContent("October 2026 · CIC MMFKSh 150");
 });
 
 it("marks money first recorded as the owner's own as the business's, from the place it came from", async () => {

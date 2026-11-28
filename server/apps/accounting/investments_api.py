@@ -85,29 +85,17 @@ class InvestmentInput(serializers.Serializer):
 
 
 def business_breakdown(rows):
-    """Where the business's money in its investments came from, so the owner sees it at a glance: each part's money
-    put in (the M-Pesa agency's, the services', the shop's) and the interest the investments earned. The shop's money is
-    its sales money, so it is split at the shop's own figures since it started into what the goods sold had cost (the
-    money that buys the stock again) and the gross profit on them. The lines add up to the business's money."""
-    from apps.accounting.money_mode import money_names
-    from apps.inventory.dashboard import accrual_totals, pnl_rows
-    from datetime import date
-    from .investments import parts_in_investments
-    parts = parts_in_investments()
-    names = {**money_names(), "OWNER": "Your own money put in"}
-    shop = parts.get("SHOP", Decimal("0"))
-    cost = profit = margin = None
-    if shop > 0:
-        sold = accrual_totals(pnl_rows(date(1900, 1, 1), date(9999, 12, 31)), ["SHOP"])
-        if sold["revenue"] > 0:
-            share = min(max(sold["cogs"] / sold["revenue"], Decimal("0")), Decimal("1"))
-            cost = (shop * share).quantize(Decimal("0.01"))
-            profit = shop - cost
-            margin = ((1 - share) * 100).quantize(Decimal("0.1"))
-    return {"parts": [{"unit": unit, "label": names.get(unit, unit), "amount": amount}
-                      for unit, amount in sorted(parts.items(), key=lambda item: ORDER.index(item[0]) if item[0] in ORDER else 9) if amount],
-            "interest": sum((r["shop_interest"] for r in rows), Decimal("0")),
-            "shop_cost": cost, "shop_profit": profit, "shop_margin": margin}
+    """Where the business's money in its investments came from: each part's money (the shop's, the services', the
+    M-Pesa agency's and M-KOPA's commission), its cost of goods and profit, and what made it; then the interest the
+    investments earned. The lines add up to the business's money (see money_sources.breakdown)."""
+    from .investments import business_split, parts_in_investments
+    from .money_sources import breakdown
+    result = breakdown(parts_in_investments(), sum((r["shop_interest"] for r in rows), Decimal("0")),
+                       cost_total=business_split()["in_investments"]["cost"])
+    shop = next((p for p in result["parts"] if p["unit"] == "SHOP"), None)
+    # Kept for older pages: the shop's split on its own.
+    result.update(shop_cost=shop and shop["cost"], shop_profit=shop and shop["profit"], shop_margin=shop and shop["margin"])
+    return result
 
 
 ORDER = ["SHOP", "CYBER", "MPESA", "MKOPA"]

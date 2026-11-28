@@ -46,31 +46,46 @@ export function MoneySplit({ split, interest }) {
 // buys the stock again) and the gross profit on them. The lines add up to the business's money above them.
 function BusinessSources({ total, breakdown }) {
   if (!breakdown) return null;
-  const shopCost = breakdown.shop_cost;
   return (
     <section className="investSources" aria-label="Where the business's money came from">
       <header>
         <h2>Where the business's money came from</h2>
         <strong>{money(total)}</strong>
       </header>
-      <dl>
-        {breakdown.parts.map((part) => (
-          <div key={part.unit} className="investSourceRow">
-            <dt>{part.label}</dt><dd>{money(part.amount)}</dd>
-            {part.unit === "SHOP" && shopCost != null && <>
-              <dt className="investSourceSub">Cost of goods sold <small>buys the stock again</small></dt><dd className="investSourceSub">{money(shopCost)}</dd>
-              <dt className="investSourceSub">Gross profit <small>{Number(breakdown.shop_margin)}% of what the shop sells</small></dt>
-              <dd className="investSourceSub">{money(breakdown.shop_profit)}</dd>
-            </>}
-            {part.unit === "SHOP" && shopCost == null && Number(part.amount) > 0 &&
-              <p className="investSourceSub muted">Cost of goods and gross profit show once the shop has sales.</p>}
-          </div>
-        ))}
-        <div className="investSourceRow">
-          <dt>Interest earned <small>after fees; all profit</small></dt><dd>{money(breakdown.interest)}</dd>
-        </div>
-      </dl>
+      <div className="investParts">
+        {breakdown.parts.map((part) => <SourcePart key={part.unit} title={part.label} amount={part.amount} cost={part.cost} profit={part.profit}
+          margin={part.margin} made={part.made} madeTitle={part.made_title} />)}
+        <SourcePart title="Interest earned" amount={breakdown.interest} cost={0} profit={breakdown.interest} made={breakdown.interest_made}
+          madeTitle="Interest by month and account, after fees" />
+      </div>
     </section>
+  );
+}
+
+// One part's money: its cost of goods and profit, and what made the profit, folded until asked for.
+function SourcePart({ title, amount, cost, profit, margin, made = [], madeTitle }) {
+  const sold = made.some((line) => line.sold != null);
+  const counted = made.some((line) => line.quantity != null);
+  const number = (value) => Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 });
+  return (
+    <article className="investPart">
+      <header><h3>{title}</h3><strong>{money(amount)}</strong></header>
+      {profit != null && <dl className="investPartSplit">
+        <div><dt>Cost of goods</dt><dd>{money(cost)}</dd></div>
+        <div><dt>Profit{margin != null && Number(cost) > 0 ? <small> · {Number(margin)}%</small> : null}</dt><dd>{money(profit)}</dd></div>
+      </dl>}
+      {made.length > 0 && <details className="investMade">
+        <summary>What made the profit</summary>
+        <table>
+          <caption>{madeTitle}</caption>
+          <thead><tr><th>{sold ? "Item" : "For"}</th>{counted && <th>{sold ? "Sold" : "Phones"}</th>}{sold && <th>Sold for</th>}{sold && <th>Cost</th>}<th>Profit</th></tr></thead>
+          <tbody>{made.map((line) => <tr key={line.name}>
+            <td>{line.name}</td>{counted && <td>{line.quantity != null ? number(line.quantity) : ""}</td>}
+            {sold && <td>{money(line.sold)}</td>}{sold && <td>{money(line.cost)}</td>}<td>{money(line.profit)}</td>
+          </tr>)}</tbody>
+        </table>
+      </details>}
+    </article>
   );
 }
 const date = (value) => (value ? new Date(`${String(value).slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—");

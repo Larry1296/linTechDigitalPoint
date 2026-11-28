@@ -841,7 +841,7 @@ def test_the_businesss_money_shows_which_part_it_came_from_and_the_shops_cost_of
     mmf = _mmf(client)
     with organization_context(org):
         from apps.accounting.services import post
-        post(unit="SHOP", method="CASH", amount=D("10000"), kind="INCOME", reference="Sales", key="shop", user=owner)
+        post(unit="SHOP", method="CASH", amount=D("10000"), cogs=D("6000"), kind="INCOME", reference="Sales", key="shop", user=owner)
         post(unit="CYBER", method="CASH", amount=D("2000"), kind="INCOME", reference="Services", key="cyber", user=owner)
         post(unit="MPESA", method="CASH", amount=D("1500"), kind="INCOME", reference="Commission", key="commission", user=owner)
     assert _move(client, mmf, "DEPOSIT", "5000", "OWNER", "own").status_code == 201
