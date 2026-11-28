@@ -13,7 +13,7 @@ test("index.html carries the home page's tags exactly as the build writes them",
 
 test("each public page gets its own title, description, links and text", () => {
   const pricing = applyPage(html, PUBLIC_PAGES.find((page) => page.path === "/pricing"));
-  expect(pricing).toContain("<title>Pricing – DukaFlow | First Month Free, Then From KES 500</title>");
+  expect(pricing).toContain("<title>DukaFlow</title>");
   expect(pricing).toContain('<link rel="canonical" href="https://dukaflow.co.ke/pricing/" />');
   expect(pricing).toContain('<meta property="og:url" content="https://dukaflow.co.ke/pricing/" />');
   expect(pricing).toContain("<h1>DukaFlow pricing</h1>");

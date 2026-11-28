@@ -7,7 +7,7 @@ export const SITE_URL = "https://dukaflow.co.ke";
 export const PUBLIC_PAGES = [
   {
     path: "/",
-    title: "DukaFlow – POS, Inventory & M-Pesa for Kenyan Businesses",
+    title: "DukaFlow",
     description: "Point of sale, stock, services, M-Pesa agency, customer credit, expenses and reports for Kenyan businesses. First month free, then from KES 500 a month.",
     heading: "DukaFlow: POS, inventory and M-Pesa for Kenyan businesses",
     text: [
@@ -17,7 +17,7 @@ export const PUBLIC_PAGES = [
   },
   {
     path: "/features",
-    title: "Features – DukaFlow POS, Stock, M-Pesa Agency & Reports",
+    title: "DukaFlow",
     description: "Point of sale with receipts, stock across shelves and locations, services and jobs, M-Pesa agency, M-KOPA phones, customer credit, expenses, profit & loss and staff roles.",
     heading: "DukaFlow features",
     text: [
@@ -27,7 +27,7 @@ export const PUBLIC_PAGES = [
   },
   {
     path: "/pricing",
-    title: "Pricing – DukaFlow | First Month Free, Then From KES 500",
+    title: "DukaFlow",
     description: "Try DukaFlow free for the first month. Basic is KES 500 a month and Pro, with every feature, is KES 1,000 a month, paid by M-Pesa. Change plan any time.",
     heading: "DukaFlow pricing",
     text: [
@@ -37,7 +37,7 @@ export const PUBLIC_PAGES = [
   },
   {
     path: "/about",
-    title: "About DukaFlow – Business Software for Kenyan Shops",
+    title: "DukaFlow",
     description: "DukaFlow is a workspace for businesses that sell and serve: retail shops, service counters, eateries and mixed businesses, with each business's records kept private.",
     heading: "About DukaFlow",
     text: [
@@ -47,7 +47,7 @@ export const PUBLIC_PAGES = [
   },
   {
     path: "/contact",
-    title: "Contact DukaFlow – Support for Your Business Workspace",
+    title: "DukaFlow",
     description: "Get help with DukaFlow, set up your business workspace, or sign in to the one you already have.",
     heading: "Contact DukaFlow",
     text: [
