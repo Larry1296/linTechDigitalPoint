@@ -128,6 +128,48 @@ def business_sources(investment):
     return result
 
 
+def parts_in_investments():
+    """{part: amount} of the business's money in its investments, by the part whose money it is (SHOP, CYBER, MPESA
+    for the agency's commission, MKOPA…), read from the cash book: everything each part brought into the business's
+    places and spent from them, less its share of what the places still hold (2026-11-29, owner: the M-Pesa and
+    M-KOPA commission never showed: deposits sent from one place took every part's money, and were all named after
+    the place's part). Money the owner put in or took through the accounts is under OWNER. With interest
+    (shares()["shop_interest"] summed) the parts add up to the business's money in its investments."""
+    rows = CashEntry.objects.filter(account__payment_method__in=BUSINESS)
+    brought, waiting, total = {}, {}, Decimal("0")
+    # The cash book in order: each part's money waits in the places until money goes into an investment; a deposit
+    # takes from every part's waiting money in its share, and emptying the places leaves nothing waiting.
+    for unit, kind, amount in rows.order_by("occurred_at", "pk").values_list("business_unit", "kind", "amount").iterator():
+        total += amount
+        if kind != "INVESTMENT":
+            brought[unit] = brought.get(unit, Decimal("0")) + amount
+            waiting[unit] = waiting.get(unit, Decimal("0")) + amount
+        elif total <= 0:
+            waiting = {}
+        else:
+            # Money put in comes out of its own part's waiting money (taken back, it waits there again); more than that
+            # part had came from the others' money in the same drawer, in their shares.
+            waiting[unit] = waiting.get(unit, Decimal("0")) + amount
+            if waiting[unit] < 0:
+                short, waiting[unit] = -waiting[unit], Decimal("0")
+                others = sum((v for u, v in waiting.items() if v > 0), Decimal("0"))
+                if others > 0:
+                    take = min(short, others) / others
+                    waiting = {u: (v - v * take if v > 0 else v) for u, v in waiting.items()}
+    result = {u: brought.get(u, Decimal("0")) - waiting.get(u, Decimal("0")) for u in set(brought) | set(waiting)}
+    result = {u: v.quantize(Decimal("0.01")) for u, v in result.items()}
+    if total > 0 and result:
+        # Rounding lands on the largest part, so the parts add up to the money in the investments exactly.
+        gap = sum(brought.values(), Decimal("0")) - total - sum(result.values(), Decimal("0"))
+        if gap:
+            biggest = max(result, key=lambda u: result[u])
+            result[biggest] += gap
+    put_in, taken = owner_moves_total()
+    if put_in or taken:
+        result["OWNER"] = put_in - taken
+    return {u: v for u, v in result.items() if v}
+
+
 def _amount(raw):
     amount = money(raw)
     if amount <= 0:

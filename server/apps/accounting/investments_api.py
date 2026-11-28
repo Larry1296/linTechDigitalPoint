@@ -92,11 +92,9 @@ def business_breakdown(rows):
     from apps.accounting.money_mode import money_names
     from apps.inventory.dashboard import accrual_totals, pnl_rows
     from datetime import date
-    parts = {}
-    for row in rows:
-        for unit, amount in row["sources"].items():
-            parts[unit] = parts.get(unit, Decimal("0")) + amount
-    names = money_names()
+    from .investments import parts_in_investments
+    parts = parts_in_investments()
+    names = {**money_names(), "OWNER": "Your own money put in"}
     shop = parts.get("SHOP", Decimal("0"))
     cost = profit = margin = None
     if shop > 0:

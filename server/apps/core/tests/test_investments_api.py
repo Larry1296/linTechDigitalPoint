@@ -1154,3 +1154,26 @@ def test_the_businesss_money_moves_to_its_own_account_and_the_old_one_becomes_yo
     assert client.post(f"/api/v1/accounting/investments/movements/{came['id']}/undo/", {"reason": "Mistake"}, format="json").status_code == 200
     rows = {i["id"]: i for i in client.get("/api/v1/accounting/investments/").json()["investments"]}
     assert (D(str(rows[mixed]["shop_value"])), D(str(rows[business]["value"]))) == (D("3100"), D("0"))
+
+
+def test_each_parts_money_shows_even_when_one_deposit_took_all_of_it(shop):
+    """2026-11-29, owner: the M-Pesa and M-KOPA commission never showed in where the business's money came from. One
+    deposit sent from the till takes every part's money; each part still shows its own."""
+    client, org, owner, *_ = shop
+    org.enabled_modules = ["inventory", "pos", "services", "mpesa", "mkopa", "reports", "expenses", "investments"]
+    org.save(update_fields=["enabled_modules"])
+    mmf = _mmf(client)
+    with organization_context(org):
+        from apps.accounting.services import post
+        post(unit="SHOP", method="CASH", amount=D("5000"), kind="INCOME", reference="Sales", key="shop", user=owner)
+        post(unit="MPESA", method="BANK", amount=D("1848"), kind="INCOME", reference="Commission", key="mpesa", user=owner)
+        post(unit="MKOPA", method="MPESA", amount=D("1500"), kind="INCOME", reference="M-KOPA", key="mkopa", user=owner)
+    assert _move(client, mmf, "DEPOSIT", "8348", "BUSINESS", "all", place="MPESA").status_code == 201
+    with organization_context(org):
+        post(unit="CYBER", method="CASH", amount=D("200"), kind="INCOME", reference="Services", key="cyber", user=owner)
+    parts = {p["unit"]: (p["label"], D(str(p["amount"]))) for p in client.get("/api/v1/accounting/investments/").json()["business_breakdown"]["parts"]}
+    assert parts == {"SHOP": ("Shop sales", D("5000")), "MPESA": ("M-Pesa commission", D("1848")), "MKOPA": ("M-KOPA commission", D("1500"))}
+    # Money put in from the owner's pocket shows as its own line.
+    assert _move(client, mmf, "DEPOSIT", "700", "CAPITAL", "pocket").status_code == 201
+    parts = {p["unit"]: D(str(p["amount"])) for p in client.get("/api/v1/accounting/investments/").json()["business_breakdown"]["parts"]}
+    assert parts["OWNER"] == D("700") and sum(parts.values()) == D("9048")
