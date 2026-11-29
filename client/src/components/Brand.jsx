@@ -3,30 +3,23 @@ import { usePlatform } from "../modules/platform/PlatformContext";
 import "./brand.css";
 import { LogoImage } from "./LogoImage";
 
-// The platform's own mark: rising ledger bars under a growth arc, on a blue-to-teal tile.
+// The platform's own mark: three ledger lines and a dot on a blue tile, the same as favicon.svg and logo.png.
 // It never shows any subscriber's branding, because every business on the platform is a tenant.
 export function PlatformMark({ size = 36 }) {
-  // Several marks can share a page, so each needs its own gradient ids.
+  // Several marks can share a page, so each needs its own gradient id.
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   return <svg className="platformMark" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" focusable="false">
     <defs>
       <linearGradient id={`${id}-tile`} x1="0" y1="0" x2="1" y2="1">
         <stop offset="0" stopColor="#3b82f6" />
-        <stop offset="0.55" stopColor="#1d4ed8" />
-        <stop offset="1" stopColor="#0e7490" />
-      </linearGradient>
-      <linearGradient id={`${id}-arc`} x1="0" y1="1" x2="1" y2="0">
-        <stop offset="0" stopColor="#93c5fd" />
-        <stop offset="1" stopColor="#4ade80" />
+        <stop offset="1" stopColor="#1d4ed8" />
       </linearGradient>
     </defs>
-    <rect width="48" height="48" rx="14" fill={`url(#${id}-tile)`} />
-    <path d="M0 14C0 6.3 6.3 0 14 0h20c7.7 0 14 6.3 14 14v2C34 9 16 9 0 20z" fill="#fff" opacity="0.12" />
-    <rect className="platformMarkBar" x="11" y="27" width="6" height="10" rx="3" fill="#fff" opacity="0.7" />
-    <rect className="platformMarkBar" x="21" y="21" width="6" height="16" rx="3" fill="#fff" opacity="0.85" />
-    <rect className="platformMarkBar" x="31" y="15" width="6" height="22" rx="3" fill="#fff" />
-    <path d="M9 22C16 20 25 15 33 9" fill="none" stroke={`url(#${id}-arc)`} strokeWidth="2.5" strokeLinecap="round" />
-    <circle cx="35.5" cy="7.5" r="3" fill="#4ade80" stroke="#fff" strokeWidth="1.5" />
+    <rect width="48" height="48" rx="12" fill={`url(#${id}-tile)`} />
+    <rect className="platformMarkLine" x="11" y="12" width="26" height="5" rx="2.5" fill="#fff" />
+    <rect className="platformMarkLine" x="11" y="21.5" width="20" height="5" rx="2.5" fill="#fff" opacity="0.85" />
+    <rect className="platformMarkLine" x="11" y="31" width="14" height="5" rx="2.5" fill="#fff" opacity="0.7" />
+    <circle cx="33" cy="33.5" r="3.5" fill="#93c5fd" />
   </svg>;
 }
 
