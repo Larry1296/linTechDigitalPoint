@@ -14,6 +14,7 @@ import { useLiveRefresh } from "../../core/data/liveRefresh";
 import { ReceiptPanel } from "../receipts/ReceiptPanel";
 import { CustomerChooser, useCustomers } from "../pos/CustomerChooser";
 import { CyberPay, useOpenCyberCheckout } from "./CyberPay";
+import { DoneBy, useWorkers } from "./WorkersPage";
 
 const money = (value) => `${businessCurrency()} ${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 const UNITS = [["PER_PAGE", "page", "pages"], ["PER_COPY", "copy", "copies"], ["PER_SHEET", "sheet", "sheets"], ["PER_DOCUMENT", "document", "documents"],
@@ -176,6 +177,8 @@ export function RecordIncome({ services, groups = [], fixedService, onSaved, onS
   const [lines, setLines] = useState(() => [newLine(fixedService ? String(fixedService.id) : "")]);
   const [customers, setCustomers] = useCustomers(user);
   const [customerId, setCustomerId] = useState("");
+  const workers = useWorkers();
+  const [workerId, setWorkerId] = useState("");
   // The visit charged and waiting for the customer to pay; nothing is recorded until it is paid.
   const [checkout, setCheckout] = useOpenCyberCheckout(user, (row) => !row.job_id);
   const [receipt, setReceipt] = useState(null);
@@ -186,7 +189,7 @@ export function RecordIncome({ services, groups = [], fixedService, onSaved, onS
   if (!offered.length && !fixedService) return <Empty>Add your services first (below), then record what they earn here.</Empty>;
   const states = lines.map((line) => lineState(line, offered, fixedService, isManager));
   const total = cents(states.reduce((sum, state) => sum + (state.ready ? state.total : 0), 0));
-  const ready = states.every((state) => state.ready);
+  const ready = states.every((state) => state.ready) && (!workers.length || Boolean(workerId));
   const change = (key, values) => setLines((rows) => rows.map((row) => (row.key === key ? { ...row, ...values } : row)));
   const describe = (state, line) => `${state.service.name}${state.options.length > 1 ? ` (${state.option.name})` : ""}${Number(line.quantity) !== 1 ? ` × ${Number(line.quantity)}` : ""}`;
   const reset = () => {
@@ -213,7 +216,8 @@ export function RecordIncome({ services, groups = [], fixedService, onSaved, onS
       }
       if (kept.length) await (onServicesChanged || onPricesChanged)?.();
       setCheckout(await api("/api/v1/cyber/income/checkout/", { method: "POST", body: JSON.stringify({ lines: payload, customer_name: values.customer_name || "",
-        ...(fixedService ? { service_id: fixedService.id } : {}), ...(customerId ? { customer_id: customerId } : {}), idempotency_key: crypto.randomUUID() }) }));
+        ...(fixedService ? { service_id: fixedService.id } : {}), ...(customerId ? { customer_id: customerId } : {}),
+        ...(workerId ? { worker_id: workerId } : {}), idempotency_key: crypto.randomUUID() }) }));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -285,6 +289,7 @@ export function RecordIncome({ services, groups = [], fixedService, onSaved, onS
         </ul>
       )}
       <fieldset disabled={busy} className="loanFields">
+        <DoneBy workers={workers} value={workerId} onChange={setWorkerId} disabled={busy} />
         <FormField label="Customer or note (optional)" name="customer_name" maxLength={160} autoComplete="off" placeholder="e.g. Mary, KRA returns for John" />
       </fieldset>
       <CustomerChooser user={user} customers={customers} setCustomers={setCustomers} value={customerId} onChange={setCustomerId} />

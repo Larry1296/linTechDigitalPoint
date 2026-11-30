@@ -33,7 +33,7 @@ import {
   Coins,
   Store,
   Briefcase,
-  Users, BedDouble, ChefHat, TabletSmartphone, ClipboardList, ConciergeBell, UtensilsCrossed, BookUser, Handshake } from "lucide-react";
+  Users, UsersRound, BedDouble, ChefHat, TabletSmartphone, ClipboardList, ConciergeBell, UtensilsCrossed, BookUser, Handshake } from "lucide-react";
 import { Outlet } from "react-router-dom";
 import { useKeyboardShortcuts } from "../core/ui/keyboardShortcuts";
 import { SubscriptionBanner } from "../modules/billing/SubscriptionBanner";
@@ -111,6 +111,7 @@ const businessLinks = [links[6], { to: "/admin/to-buy", label: "To buy", icon: C
 const cyberLinks = [
   { to: "/admin/cyber", label: "Service Desk", icon: MonitorCog, permission: "cyber.view_cyberjob", end: true },
   { to: "/admin/cyber/income", label: "Income by service", icon: Coins, permission: "cyber.view_cyberjob" },
+  { to: "/admin/cyber/workers", label: "Workers", icon: UsersRound, permission: "cyber.change_serviceworker" },
 ];
 // A hotel's rooms and its kitchen: the front desk and guests, then the menu and what the kitchen used.
 const hotelLinks = [
@@ -173,7 +174,7 @@ export function StaffLayout() {
     menuButtonRef.current?.focus();
   }
   const organization = user.organization;
-  const moduleFor = {"/admin/quick-receive":"inventory", "/admin/opening-stock":"inventory", "/admin/expenses":"expenses","/admin/product-lookup":"inventory", "/admin/pos":"pos", "/admin/products":"inventory", "/admin/products/barcodes":"inventory", "/admin/receive":"inventory", "/admin/receipts":"inventory", "/admin/adjust-stock":"inventory", "/admin/stock-check":"inventory", "/admin/categories":"inventory", "/admin/brands":"inventory", "/admin/shelf-management":"locations", "/admin/cyber":"services", "/admin/cyber/income":"services", "/admin/mpesa":"mpesa", "/admin/mpesa/commission":"mpesa", "/admin/mkopa":"mkopa", "/admin/investments":"investments", "/admin/reports":"reports", "/admin/chama":"chama", "/admin/rooms":"rooms", "/admin/rooms/guests":"rooms", "/admin/rooms/setup":"rooms", "/admin/menu":"menu", "/admin/kitchen":"menu"};
+  const moduleFor = {"/admin/quick-receive":"inventory", "/admin/opening-stock":"inventory", "/admin/expenses":"expenses","/admin/product-lookup":"inventory", "/admin/pos":"pos", "/admin/products":"inventory", "/admin/products/barcodes":"inventory", "/admin/receive":"inventory", "/admin/receipts":"inventory", "/admin/adjust-stock":"inventory", "/admin/stock-check":"inventory", "/admin/categories":"inventory", "/admin/brands":"inventory", "/admin/shelf-management":"locations", "/admin/cyber":"services", "/admin/cyber/income":"services", "/admin/cyber/workers":"services", "/admin/mpesa":"mpesa", "/admin/mpesa/commission":"mpesa", "/admin/mkopa":"mkopa", "/admin/investments":"investments", "/admin/reports":"reports", "/admin/chama":"chama", "/admin/rooms":"rooms", "/admin/rooms/guests":"rooms", "/admin/rooms/setup":"rooms", "/admin/menu":"menu", "/admin/kitchen":"menu"};
   // The services part is named for this business: "Cyber Services" only for a cyber, else the name its owner gave it.
   const servicesPart = organization.parts?.find((part) => part.key === "CYBER")?.name;
   const servicesTitle = servicesPart && servicesPart !== "Cyber" ? (/services?$/i.test(servicesPart) ? servicesPart : `${servicesPart} services`)

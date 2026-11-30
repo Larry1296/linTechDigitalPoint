@@ -15,7 +15,7 @@ from apps.commerce.models import Checkout
 from apps.tenancy.permissions import has_business_permission
 
 from .models import CyberJob
-from .services import complete_job, create_job, job_number
+from .services import complete_job, create_job, job_number, worker_for
 
 
 class _Rehearsal(Exception):
@@ -41,7 +41,7 @@ def _job(basket, *, user, customer, number):
             job.save(update_fields=["customer", "updated_at"])
         return job
     return create_job(user=user, lines=basket["lines"], customer=customer, walk_in_customer_name=basket.get("customer_name", ""),
-                      allow_price_change=True, number=number)
+                      allow_price_change=True, number=number, worker=worker_for(basket.get("worker_id")))
 
 
 def make_sale(checkout):
@@ -66,10 +66,10 @@ def _charge(*, user, store, key, basket, customer):
 
 
 @transaction.atomic
-def charge_visit(*, user, store, key, lines, customer=None, customer_name=""):
+def charge_visit(*, user, store, key, lines, customer=None, customer_name="", worker=None):
     """Services just done for a customer, waiting for payment. No job exists until it is paid."""
     return _charge(user=user, store=store, key=f"cyber-visit:{key}", customer=customer,
-                   basket={"lines": lines, "customer_name": customer_name.strip()[:160]})
+                   basket={"lines": lines, "customer_name": customer_name.strip()[:160], **({"worker_id": worker.pk} if worker else {})})
 
 
 @transaction.atomic

@@ -35,7 +35,21 @@ def job_number():
 
 
 @transaction.atomic
-def create_job(*, user, lines, customer=None, walk_in_customer_name="", phone="", notes="", due_at=None, discount=0, allow_price_change=False, number=None):
+def worker_for(worker_id, required=False):
+    """The active worker chosen as having done it. Once a business lists its workers, every service recorded as done
+    names one, so each person's work and pay add up."""
+    from .models import ServiceWorker
+    if not worker_id:
+        if required and ServiceWorker.objects.filter(active=True).exists():
+            raise ValidationError("Choose who did it.")
+        return None
+    worker = ServiceWorker.objects.filter(pk=worker_id, active=True).first()
+    if not worker:
+        raise ValidationError("Choose one of the business's workers.")
+    return worker
+
+
+def create_job(*, user, lines, customer=None, walk_in_customer_name="", phone="", notes="", due_at=None, discount=0, allow_price_change=False, number=None, worker=None):
     """``allow_price_change``: the caller has already checked an amount different from the list price against the
     service's own rules (income by service); the change is still audited."""
     if not lines:
@@ -46,6 +60,8 @@ def create_job(*, user, lines, customer=None, walk_in_customer_name="", phone=""
         walk_in_customer_name=walk_in_customer_name,
         phone=phone,
         operator=user,
+        worker=worker,
+        worker_share=worker.pay_share if worker else Decimal("0"),
         notes=notes,
         due_at=due_at,
         discount=money(discount),

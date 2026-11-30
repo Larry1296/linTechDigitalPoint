@@ -41,6 +41,9 @@ WORK_NEEDS = {
 OWNERS_AGENCY = ("mpesacommissionentry", "mpesareconciliation", "add_mpesaoutlet", "change_mpesaoutlet", "delete_mpesaoutlet", "add_mpesasession")
 # M-KOPA: an employee receives phones and sells them; the phones' plans, the commission M-KOPA pays (the business's
 # money) and undoing a sale are the owner's.
+# The people who do the services: their shares, what they earned and their pay are the owner's. An employee only
+# chooses who did a service (cyber.add_cyberjob is enough for the names).
+OWNERS_WORKERS = ("serviceworker", "workerpayment")
 OWNERS_MKOPA = ("mkopacommission", "add_mkopaphone", "change_mkopaphone", "add_mkopaplan", "change_mkopaplan", "change_mkopasale", "change_mkopastock")
 
 
@@ -52,7 +55,7 @@ def employee_permission(key, pages):
     if app == "accounting" and "investment" in code:
         return "investments" in pages
     if app in {"accounting", "chama"} or code.startswith("delete_") or app == "mpesa" and any(part in code for part in OWNERS_AGENCY) \
-            or app == "mkopa" and any(part in code for part in OWNERS_MKOPA):
+            or app == "mkopa" and any(part in code for part in OWNERS_MKOPA) or app == "cyber" and any(part in code for part in OWNERS_WORKERS):
         return False
     return any(PAGES[page][2](app, code) or page in WORK_NEEDS and WORK_NEEDS[page](app, code) for page in pages if page in WORK_PAGES)
 

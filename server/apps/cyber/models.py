@@ -57,6 +57,40 @@ class ServiceMaterialRequirement(TimeStamped):
         default_manager_name = "objects"
 
 
+class ServiceWorker(TimeStamped):
+    """A barber, stylist or anyone else who does the services, whether or not they sign in. ``pay_share`` is the part of
+    what their services bring in that is theirs (a kinyozi's usual 40% or 50%); 0 for someone on a salary. Each job keeps
+    the share it was done at, so changing it later never changes what was already earned."""
+    name = models.CharField(max_length=120)
+    phone = models.CharField(max_length=30, blank=True)
+    pay_share = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+        base_manager_name = "objects"
+        default_manager_name = "objects"
+        constraints = [models.UniqueConstraint(fields=["organization", "name"], name="cybe_serviceworker_name_org"),
+                       models.CheckConstraint(condition=Q(pay_share__gte=0) & Q(pay_share__lte=100), name="cybe_serviceworker_share_0_100")]
+
+    def __str__(self):
+        return self.name
+
+
+class WorkerPayment(TimeStamped):
+    """Pay given to a worker: recorded as a paid expense (Staff pay), so profit counts it; cancelling that expense in
+    Money spent takes it off what the worker was paid."""
+    worker = models.ForeignKey(ServiceWorker, related_name="payments", on_delete=models.PROTECT)
+    expense = models.OneToOneField("accounting.Expense", related_name="worker_payment", on_delete=models.PROTECT)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    paid_on = models.DateField()
+
+    class Meta:
+        ordering = ["-paid_on", "-pk"]
+        base_manager_name = "objects"
+        default_manager_name = "objects"
+
+
 class CyberJob(TimeStamped):
     branch = models.ForeignKey("core.Store", null=True, blank=True, on_delete=models.PROTECT, editable=False)
     STATUSES = [
@@ -73,6 +107,9 @@ class CyberJob(TimeStamped):
     operator = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, related_name="cyber_jobs_operated", on_delete=models.SET_NULL
     )
+    # Who did it, and the share of the total that was theirs when it was done (see ServiceWorker).
+    worker = models.ForeignKey(ServiceWorker, null=True, blank=True, related_name="jobs", on_delete=models.PROTECT)
+    worker_share = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
     notes = models.TextField(blank=True)
     due_at = models.DateTimeField(null=True, blank=True)
     subtotal = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))

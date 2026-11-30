@@ -35,6 +35,7 @@ import { ReceivePage } from "../modules/receiving/ReceivePage";
 import { StaffProtectedRoute } from "./ProtectedRoutes";
 import { CyberDashboardPage } from "../modules/cyber/CyberDashboardPage";
 import { CyberIncomePage, CyberServiceIncomePage } from "../modules/cyber/CyberIncomePage";
+import { WorkersPage } from "../modules/cyber/WorkersPage";
 import { MpesaDashboardPage } from "../modules/mpesa/MpesaDashboardPage";
 import { MpesaCommissionPage } from "../modules/mpesa/MpesaCommissionPage";
 import { MkopaPage } from "../modules/mkopa/MkopaPage";
@@ -113,6 +114,7 @@ export function AppRoutes() {
         <Route path="cyber/services" element={<CyberDashboardPage />} />
         <Route path="cyber/income" element={<CyberIncomePage />} />
         <Route path="cyber/income/:serviceId" element={<CyberServiceIncomePage />} />
+        <Route path="cyber/workers" element={<WorkersPage />} />
         <Route path="chama" element={<ChamaHomePage />} />
         <Route path="chama/setup" element={<ChamaSetupPage />} />
         <Route path="chama/:id" element={<ChamaDetailPage />} />

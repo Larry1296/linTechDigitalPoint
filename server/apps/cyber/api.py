@@ -12,7 +12,7 @@ from apps.core.pagination import OptionalPages
 from apps.core.permissions import HasLinTechPermission
 
 from .models import CyberJob, CyberJobLine, CyberServiceProfile, ServiceMaterialRequirement
-from .services import complete_job, create_job, set_job_status
+from .services import complete_job, create_job, set_job_status, worker_for
 
 
 class CyberServiceSerializer(serializers.ModelSerializer):
@@ -49,12 +49,13 @@ class CyberJobLineSerializer(serializers.ModelSerializer):
 class CyberJobSerializer(serializers.ModelSerializer):
     lines = CyberJobLineSerializer(many=True, read_only=True)
     operator_name = serializers.CharField(source="operator.get_full_name", read_only=True)
+    worker_name = serializers.CharField(source="worker.name", read_only=True, default="")
     payment_method = serializers.SerializerMethodField()
 
     class Meta:
         model = CyberJob
-        fields = ["id", "number", "customer", "walk_in_customer_name", "phone", "status", "operator", "operator_name", "notes", "due_at", "subtotal", "discount", "total", "sale", "created_at", "started_at", "completed_at", "lines", "payment_method"]
-        read_only_fields = ["number", "operator", "subtotal", "total", "sale", "started_at", "completed_at"]
+        fields = ["id", "number", "customer", "walk_in_customer_name", "phone", "status", "operator", "operator_name", "worker", "worker_name", "notes", "due_at", "subtotal", "discount", "total", "sale", "created_at", "started_at", "completed_at", "lines", "payment_method"]
+        read_only_fields = ["number", "operator", "worker", "subtotal", "total", "sale", "started_at", "completed_at"]
 
     def get_payment_method(self, obj):
         payment = obj.sale.payments.first() if obj.sale_id else None
@@ -129,7 +130,7 @@ class CyberJobViewSet(viewsets.ReadOnlyModelViewSet):
         customer = User.objects.filter(customer_profiles__organization_id=request.organization.pk, pk=request.data.get("customer")).first() if request.data.get("customer") else None
         if request.data.get("customer") and not customer:
             return Response({"detail": "Choose a customer in this business."}, status=400)
-        job = create_job(user=request.user, lines=request.data.get("lines", []), customer=customer, walk_in_customer_name=request.data.get("walk_in_customer_name", ""), phone=request.data.get("phone", ""), notes=request.data.get("notes", ""), due_at=request.data.get("due_at") or None, discount=request.data.get("discount", 0))
+        job = create_job(user=request.user, lines=request.data.get("lines", []), customer=customer, walk_in_customer_name=request.data.get("walk_in_customer_name", ""), phone=request.data.get("phone", ""), notes=request.data.get("notes", ""), due_at=request.data.get("due_at") or None, discount=request.data.get("discount", 0), worker=worker_for(request.data.get("worker")))
         return Response(self.get_serializer(job).data, status=status.HTTP_201_CREATED)
 
     def destroy(self, request, pk=None):

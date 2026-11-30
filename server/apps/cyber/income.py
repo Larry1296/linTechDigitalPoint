@@ -22,7 +22,7 @@ from apps.core.models import AuditLog
 from apps.core.permissions import HasLinTechPermission
 from apps.tenancy.permissions import has_business_permission
 from .models import CyberJobLine, CyberServiceProfile
-from .services import add_price_option, complete_job, create_job, create_service, services_category
+from .services import add_price_option, complete_job, create_job, create_service, services_category, worker_for
 
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
@@ -181,6 +181,7 @@ class PaymentInput(serializers.Serializer):
     payment_reference = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     customer_name = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
     note = serializers.CharField(required=False, allow_blank=True, default="")
+    worker_id = serializers.IntegerField(required=False, allow_null=True)  # who did it
     idempotency_key = serializers.CharField(max_length=100)
 
 
@@ -224,7 +225,8 @@ def _record(request, lines, d, product=None):
         existing = Payment.objects.filter(idempotency_key=key, sale__isnull=False).select_related("sale").first()
         if existing:
             return existing.sale
-        job = create_job(user=request.user, lines=job_lines, walk_in_customer_name=d["customer_name"], notes=d["note"], allow_price_change=True)
+        job = create_job(user=request.user, lines=job_lines, walk_in_customer_name=d["customer_name"], notes=d["note"], allow_price_change=True,
+                         worker=worker_for(d.get("worker_id"), required=True))
         return complete_job(job=job, user=request.user, payment_method=d["payment_method"],
                             payment_reference=d["payment_reference"].strip().upper(), idempotency_key=key)
 
@@ -245,6 +247,7 @@ class ChargeInput(serializers.Serializer):
     service_id = serializers.IntegerField(required=False, allow_null=True)  # on a service's own page: only its options
     customer_id = serializers.IntegerField(required=False, allow_null=True)
     customer_name = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
+    worker_id = serializers.IntegerField(required=False, allow_null=True)  # who did it
     idempotency_key = serializers.CharField(max_length=100)
 
 
@@ -259,7 +262,8 @@ def charge_visit(request):
     d = form.validated_data
     product = get_object_or_404(Product, pk=d["service_id"]) if d.get("service_id") else None
     checkout = charge(user=request.user, store=request.store, key=d["idempotency_key"], lines=_job_lines(request, d["lines"], product),
-                      customer=customer_in(request.organization, d.get("customer_id")), customer_name=d["customer_name"])
+                      customer=customer_in(request.organization, d.get("customer_id")), customer_name=d["customer_name"],
+                      worker=worker_for(d.get("worker_id"), required=True))
     return Response(checkout_data(checkout, user=request.user, with_candidates=True), status=201)
 
 
