@@ -1774,12 +1774,28 @@ form a:not(.button, .pageBackLink),
   width: 0;
   min-width: 100%;
 }
-@media (min-width: 601px) {
-  .admin :is(.metrics, .reportCards, .reportPosition, .factTiles, .accountingKpis, .platformStats) > * > :is(span, strong, dt, dd),
-  .admin .cards > * > :is(h2, h3, span, strong) {
-    white-space: nowrap;
-  }
+/* Everything written on a card stays inside it (2026-11-30, owner: text ran out of the M-Pesa agency cards). Labels
+   and figures wrap within the card when it is narrower than them, instead of running past its edge. A card's detail ("· opened with KSh 13,839", "· Last read …")
+   follows the figure in smaller text and wraps onto the lines below it. */
+.admin :is(.cards, .metrics, .reportCards, .reportPosition, .explainFacts, .factTiles, .outletCards, .recordsGrid, .accountingKpis, .platformStats, .chamaCards) > * {
+  min-width: min(210px, 100%);
+  overflow-wrap: break-word;
 }
+.admin :is(.cards, .metrics, .reportCards, .reportPosition, .explainFacts, .factTiles, .outletCards, .recordsGrid, .accountingKpis, .platformStats, .chamaCards) > * > * {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.admin :is(.cards, .metrics, .reportCards, .reportPosition, .explainFacts, .factTiles, .outletCards, .recordsGrid, .accountingKpis, .platformStats, .chamaCards) > * > :is(strong, dd, b) small {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+}
+.admin :is(.metrics, .reportCards, .accountingKpis) > * > strong:has(small) { line-height: 1.25; }
+.loanFigures > * { min-width: 0; overflow-wrap: break-word; }
+.loanFigures dd small { white-space: normal; }
 
 .admin > main :is(img, video, canvas, svg) {
   max-width: 100%;
