@@ -75,11 +75,13 @@ it("brings together only each part's profit and sends each part's own figures an
       { key: "MPESA", name: "M-Pesa agency", enabled: true, revenue: "0", all_time: { revenue: "700", cogs: "0", expenses: "0", profit: "700" } }] });
   render(<DashboardPage />);
   expect(await screen.findByRole("heading", { name: "Each part's own figures" })).toBeInTheDocument();
-  // The profit card is this month's profit, with last month's (complete after the 5th) and the total since the start.
-  const card = screen.getByText(/Profit earned this month · December 2026 so far/).closest("a");
-  expect(card).toHaveTextContent("KES 300.00 profit");
-  expect(card).toHaveTextContent("Profit earned last month (November 2026): KES 800.00 profit");
-  expect(card).toHaveTextContent("since you started KES 1,100.00 profit");
+  // The profit so far stays, with the profit earned this month and last month on the same card.
+  const card = screen.getByText("Profit so far, every part together").closest("a");
+  expect(card).toHaveTextContent("KES 1,100.00 profit");
+  expect(card).toHaveTextContent("Services KES 400.00 profit · M-Pesa agency KES 700.00 profit");
+  expect(card).toHaveTextContent("Earned this month, December 2026 so far: KES 300.00 profit");
+  expect(card).toHaveTextContent("Earned last month, November 2026: KES 800.00 profit");
+  expect(card).not.toHaveTextContent("still waiting");
   expect(screen.queryByText(/Money you should/)).toBeNull();
   expect(screen.queryByText("KES 30,000.00")).toBeNull();  // the agency's money is on its own page
   for (const link of screen.getAllByRole("link", { name: "M-Pesa agency" })) expect(link).toHaveAttribute("href", "/admin/mpesa");
@@ -97,10 +99,11 @@ it("always shows investment interest in the profit when the business invests, KE
   expect(sum).toHaveTextContent("− profit still owed by customers KES 300.00 = KES 400.00 profit");
 });
 
-it("says last month's profit is still so far until Safaricom's commission is in, by the 5th", async () => {
+it("says last month is still waiting for its M-Pesa commission until it is recorded", async () => {
   api.mockResolvedValue({ ...snapshot(), owner_summary: { all_time: { profit: "1100" }, money: null,
     this_month: { month: "2026-12-01", profit: "50" }, last_month: { month: "2026-11-01", profit: "800", complete: false } } });
   render(<DashboardPage />);
-  const card = (await screen.findByText(/Profit earned this month/)).closest("a");
-  expect(card).toHaveTextContent("November 2026 so far: KES 800.00 profit, complete once Safaricom's commission is in, by the 5th");
+  const card = (await screen.findByText("Profit so far, every part together")).closest("a");
+  expect(card).toHaveTextContent("Earned last month, November 2026: KES 800.00 profit");
+  expect(card).toHaveTextContent("still waiting for its M-Pesa commission, paid by the 5th");
 });

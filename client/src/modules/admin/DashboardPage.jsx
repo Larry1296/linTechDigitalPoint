@@ -122,20 +122,32 @@ function BusinessDashboard() {
   const ever = owner?.all_time;
   const thisMonth = owner?.this_month;
   const lastMonth = owner?.last_month;
+  // What a month's profit is made of, in a few words: what was sold less what it cost, commission, interest, spending.
+  const monthParts = (month) => [
+    Number(month.products || 0) && `goods ${money(month.products)} sold, cost ${money(month.cost || 0)}`,
+    Number(month.services || 0) && `services ${money(month.services)}`,
+    Number(month.commission || 0) && `M-Pesa commission ${money(month.commission)}`,
+    Number(month.mkopa_commission || 0) && `M-KOPA ${money(month.mkopa_commission)}`,
+    Number(month.interest || 0) && `interest ${money(month.interest)}`,
+    Number(month.expenses || 0) && `money spent ${money(month.expenses)}`,
+    Number(month.owed_profit || 0) && `${money(Math.abs(month.owed_profit))} more when customers pay`,
+  ].filter(Boolean).join(" · ");
   const monthOf = (day) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const owed = data.receivables && !data.receivables.restricted ? data.receivables.outstanding : owner?.customers_owe;
   // Today's key figures first, each one a link to where it is dealt with.
   const kpis = [
-    // The profit card: this month's profit so far, every part together, with last month's beside it. Safaricom pays a
-    // month's commission by the 5th of the next, so until then last month's profit is still "so far".
-    thisMonth?.profit != null && [`Profit earned this month · ${monthOf(thisMonth.month)} so far`, profitText(thisMonth.profit, money),
-      [lastMonth?.profit != null && (lastMonth.complete ? `Profit earned last month (${monthOf(lastMonth.month)}): ${profitText(lastMonth.profit, money)}`
-        : `${monthOf(lastMonth.month)} so far: ${profitText(lastMonth.profit, money)}, complete once Safaricom's commission is in, by the 5th`),
-        (investing || Number(thisMonth.interest || 0)) && `interest ${money(thisMonth.interest || 0)}`,
-        Number(thisMonth.owed_profit || 0) > 0 && `${money(thisMonth.owed_profit)} more when customers pay`,
-        "this month's M-Pesa commission counts once Safaricom pays it",
-        ever?.profit != null && `since you started ${profitText(ever.profit, money)}`].filter(Boolean).join(" · "),
-      "/admin/reports", Number(thisMonth.profit) < 0 ? "loss" : "profit"],
+    // The dashboard brings together only each part's profit since the start; each part's money is on its own page.
+    // The same card also gives the profit earned by month (owner 2026-12-01): this month so far and last month.
+    ever?.profit != null && ["Profit so far, every part together", profitText(ever.profit, money),
+      [units.filter(unit => !unit.restricted && unit.all_time?.profit != null).map(unit => `${unit.name} ${profitText(unit.all_time.profit, money)}`).join(" · "),
+        (investing || Number(ever.interest || 0)) && `interest on investments ${money(ever.interest || 0)}`,
+        Number(ever.owed_profit || 0) > 0 && `${money(ever.owed_profit)} more when customers pay`, "money spent lowers it"].filter(Boolean).join(" · "), "/admin/reports", Number(ever.profit) < 0 ? "loss" : "profit",
+      (thisMonth?.profit != null || lastMonth?.profit != null) && <span className="dashKpiMonths">
+        {thisMonth?.profit != null && <span title={monthParts(thisMonth)}>Earned this month, {monthOf(thisMonth.month)} so far: <b>{profitText(thisMonth.profit, money)}</b>
+          {on("mpesa") ? <small> · its M-Pesa commission is added when Safaricom pays it</small> : null}</span>}
+        {lastMonth?.profit != null && <span title={monthParts(lastMonth)}>Earned last month, {monthOf(lastMonth.month)}: <b>{profitText(lastMonth.profit, money)}</b>
+          {!lastMonth.complete ? <small> · still waiting for its M-Pesa commission, paid by the 5th</small> : null}</span>}
+      </span>],
     owed != null && Number(owed) > 0 && ["Customers owe you", money(owed), owedNote(data.receivables, money), "/admin/sales-history"],
     !inventory.restricted && ["Products running low", count(inventory.low_stock), `Of ${count(inventory.total_skus)} products`, "/admin/products", Number(inventory.low_stock) > 0 ? "warn" : null],
   ].filter(Boolean);
@@ -194,8 +206,8 @@ function BusinessDashboard() {
     {/* What came in leads, on its own row, before the profit that is left of it. */}
     <SoldSummary sold={owner?.sold} since={owner?.since} owedSales={data.receivables && !data.receivables.restricted ? data.receivables.sales_owed : null} bridge={owner?.money_bridge} money={money} />
     <section className="dashKpis" aria-label="Where the business has reached">
-      {kpis.map(([label, value, detail, href, tone]) => {
-        const body = <><span>{label}</span><strong>{value}</strong><small>{detail}</small></>;
+      {kpis.map(([label, value, detail, href, tone, extra]) => {
+        const body = <><span>{label}</span><strong>{value}</strong>{extra || null}<small>{detail}</small></>;
         return href ? <a key={label} href={href} className={`dashKpi${tone ? ` ${tone}` : ""}`}>{body}</a> : <article key={label} className={`dashKpi${tone ? ` ${tone}` : ""}`}>{body}</article>;
       })}
     </section>

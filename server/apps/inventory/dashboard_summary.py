@@ -107,6 +107,14 @@ def _bridge(rows, units, profit_visible):
     return money_bridge(totals["revenue"] + totals["interest"], totals["interest"])
 
 
+def _last_month(rows, month, today, units, profit_visible):
+    """Last month's figures. Complete once its M-Pesa commission is recorded (or, without the agency, or after the 5th,
+    by when Safaricom has paid); until then it is "so far"."""
+    figures = _figures(rows, units, profit_visible)
+    commission_in = 'MPESA' not in units or bool(figures['commission'])
+    return {'month': month, 'complete': commission_in or today.day > COMMISSION_BY, **figures}
+
+
 def owner_summary(*, visible_units, profit_visible, permits, enabled=(), whole_business=False):
     from .dashboard import pnl_rows, whole
     units = [unit for unit in UNITS if unit in visible_units]
@@ -130,8 +138,7 @@ def owner_summary(*, visible_units, profit_visible, permits, enabled=(), whole_b
             # commission in the first days of the next (it is dated on that month's last day), so last month is
             # complete only after the 5th; until then it is "so far".
             'this_month': {'month': first, **_figures(in_month(first, _next_month(first)), units, profit_visible)},
-            'last_month': {'month': last_start, 'complete': today.day > COMMISSION_BY,
-                           **_figures(in_month(last_start, first), units, profit_visible)},
+            'last_month': _last_month(in_month(last_start, first), last_start, today, units, profit_visible),
             'all_time': {**_figures(rows, units, profit_visible), 'count': sold.count(),
                          'items_sold': SaleItem.objects.filter(sale__in=sold).aggregate(v=Sum('quantity'))['v'] or ZERO},
             # What was brought in since the start, by goods, services, commission and interest, from the same rows.

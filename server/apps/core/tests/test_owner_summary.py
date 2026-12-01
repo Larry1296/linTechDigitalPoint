@@ -149,7 +149,7 @@ def test_what_was_sold_since_the_start_is_goods_services_commission_and_interest
     this_month, last_month = summary["this_month"], summary["last_month"]
     last_month_day = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
     assert (this_month["month"], last_month["month"]) == (str(today.replace(day=1)), str(last_month_day))
-    assert D(last_month["profit"]) == D("700") and last_month["complete"] == (today.day > 5)
+    assert D(last_month["profit"]) == D("700") and last_month["complete"] is True  # its commission is in
     assert D(this_month["profit"]) + D(last_month["profit"]) == D(summary["all_time"]["profit"])
     # Not invested yet, place by place, adds up to the drawer, till and bank together.
     assert sum(D(place["amount"]) for place in bridge["places"]) == D(bridge["in_places"])

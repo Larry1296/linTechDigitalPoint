@@ -3065,6 +3065,10 @@ a.dashKpi:hover, a.dashKpi:focus-visible { border-color: var(--primary); transfo
 .dashKpi small { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 .dashKpi.profit strong { color: var(--success, #15803d); }
 .dashKpi.loss strong { color: var(--danger, #b42318); }
+.dashKpi .dashKpiMonths { display: grid; gap: 3px; padding: 6px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.dashKpi .dashKpiMonths > span { color: var(--text); font-size: 14px; font-weight: 600; }
+.dashKpi .dashKpiMonths b { font-variant-numeric: tabular-nums; }
+.dashKpi .dashKpiMonths small { font-weight: 500; }
 .dashKpi.warn { border-color: color-mix(in srgb, #d97706 45%, var(--line)); }
 .dashKpi.warn strong { color: #b45309; }
 
