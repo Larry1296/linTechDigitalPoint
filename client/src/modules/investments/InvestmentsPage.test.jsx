@@ -42,7 +42,7 @@ it("shows what the MMF holds, what went in and the interest, with dated history"
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   expect(screen.getByText(/The business's account holds the business's money/)).toBeInTheDocument();
   // Whose the money is: the business's (put in from its places, plus all the interest) and the owner's own.
-  expect(screen.getByText("The business's money").nextSibling).toHaveTextContent("KSh 12,150");
+  expect(screen.getByText("The business's money in investments").nextSibling).toHaveTextContent("KSh 12,150");
   expect(screen.getByText("Your own money").nextSibling).toHaveTextContent("KSh 8,000");
   const metrics = screen.getByText("Total invested", { selector: ".investMetrics span" }).closest("div");
   expect(within(metrics).getByText("Total invested").nextSibling).toHaveTextContent("KSh 20,150");  // interest left in is invested too
@@ -524,7 +524,7 @@ it("splits the business's money in its investments into cost of goods and profit
   api.mockImplementation(async () => ({ ...listing(mmf), business_money_split: { total: "12230", cost: "7000", profit: "5150", interest: "150",
     in_investments: { cost: "7000", profit: "5150" } } }));
   render(<InvestmentsPage />);
-  const card = (await screen.findByText("The business's money")).closest("article");
+  const card = (await screen.findByText("The business's money in investments")).closest("article");
   expect(card).toHaveTextContent("Cost of goods KSh 7,000 · buys the stock again");
   expect(card).toHaveTextContent("Profit KSh 5,150 · with KSh 150 interest");
 });
@@ -572,4 +572,12 @@ it("shows on the business's account how much of its money is cost of goods sold 
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   expect(within(card).getByText("Of the business's money").closest("div")).toHaveTextContent("Cost of goods sold KSh 7,000");
   expect(within(card).getByText("Of the business's money").closest("div")).toHaveTextContent("Profit KSh 5,150 with KSh 150 interest");
+});
+
+it("shows all the business's money, the dashboard's figure: investments, places and the M-Pesa agency", async () => {
+  api.mockImplementation(async () => ({ ...listing(mmf), business_money_now: { total: "30627.00", in_investments: "12150.00", in_places: "2000.00", in_agency: "16477.00" } }));
+  render(<InvestmentsPage />);
+  const all = await screen.findByRole("article", { name: "All the business's money" });
+  expect(all).toHaveTextContent("KSh 30,627");
+  expect(all).toHaveTextContent("The same as the dashboard: KSh 12,150 in investments + KSh 2,000 in the drawer, till and bank, not invested yet + KSh 16,477 in the M-Pesa agency (float and cash)");
 });

@@ -111,6 +111,23 @@ def sold_since_start(rows, *, units, enabled, profit_visible):
 OWNER_PLACES = ("CASH", "MPESA", "BANK", "OTHER")
 
 
+def money_now():
+    """All of the business's money now, the same figure everywhere (the dashboard, the Investments page): what its
+    drawer, till and bank should hold, its money kept in investments and the M-Pesa agency's cash and float.
+    {"total", "in_places", "in_investments", "in_agency", "agency": {...} or None}."""
+    from apps.accounting.models import CashEntry
+    from apps.accounting.money_check import kept_in_investments
+    from apps.mpesa.commission import kept_in_agency
+    from .dashboard_summary import agency_money
+    in_places = CashEntry.objects.filter(account__payment_method__in=OWNER_PLACES).aggregate(v=Sum("amount"))["v"] or ZERO
+    invested = kept_in_investments()["total"]
+    agency = agency_money()
+    in_agency = agency["total"] if agency else ZERO
+    commission = sum((row["amount"] for row in kept_in_agency()), ZERO) if agency else ZERO
+    return {"total": in_places + invested + in_agency, "in_places": in_places, "in_investments": invested, "in_agency": in_agency,
+            "agency": {**agency, "commission": commission} if agency else None}
+
+
 def money_bridge(sold_total, interest):
     """How what was brought in became the business's money now, for someone who may see the business's money: every
     line is the cash book of the business's own places grouped by what it was, so the bridge always ends exactly at

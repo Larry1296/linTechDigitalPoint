@@ -53,10 +53,32 @@ export function moneyWhere(bridge, money) {
   const funds = bridge.funds?.length === 1 ? bridge.funds[0] : "investments";
   const agency = Number(bridge.in_agency || 0);
   const parts = [Number(bridge.in_investments) ? `${money(bridge.in_investments)} in ${funds}` : null,
-    Number(bridge.in_places) ? `${money(bridge.in_places)} sold, not invested yet` : null,
+    Number(bridge.in_places) ? `${money(bridge.in_places)} in the drawer, till and bank` : null,
     agency ? `${money(agency)} in the M-Pesa agency` : null].filter(Boolean);
   if (parts.length === 1 && Number(bridge.in_investments)) return "All of it kept in investments";
-  return parts.length ? parts.join(" · ") : "In the drawer, till and bank";
+  if (parts.length < 2) return "In the drawer, till and bank";
+  // Written as the sum it is, so the parts plainly add up to the figure above.
+  return `${parts.join(" + ")} = ${money(bridge.money_now)}`;
+}
+
+// What the business's money is, as a trader sees it: the stock that keeps it running (what the goods sold had cost,
+// which buys them again, and the M-Pesa agency's float and cash, the agency's stock) and the profit (with the
+// interest, and the agency's commission still in its float or drawer: the agency's profit, like a charger's margin).
+function WhatItIs({ bridge, money }) {
+  const split = bridge.money_split;
+  const commission = Number(bridge.agency?.commission || 0);
+  const agencyStock = Number(bridge.in_agency || 0) - commission;
+  const stock = Number(split.cost) + agencyStock;
+  const profit = Number(split.profit) + commission;
+  const extras = [Number(split.interest) > 0.004 && `${money(split.interest)} interest`,
+    commission > 0.004 && `${money(commission)} M-Pesa commission still in the agency, not invested yet`].filter(Boolean);
+  return <small className="notInvestedSplit" aria-label="What the money is">
+    {Math.abs(agencyStock) > 0.004 ? <span>Stock <b>{money(stock)}</b> · keeps the business running, never spent as profit</span>
+      : <span>Cost of goods <b>{money(stock)}</b> · buys the stock again</span>}
+    {Math.abs(agencyStock) > 0.004 && <span className="notInvestedSub">{money(split.cost)} cost of goods (buys them again) + {money(agencyStock)} M-Pesa float and cash</span>}
+    <span>+ Profit <b>{money(profit)}</b>{extras.length ? ` · with ${extras.join(" and ")}` : ""}</span>
+    <span>= <b>{money(bridge.money_now)}</b></span>
+  </small>;
 }
 
 function AgencyMoney({ bridge, money }) {
@@ -131,11 +153,7 @@ export function SoldSummary({ sold, since, owedSales, bridge, money }) {
         <span>The business's money now</span>
         <strong>{money(bridge.money_now)}</strong>
         <small>{moneyWhere(bridge, money)}</small>
-        {bridge.money_split && Number(bridge.money_split.total) > 0.004 && <small className="notInvestedSplit">
-          <span>Cost of goods <b>{money(bridge.money_split.cost)}</b> · buys the stock again</span>
-          <span>Profit <b>{money(bridge.money_split.profit)}</b>{Number(bridge.money_split.interest) > 0.004 ? ` · with ${money(bridge.money_split.interest)} interest` : ""}</span>
-          {Number(bridge.in_agency) > 0.004 && <span>M-Pesa money in operation <b>{money(bridge.in_agency)}</b> · the agency's float and cash</span>}
-        </small>}
+        {bridge.money_split && Number(bridge.money_split.total) > 0.004 && <WhatItIs bridge={bridge} money={money} />}
       </a>}
       {bridge && Number(bridge.in_investments) !== 0 && <NotInvested as="a" href="/admin/money-check" className="soldTotal" total={bridge.in_places}
         places={bridge.places} split={bridge.split} money={money} />}

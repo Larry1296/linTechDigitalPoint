@@ -55,7 +55,7 @@ test("shows in a simple sum how what was earned became the business's money now"
   expect(within(sum).getByText(/You paid suppliers KES 6,909.60 from your own pocket/)).toBeInTheDocument();
   expect(within(sum).getByRole("link", { name: "KES 500.00 in the drawer, till and bank: sold, not invested yet" })).toHaveAttribute("href", "/admin/money-check");
   expect(within(sum).getByRole("link", { name: "KES 25,234.08 in CIC" })).toHaveAttribute("href", "/admin/investments");
-  expect(screen.getByRole("link", { name: /The business's money now/ })).toHaveTextContent("KES 25,234.08 in CIC · KES 500.00 sold, not invested yet");
+  expect(screen.getByRole("link", { name: /The business's money now/ })).toHaveTextContent("KES 25,234.08 in CIC + KES 500.00 in the drawer, till and bank = KES 25,734.08");
 });
 
 test("says all of the business's money is in investments when the drawer, till and bank hold none", () => {
@@ -108,8 +108,14 @@ test("counts the M-Pesa agency's float and cash in the business's money now", ()
   const bridge = { lines: [{ key: "agency_money", amount: "25000" }], money_now: "27300", in_places: "2000", in_investments: "0",
     in_agency: "25300", agency: { cash: "5000", float: "20300", total: "25300", commission: "300", live: true }, funds: [], places: [] };
   render(<SoldSummary sold={{ groups: [{ key: "COMMISSION", name: "Commission", amount: "2300", lines: [{ code: "4010", amount: "2300" }] }], total: "2300" }}
-    bridge={bridge} money={(value) => `KES ${Number(value).toLocaleString()}`} />);
-  expect(screen.getByRole("link", { name: /The business's money now/ })).toHaveTextContent("KES 2,000 sold, not invested yet · KES 25,300 in the M-Pesa agency");
+    bridge={{ ...bridge, money_split: { total: "2000", cost: "1500", profit: "500", interest: "0" } }} money={(value) => `KES ${Number(value).toLocaleString()}`} />);
+  // The agency's float and cash are stock, like goods; its commission still in the float is profit.
+  const what = screen.getByLabelText("What the money is");
+  expect(what).toHaveTextContent("Stock KES 26,500 · keeps the business running");
+  expect(what).toHaveTextContent("KES 1,500 cost of goods (buys them again) + KES 25,000 M-Pesa float and cash");
+  expect(what).toHaveTextContent("+ Profit KES 800 · with KES 300 M-Pesa commission still in the agency, not invested yet");
+  expect(what).toHaveTextContent("= KES 27,300");
+  expect(screen.getByRole("link", { name: /The business's money now/ })).toHaveTextContent("KES 2,000 in the drawer, till and bank + KES 25,300 in the M-Pesa agency = KES 27,300");
   expect(screen.getByText(/put in to run the M-Pesa agency/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /KES 25,300 in the M-Pesa agency: KES 20,300 float and KES 5,000 cash in today's shift, with KES 300 commission not invested yet/ }))
     .toHaveAttribute("href", "/admin/mpesa");

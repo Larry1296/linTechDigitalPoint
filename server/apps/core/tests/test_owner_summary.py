@@ -214,3 +214,8 @@ def test_the_m_pesa_agency_money_is_the_business_money_with_its_kept_commission(
     # The commission was received (it is in the float), not owed; the rest is the money put in to run the agency.
     assert {line["key"]: D(line["amount"]) for line in bridge["lines"]} == {"agency_money": D("25000")}
     assert D(summary["sold"]["total"]) + sum(D(line["amount"]) for line in bridge["lines"]) == D(bridge["money_now"])
+    # The Investments page shows the same figure: all the business's money, the agency's included.
+    org.enabled_modules = [*org.enabled_modules, "investments"]
+    org.save(update_fields=["enabled_modules"])
+    page = client.get("/api/v1/accounting/investments/").json()["business_money_now"]
+    assert (D(page["total"]), D(page["in_agency"])) == (D(bridge["money_now"]), D("25300"))

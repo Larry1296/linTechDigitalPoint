@@ -115,7 +115,12 @@ class InvestmentsView(APIView):
         rows = [investment_row(i) for i in Investment.objects.filter(removed_at__isnull=True).prefetch_related("movements")]
         each = business_places()
         in_places = sum((row["expected"] for row in each), Decimal("0"))
+        from apps.inventory.sold_summary import money_now
+        from apps.tenancy.permissions import has_business_permission
+        whole = has_business_permission(request.user, "accounting.view_moneycheck")  # as the dashboard's figure
         return Response({"investments": rows,
+                         # All of the business's money (places, investments, M-Pesa agency): the dashboard's figure.
+                         "business_money_now": money_now() if whole else None,
                          # The business's money the app expects in its drawer, till, bank and other money, not in investments.
                          "business_in_places": in_places,
                          "business_places": each,

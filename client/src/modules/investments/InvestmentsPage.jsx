@@ -41,6 +41,17 @@ export function MoneySplit({ split, interest }) {
   </small>;
 }
 
+// All of the business's money, the same figure as the dashboard's "The business's money now": its money kept in
+// investments, what its drawer, till and bank should hold, and the M-Pesa agency's cash and float (part of the business).
+function AllBusinessMoney({ now, money }) {
+  const parts = [[now.in_investments, "in investments"], [now.in_places, "in the drawer, till and bank, not invested yet"],
+    [now.in_agency, "in the M-Pesa agency (float and cash)"]].filter(([amount]) => Math.abs(Number(amount)) > 0.004);
+  return <article aria-label="All the business's money">
+    <span>All the business's money</span><strong>{money(now.total)}</strong>
+    <small>The same as the dashboard: {parts.length ? parts.map(([amount, where]) => `${money(amount)} ${where}`).join(" + ") : "nothing yet"}</small>
+  </article>;
+}
+
 // Where the business's money in its investments came from, line by line, so the owner sees it at a glance: each part's
 // money put in (the shop's sales, services, the M-Pesa agency's commission) and the interest the investments earned.
 // The shop's money is split, at its own figures since it started, into what the goods it sold had cost (the money that
@@ -1078,8 +1089,9 @@ export function InvestmentsPage() {
         {data.worth_today != null && Number(data.worth_today) !== Number(data.total_value) &&
           <article><span>Worth today</span><strong>{money(data.worth_today)}</strong>
             <small>+ {money(data.estimated_interest)} interest since the statement</small></article>}
+        {data.business_money_now && <AllBusinessMoney now={data.business_money_now} money={money} />}
         {Number(data.total_value) > 0 && <>
-          <article><span>The business's money</span><strong>{money(data.shop_value)}</strong>
+          <article><span>The business's money in investments</span><strong>{money(data.shop_value)}</strong>
             <small>From its parts, plus all interest; the lines are below</small>
             <MoneySplit split={data.business_money_split?.in_investments} interest={data.business_money_split?.interest} /></article>
           <article><span>Your own money</span><strong>{money(data.owner_value)}</strong>
