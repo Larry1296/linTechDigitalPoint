@@ -498,6 +498,28 @@ it("invests everything sold, cost of goods and profit, into the business's accou
   expect(sent).toMatchObject({ business_fund: 3, profit: 0 });
 });
 
+it("tells the owner M-Pesa commission kept in the float is not invested, and invests it from the float", async () => {
+  const split = { held: "0.00", cost: "0.00", profit: "0.00", gross_profit: "0.00", running_costs: "0.00" };
+  api.mockImplementation(async (path, options) => {
+    if (options?.method === "POST") return {};
+    const listed = listing(mmf);
+    return { ...listed, investments: [{ ...listed.investments[0], holder: "BUSINESS" }], business_in_places: "0.00", business_places: [],
+      not_invested_split: split, agency_commission: [{ outlet: 1, label: "Main M-Pesa", amount: "2638.00", shift: 39 }] };
+  });
+  render(<InvestmentsPage />);
+  const banner = await screen.findByRole("status", { name: "M-Pesa commission not invested" });
+  expect(banner).toHaveTextContent("KSh 2,638 M-Pesa commission not invested yet");
+  expect(banner).toHaveTextContent("It is in Main M-Pesa's float or drawer");
+  fireEvent.click(within(banner).getByRole("button", { name: "Invest it" }));
+  const form = screen.getByRole("form", { name: "Invest what was sold" });
+  expect(within(form).getByText("M-Pesa commission").closest("div")).toHaveTextContent("KSh 2,638");
+  expect(within(form).queryByText("Cost of goods")).toBeNull();
+  fireEvent.change(within(form).getByLabelText("The commission leaves the agency"), { target: { value: "FLOAT" } });
+  await act(async () => { fireEvent.submit(form); });
+  const sent = JSON.parse(api.mock.calls.find(([path]) => path === "/api/v1/accounting/investments/sold/")[1].body);
+  expect(sent).toMatchObject({ business_fund: 3, profit: 0, commission_from: "FLOAT" });
+});
+
 it("splits the business's money in its investments into cost of goods and profit", async () => {
   api.mockImplementation(async () => ({ ...listing(mmf), business_money_split: { total: "12230", cost: "7000", profit: "5150", interest: "150",
     in_investments: { cost: "7000", profit: "5150" } } }));

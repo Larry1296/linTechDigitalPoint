@@ -340,3 +340,87 @@ def monthly_profit(months=12, today=None):
         rows.append({"month": month, "commission": commission, "expenses": cost, "profit": commission - cost})
         month = month_start(month_end(month) + timedelta(days=1))
     return rows
+
+
+# Commission kept in the agency (2026-12-01, owner: "the commission earned in mpesa was never invested and i dont see
+# anywhere you are telling me to invest it"). Commission left in the float or the agency's drawer is profit, not the
+# agency's working money, so it waits to be invested with the rest of what was sold: "Invest what was sold" takes it
+# out of the agency through the open shift and puts it into the business's account with the drawer, till and bank.
+KEPT = {"AGENCY_FLOAT", "AGENCY_CASH", "OPENING_FLOAT"}
+OUT = "commission-out:"  # commission taken out of the agency to be invested: commission-out:<key>:<outlet>
+SIDES = {"FLOAT", "CASH"}
+
+
+def kept_in_agency():
+    """[{"outlet", "label", "amount", "shift"}]: each outlet's commission still in its float or drawer, not invested
+    yet (what was kept there less what has been taken out to invest), with its open shift's id (None when closed)."""
+    from .models import MpesaTransaction
+    kept = {row["outlet"]: row["v"] for row in MpesaCommissionEntry.objects.filter(reversed_at__isnull=True, settlement_method__in=KEPT)
+            .values("outlet").annotate(v=Sum("amount"))}
+    taken = {row["outlet"]: row["v"] for row in MpesaTransaction.objects.filter(transaction_type="INVESTMENT", idempotency_key__startswith=OUT,
+                                                                                reversal__isnull=True).values("outlet").annotate(v=Sum("amount"))}
+    rows = []
+    for outlet in MpesaOutlet.objects.filter(pk__in=kept).order_by("pk"):
+        left = money((kept.get(outlet.pk) or 0) - (taken.get(outlet.pk) or 0))
+        if left > 0:
+            shift = outlet.sessions.filter(status=MpesaSession.OPEN).order_by("-opened_at").first()
+            rows.append({"outlet": outlet.pk, "label": outlet.display_name, "amount": left, "shift": shift.pk if shift else None})
+    return rows
+
+
+@transaction.atomic
+def take_out(*, user, key, side="CASH"):
+    """Every outlet's commission kept in the agency comes out of it to be invested, today, through its open shift:
+    from the agency's drawer as cash (``side`` CASH) or sent from the float (FLOAT). It becomes the business's money in
+    the M-Pesa part's cash drawer (Dr cash / Cr owner capital 3000, which the shift's own entry cancels: Dr 3000 / Cr
+    agency cash or float), counted as the agency's income there, so "Invest what was sold" puts it in with the rest.
+    Returns the total taken out."""
+    from apps.accounting.ledger import cash_code
+    from apps.accounting.services import post
+    from .services import post_transaction, session_balances
+    side = str(side or "CASH").upper()
+    if side not in SIDES:
+        raise ValidationError("Say whether the commission comes out of the agency's drawer as cash or is sent from the float.")
+    total = Decimal("0")
+    for row in kept_in_agency():
+        outlet = MpesaOutlet.objects.get(pk=row["outlet"])
+        if not row["shift"]:
+            raise ValidationError(f"{row['amount']:,.2f} of commission is in {outlet.display_name}'s float or drawer. Open today's M-Pesa "
+                                  "shift first: the commission comes out of the agency through it.")
+        shift = MpesaSession.objects.get(pk=row["shift"])
+        value = row["amount"]
+        cash, electronic = session_balances(shift)
+        if (cash if side == "CASH" else electronic) < value:
+            has = cash if side == "CASH" else electronic
+            other = "sent from the float" if side == "CASH" else "taken from the drawer as cash"
+            raise ValidationError(f"The agency's {'drawer' if side == 'CASH' else 'float'} holds {has:,.2f}, less than the {value:,.2f} of "
+                                  f"commission. Choose {other} instead.")
+        tag = f"{OUT}{key}:{outlet.pk}"[:100]
+        agency, _ = post_transaction(session=shift, transaction_type="INVESTMENT", transaction_amount=value, user=user, idempotency_key=tag,
+                                     notes=f"Commission taken out of the agency to invest ({'cash from the drawer' if side == 'CASH' else 'sent from the float'})",
+                                     cash_delta=-value if side == "CASH" else 0, float_delta=-value if side == "FLOAT" else 0)
+        post(unit="MPESA", method="CASH", amount=value, kind="INCOME", reference=f"Commission out of the agency to invest ({agency.internal_reference})"[:160],
+             key=tag, user=user, occurred_at=agency.occurred_at, branch=outlet.store, journal=False)
+        post_journal(key=tag[:180], description=f"Commission taken out of {outlet.display_name} to invest"[:255], branch=outlet.store_id,
+                     date=timezone.localtime(agency.occurred_at).date(), user=user, lines=paired(cash_code("CASH"), "3000", value))
+        total += value
+    return total
+
+
+def put_back(key, user, reason):
+    """Undoing the investment puts the commission back in the agency while its shift is still open; once the shift has
+    closed it stays the business's money in the M-Pesa part's drawer, to be invested again."""
+    from apps.accounting.models import CashEntry, JournalEntry
+    from apps.accounting.services import reverse
+    from .models import MpesaTransaction
+    from .services import reverse_transaction
+    for agency in MpesaTransaction.objects.filter(transaction_type="INVESTMENT", idempotency_key__startswith=f"{OUT}{key}:", reversal__isnull=True):
+        if agency.session.status != MpesaSession.OPEN:
+            continue
+        reverse_transaction(original=agency, user=user, idempotency_key=f"{agency.idempotency_key}:undo"[:100], reason=reason, allow_investment=True)
+        cash = CashEntry.objects.filter(source_key=agency.idempotency_key, reversal_of__isnull=True).first()
+        if cash and not CashEntry.objects.filter(reversal_of=cash).exists():
+            reverse(entry=cash, user=user, reason=reason)
+        journal = JournalEntry.objects.filter(source_key=agency.idempotency_key[:180]).first()
+        if journal and not JournalEntry.objects.filter(reversal_of=journal).exists():
+            reverse_journal(journal, user=user, reason=reason, key=f"{agency.idempotency_key}:undo"[:180])

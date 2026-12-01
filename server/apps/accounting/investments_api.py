@@ -12,6 +12,7 @@ from apps.tenancy.permissions import has_business_permission
 from . import fund_rates
 from .investment_interest import (current_rate, day_by_day, due, earnings, estimate, first_rate, month_label, month_of, rate_now, record_month,
                                   statement_checks)
+from apps.mpesa.commission import kept_in_agency
 from .investments import app_balance, record_app_balance, same_fund_account, CAPITAL, KINDS, SOURCES, business_money_in, business_split, invest_sold, set_holder, split, transfer, business_sources, business_places, claim, kind_row, move, open_investment, record_statement, remove, settle_books, shares, switch_half, totals, undo, value
 from .models import Investment, InvestmentMovement
 
@@ -120,6 +121,8 @@ class InvestmentsView(APIView):
                          "business_places": each,
                          # The same money split into what the goods cost (for the business's account) and the profit (for yours).
                          "not_invested_split": split(),
+                         # Commission kept in the M-Pesa agency's float or drawer: profit not invested yet either.
+                         "agency_commission": kept_in_agency(),
                          # All the business's money split the same way, and the part of it kept in investments.
                          "business_money_split": business_split(),
                          "from_shop": sum((r["from_shop"] for r in rows), Decimal("0")),
@@ -317,14 +320,16 @@ class InvestmentMonthlyView(APIView):
 
 
 class InvestmentReminderView(APIView):
-    """Investments whose monthly check is due, for the reminder on the dashboard."""
+    """Investments whose monthly check is due, and M-Pesa commission not invested yet, for the reminder on the dashboard."""
     permission_classes = [HasLinTechPermission]
     permission_required = "accounting.view_investment"
 
     def get(self, request):
         today = timezone.localdate()
         return Response({"month": month_label(today), "month_start": month_of(today),
-                         "due": [{"id": i.pk, "name": i.name} for i in Investment.objects.filter(removed_at__isnull=True) if due(i, today)]})
+                         "due": [{"id": i.pk, "name": i.name} for i in Investment.objects.filter(removed_at__isnull=True) if due(i, today)],
+                         # Commission kept in the M-Pesa agency, waiting to be invested.
+                         "commission": kept_in_agency()})
 
 
 class InvestmentFundView(APIView):
@@ -376,6 +381,8 @@ class SoldInput(serializers.Serializer):
     # The profit taken to the owner's own account; left out, all of it as worked out.
     profit = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0"), required=False, allow_null=True)
     occurred_on = serializers.DateField(required=False, allow_null=True)
+    # Commission kept in the M-Pesa agency comes out of its drawer as cash, or is sent from its float.
+    commission_from = serializers.ChoiceField(choices=["CASH", "FLOAT"], required=False, default="CASH")
     idempotency_key = serializers.CharField(max_length=60)
 
 
@@ -392,7 +399,8 @@ class InvestSoldView(APIView):
         business = get_object_or_404(Investment, pk=d["business_fund"])
         own = Investment.objects.filter(pk=d.get("own_fund")).first() if d.get("own_fund") else None
         result = invest_sold(business_fund=business, own_fund=own, user=request.user, key=d["idempotency_key"],
-                             occurred_on=d.get("occurred_on"), profit=d.get("profit"))
+                             occurred_on=d.get("occurred_on"), profit=d.get("profit"),
+                             commission_from=d.get("commission_from", "CASH"))
         return Response({half: (m.amount if m else None) for half, m in result.items()}, status=201)
 
 

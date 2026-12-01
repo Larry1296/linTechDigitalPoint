@@ -1,5 +1,6 @@
 import { Pager, usePages } from "../../components/Pager";
 import { NotInvested } from "./NotInvested";
+import { CommissionReminder } from "./InvestmentReminder";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../core/api/client";
 import { useAuth } from "../../core/auth/AuthContext";
@@ -672,25 +673,30 @@ function BusinessMoneyForm({ investment, places, onSaved, onCancel }) {
 // Everything sold and not invested yet goes into the business's account, cost of goods and profit alike (2026-11-29,
 // owner: "all business money goes to business account… it is me to move what i want later"). The split is shown so the
 // owner knows how much of it is profit; taking some of it is a move to their own account afterwards.
-function InvestSoldForm({ split, investments, onSaved, onCancel }) {
+function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel }) {
   const businessFunds = investments.filter((i) => !isOwn(i));
-  const held = Number(split?.held || 0);
+  const sold = Math.max(Number(split?.held || 0), 0);
+  const kept = commission.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+  const [day, setDay] = useState(today());
+  const withCommission = kept > 0.004 && day === today();
+  const held = sold + (withCommission ? kept : 0);
+  const [side, setSide] = useState("CASH");
   const [business, setBusiness] = useState(businessFunds[0] ? String(businessFunds[0].id) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const name = businessFunds.find((i) => String(i.id) === business)?.name;
   const submit = async (event) => {
     event.preventDefault();
-    const day = new FormData(event.currentTarget).get("occurred_on");
     if (!(await confirmAction({ title: `Invest ${money(held)} in ${name}?`,
-      text: "The drawer, till and bank are emptied. All of it stays the business's money, the cost of goods and the profit. "
+      text: "The drawer, till and bank are emptied" + (withCommission ? `, and the ${money(kept)} commission comes out of the M-Pesa agency `
+        + (side === "CASH" ? "as cash from its drawer" : "from its float") : "") + ". All of it stays the business's money, the cost of goods and the profit. "
         + "To take some of the profit for yourself later, move it to your own account.",
       confirmButtonText: "Invest it" }))) return;
     setBusy(true);
     setError("");
     try {
       await api("/api/v1/accounting/investments/sold/", { method: "POST", body: JSON.stringify({ business_fund: Number(business),
-        profit: 0, occurred_on: day, idempotency_key: crypto.randomUUID() }) });
+        profit: 0, occurred_on: day, commission_from: side, idempotency_key: crypto.randomUUID() }) });
       await onSaved();
     } catch (err) {
       setError(err.message);
@@ -707,16 +713,27 @@ function InvestSoldForm({ split, investments, onSaved, onCancel }) {
       <h2>Invest what was sold</h2>
       <p className="muted">{money(held)} was sold and is not invested yet. All of it goes into the business's account.</p>
       <dl className="investSoldParts">
-        <div><dt>Cost of goods<small>Buys the stock again</small></dt><dd>{money(split.cost)}</dd></div>
-        <div><dt>Profit<small>{Number(split.running_costs) > 0.004 ? `After ${money(split.running_costs)} running costs paid from it` : "Still the business's until you move it"}</small></dt>
-          <dd>{money(split.profit)}</dd></div>
+        {sold > 0.004 && <>
+          <div><dt>Cost of goods<small>Buys the stock again</small></dt><dd>{money(split.cost)}</dd></div>
+          <div><dt>Profit<small>{Number(split.running_costs) > 0.004 ? `After ${money(split.running_costs)} running costs paid from it` : "Still the business's until you move it"}</small></dt>
+            <dd>{money(split.profit)}</dd></div>
+        </>}
+        {kept > 0.004 && <div><dt>M-Pesa commission<small>{withCommission
+          ? `In ${commission.map((row) => row.label).join(" and ")}: comes out of the agency today`
+          : "Stays in the agency: commission is invested on today's date only"}</small></dt><dd>{money(kept)}</dd></div>}
       </dl>
       <fieldset disabled={busy} className="loanFields">
         <FormField label="The business's account">
           <select value={business} onChange={(event) => setBusiness(event.target.value)}>
             {businessFunds.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
         </FormField>
-        <FormField label="Date the money went in" name="occurred_on" type="date" max={today()} defaultValue={today()} required />
+        <FormField label="Date the money went in" name="occurred_on" type="date" max={today()} value={day} onChange={(event) => setDay(event.target.value)} required />
+        {withCommission && <FormField label="The commission leaves the agency">
+          <select value={side} onChange={(event) => setSide(event.target.value)}>
+            <option value="CASH">As cash from the agency's drawer</option>
+            <option value="FLOAT">Sent from the float</option>
+          </select>
+        </FormField>}
       </fieldset>
       <div className="actionRow">
         <button disabled={busy}>Invest it</button>
@@ -1042,13 +1059,15 @@ export function InvestmentsPage() {
   const funds = data.funds || [];
   const earning = data.earning;
   const split = data.not_invested_split;
+  const commission = data.agency_commission || [];
+  const toInvest = Number(split?.held) > 0.004 || commission.length > 0;
   return (
     <>
       <div className="loanSummary">
         <h1>Investments</h1>
         {!adding && !choosing && !investing && <div className="actionRow">
-          {canMove && Number(split?.held) > 0.004 && <button type="button" onClick={() => setInvesting(true)}>Invest what was sold</button>}
-          {canMove && <button type="button" className={Number(split?.held) > 0.004 ? "secondary" : undefined} onClick={() => setChoosing(true)}>Add money</button>}
+          {canMove && toInvest && <button type="button" onClick={() => setInvesting(true)}>Invest what was sold</button>}
+          {canMove && <button type="button" className={toInvest ? "secondary" : undefined} onClick={() => setChoosing(true)}>Add money</button>}
           {can("accounting.add_investment") && <button type="button" className="secondary" onClick={() => setAdding(true)}>Add investment account</button>}
         </div>}
       </div>
@@ -1079,7 +1098,9 @@ export function InvestmentsPage() {
         {canMove && <button type="button" onClick={() => setPreset({ id: due[0].id, kind: "MONTHLY", nonce: Date.now() })}>
           Do the check{due.length > 1 ? ` for ${due[0].name}` : ""}</button>}
       </section>}
-      {investing && <InvestSoldForm key={data.investments.map((i) => `${i.id}${i.holder}`).join()} split={split} investments={data.investments}
+      {commission.length > 0 && !investing && <CommissionReminder rows={commission}
+        action={canMove ? <button type="button" onClick={() => setInvesting(true)}>Invest it</button> : <span />} />}
+      {investing && <InvestSoldForm key={data.investments.map((i) => `${i.id}${i.holder}`).join()} split={split} commission={commission} investments={data.investments}
         onCancel={() => setInvesting(false)} onSaved={async () => { setInvesting(false); await load(); }} />}
       {choosing && <AddMoneyChooser investments={data.investments} onCancel={() => setChoosing(false)}
         onPick={(id) => { setChoosing(false); setPreset({ id, kind: "DEPOSIT", nonce: Date.now() }); }}

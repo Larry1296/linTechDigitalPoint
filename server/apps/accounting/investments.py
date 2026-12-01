@@ -680,6 +680,12 @@ def undo(*, movement, user, reason):
         for entry in CashEntry.objects.filter(source_key__startswith=f"{TAKEN}{base}:", kind="DRAWING", reversal_of__isnull=True):
             if not CashEntry.objects.filter(reversal_of=entry).exists():
                 reverse_cash(entry=entry, user=user, reason=reason, allow_investment=True)
+    if movement.idempotency_key.startswith(SOLD):
+        # The commission taken out of the M-Pesa agency for it goes back there once neither half is invested.
+        base = movement.idempotency_key.removeprefix(SOLD).rsplit(":", 1)[0]
+        if not InvestmentMovement.objects.filter(idempotency_key__startswith=f"{SOLD}{base}:", reversed_at__isnull=True).exists():
+            from apps.mpesa.commission import put_back
+            put_back(base, user, reason)
     uncover([movement.idempotency_key, f"claim:{movement.pk}", f"{movement.idempotency_key}{GATHERED}", f"{movement.idempotency_key}{OWN_PART}"], user, reason)
     for prefix in (MOVED, EARNED, OWNER_HELD, OWN_EXTRA):
         _reverse(f"{prefix}:{movement.pk}", user, reason, f"{prefix}-undo:{movement.pk}")
@@ -1196,7 +1202,7 @@ def owner_moves_total():
 
 
 @transaction.atomic
-def invest_sold(*, business_fund, own_fund=None, user, key, occurred_on=None, profit=None):
+def invest_sold(*, business_fund, own_fund=None, user, key, occurred_on=None, profit=None, commission_from="CASH"):
     """Everything sold and not invested yet goes in, in two parts (2026-11-28, owner: "the profit to go to my personal
     account and the cost of sale to go to the business account"):
     - the profit (``profit``, or all of it as split() works it out) is taken by the owner out of the drawer, till and
@@ -1205,13 +1211,20 @@ def invest_sold(*, business_fund, own_fund=None, user, key, occurred_on=None, pr
     - the rest, what the goods had cost, goes into the business's account ``business_fund`` as the business's money,
       like any business deposit, so it is there to buy the stock again.
     Profit taken is not a cost: profit stays as it is, and the business's money goes down by it. Undoing the own deposit
-    puts the profit back in its places. Returns {"own": movement or None, "business": movement or None}."""
+    puts the profit back in its places. Returns {"own": movement or None, "business": movement or None}.
+
+    Commission kept in the M-Pesa agency's float or drawer is profit sold too (2026-12-01): invested today, it comes
+    out of the agency first (``commission_from``: CASH from its drawer, or FLOAT sent from the float) and goes in with
+    the rest. Invested on an earlier day, it stays in the agency to be invested today."""
     lock_business()
     done = {half: InvestmentMovement.objects.filter(idempotency_key=f"{SOLD}{key}:{half}").first() for half in ("own", "business")}
     if any(done.values()):
         return done
     day = _day(occurred_on)
     at = _day_end(day)
+    if day == timezone.localdate():
+        from apps.mpesa.commission import take_out
+        take_out(user=user, key=key, side=commission_from)
     parts = split(at)
     held = parts["held"]
     if held <= 0:
