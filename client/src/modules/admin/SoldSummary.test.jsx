@@ -103,3 +103,14 @@ test("shows the business's money now split into cost of goods and profit, with t
   expect(card).toHaveTextContent("Cost of goods KES 19,930.02 · buys the stock again");
   expect(card).toHaveTextContent("Profit KES 14,884.06 · with KES 911.08 interest");
 });
+
+test("counts the M-Pesa agency's float and cash in the business's money now", () => {
+  const bridge = { lines: [{ key: "agency_money", amount: "25000" }], money_now: "27300", in_places: "2000", in_investments: "0",
+    in_agency: "25300", agency: { cash: "5000", float: "20300", total: "25300", commission: "300", live: true }, funds: [], places: [] };
+  render(<SoldSummary sold={{ groups: [{ key: "COMMISSION", name: "Commission", amount: "2300", lines: [{ code: "4010", amount: "2300" }] }], total: "2300" }}
+    bridge={bridge} money={(value) => `KES ${Number(value).toLocaleString()}`} />);
+  expect(screen.getByRole("link", { name: /The business's money now/ })).toHaveTextContent("KES 2,000 sold, not invested yet · KES 25,300 in the M-Pesa agency");
+  expect(screen.getByText(/put in to run the M-Pesa agency/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /KES 25,300 in the M-Pesa agency: KES 20,300 float and KES 5,000 cash in today's shift, with KES 300 commission not invested yet/ }))
+    .toHaveAttribute("href", "/admin/mpesa");
+});

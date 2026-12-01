@@ -3,8 +3,8 @@
 Sales of products and services, M-Pesa and M-KOPA commission, what the sold items really cost, running costs and the profit or
 loss they leave, today and since the business started; and the money the owner should be holding now (drawer, till,
 bank), worked out step by step from the cash book, with what each part of the business brought into it. The M-Pesa
-agency's cash and float are the agency's money in operation: shown beside the owner's money, never added to it; only
-the commission it earns is the owner's. Parts the viewer may not see are None, never guessed."""
+agency's cash and float are its money in operation and part of the business's money (the business's money now adds
+them); they are never profit: only the commission it earns is. Parts the viewer may not see are None, never guessed."""
 from datetime import date
 from decimal import Decimal
 

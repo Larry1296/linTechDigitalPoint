@@ -42,10 +42,31 @@ function lineNote(line, money) {
 }
 
 // Each step of the cash book in a few plain words, as money that came in from elsewhere (above 0) or was paid out (below).
-const CAME_IN = { starting: "the money it started with", own_put_in: "your own money put into the business", found: "already in the investment before the app saw it", agency: "moved in from the M-Pesa agency",
+const CAME_IN = { starting: "the money it started with", agency_money: "put in to run the M-Pesa agency (its float and cash)", own_put_in: "your own money put into the business", found: "already in the investment before the app saw it", agency: "moved in from the M-Pesa agency",
   suppliers: "supplier refunds", expenses: "running costs refunded", loans: "loans repaid", taken_by_owner: "profit put back", other: "other money in", not_received: "paid ahead for later sales" };
-const PAID_OUT = { suppliers: "paid to suppliers", expenses: "running costs", loans: "money lent out", agency: "moved to the M-Pesa agency",
+const PAID_OUT = { agency_money: "the M-Pesa agency holds less than was put in to run it", suppliers: "paid to suppliers", expenses: "running costs", loans: "money lent out", agency: "moved to the M-Pesa agency",
   taken_by_owner: "taken to your own account", other: "other money out", found: "counted twice: already in the investment" };
+
+// Where the business's money is now, in a few words: investments, the drawer, till and bank, and the M-Pesa agency's
+// float and cash (its money in operation, part of the business's money).
+export function moneyWhere(bridge, money) {
+  const funds = bridge.funds?.length === 1 ? bridge.funds[0] : "investments";
+  const agency = Number(bridge.in_agency || 0);
+  const parts = [Number(bridge.in_investments) ? `${money(bridge.in_investments)} in ${funds}` : null,
+    Number(bridge.in_places) ? `${money(bridge.in_places)} sold, not invested yet` : null,
+    agency ? `${money(agency)} in the M-Pesa agency` : null].filter(Boolean);
+  if (parts.length === 1 && Number(bridge.in_investments)) return "All of it kept in investments";
+  return parts.length ? parts.join(" · ") : "In the drawer, till and bank";
+}
+
+function AgencyMoney({ bridge, money }) {
+  const agency = bridge.agency;
+  if (!agency || !Number(agency.total)) return null;
+  const commission = Number(agency.commission || 0);
+  return <a href="/admin/mpesa">{money(agency.total)} in the M-Pesa agency: {money(agency.float)} float and {money(agency.cash)} cash
+    {agency.live ? " in today's shift" : agency.as_of ? ` when the last shift closed` : ""}
+    {commission > 0.004 ? `, with ${money(commission)} commission not invested yet` : ""}</a>;
+}
 
 // The simple sum from what was earned to the money the business has: earned, plus money that came from elsewhere, less
 // what was paid out, less what customers still owe. Stock the owner paid for from their own pocket never came out of the
@@ -65,6 +86,7 @@ function MoneySum({ bridge, total, money }) {
   const funds = bridge.funds?.length === 1 ? bridge.funds[0] : "investments";
   const inPlaces = Number(bridge.in_places);
   const invested = Number(bridge.in_investments);
+  const inAgency = Number(bridge.in_agency || 0);
   return <section className="soldSum" aria-labelledby="sold-sum-title">
     <h3 id="sold-sum-title">From what was earned to the money you have</h3>
     <dl className="soldSteps">
@@ -77,6 +99,7 @@ function MoneySum({ bridge, total, money }) {
         {invested && inPlaces ? " · " : null}
         {inPlaces ? <a href="/admin/money-check">{money(inPlaces)} in the drawer, till and bank: sold, not invested yet</a>
           : invested ? " · nothing in the drawer, till or bank" : null}
+        {inAgency ? <>{invested || inPlaces ? " · " : null}<AgencyMoney bridge={bridge} money={money} /></> : null}
       </small></dt><dd>{money(bridge.money_now)}</dd></div>
     </dl>
     {own > 0 && <p className="soldWhere">You paid suppliers {money(own)} from your own pocket, so it never came out of the business's money.</p>}
@@ -107,12 +130,11 @@ export function SoldSummary({ sold, since, owedSales, bridge, money }) {
       {bridge && <a className="soldTotal soldMoney" href={Number(bridge.in_places) ? "/admin/money-check" : "/admin/investments"}>
         <span>The business's money now</span>
         <strong>{money(bridge.money_now)}</strong>
-        <small>{!Number(bridge.in_places) && Number(bridge.in_investments) ? "All of it kept in investments"
-          : Number(bridge.in_investments) ? `${money(bridge.in_investments)} in ${bridge.funds?.length === 1 ? bridge.funds[0] : "investments"} · ${money(bridge.in_places)} sold, not invested yet`
-          : "In the drawer, till and bank"}</small>
+        <small>{moneyWhere(bridge, money)}</small>
         {bridge.money_split && Number(bridge.money_split.total) > 0.004 && <small className="notInvestedSplit">
           <span>Cost of goods <b>{money(bridge.money_split.cost)}</b> · buys the stock again</span>
           <span>Profit <b>{money(bridge.money_split.profit)}</b>{Number(bridge.money_split.interest) > 0.004 ? ` · with ${money(bridge.money_split.interest)} interest` : ""}</span>
+          {Number(bridge.in_agency) > 0.004 && <span>M-Pesa money in operation <b>{money(bridge.in_agency)}</b> · the agency's float and cash</span>}
         </small>}
       </a>}
       {bridge && Number(bridge.in_investments) !== 0 && <NotInvested as="a" href="/admin/money-check" className="soldTotal" total={bridge.in_places}

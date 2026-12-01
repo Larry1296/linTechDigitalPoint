@@ -139,10 +139,11 @@ def test_what_was_sold_since_the_start_is_goods_services_commission_and_interest
     assert {row["code"] for group in sold["groups"] for row in group["lines"]} == {"4000", "4020", "4010", "4910"}
     assert D(sold["total"]) == D("1570") == sum(D(group["amount"]) for group in sold["groups"])
     # From the total sold and earned to the business's money now: every shilling was received (nothing on credit), the
-    # owner started with 1,000 in the drawer, and the interest stays in the fund. It always ends exactly at the money now.
+    # owner started with 1,000 in the drawer, and the interest stays in the fund; the M-Pesa agency's 5,000 cash and
+    # 20,000 float are the business's money too. It always ends exactly at the money now.
     bridge = summary["money_bridge"]
-    assert {line["key"]: D(line["amount"]) for line in bridge["lines"]} == {"starting": D("1000")}
-    assert (D(bridge["in_places"]), D(bridge["in_investments"]), D(bridge["money_now"])) == (D("2320"), D("250"), D("2570"))
+    assert {line["key"]: D(line["amount"]) for line in bridge["lines"]} == {"starting": D("1000"), "agency_money": D("25000")}
+    assert (D(bridge["in_places"]), D(bridge["in_investments"]), D(bridge["in_agency"]), D(bridge["money_now"])) == (D("2320"), D("250"), D("25000"), D("27570"))
     assert D(sold["total"]) + sum(D(line["amount"]) for line in bridge["lines"]) == D(bridge["money_now"])
     # Not invested yet, place by place, adds up to the drawer, till and bank together.
     assert sum(D(place["amount"]) for place in bridge["places"]) == D(bridge["in_places"])
@@ -185,3 +186,31 @@ def test_money_the_owner_says_is_already_invested_leaves_the_drawer_and_nothing_
     # Running it again finds nothing to move.
     call_command("record_already_invested", business=org.pk, place="CASH", fund="CIC MMF", apply=True, stdout=StringIO())
     assert D(client.get("/api/v1/inventory/dashboard/").json()["owner_summary"]["money_bridge"]["in_places"]) == 0
+
+
+def test_the_m_pesa_agency_money_is_the_business_money_with_its_kept_commission():
+    """Owner 2026-12-01: "i want all money even what i have in MPESA agency as money in operation it belong to business
+    money". The agency's cash and float are in the business's money now; commission kept in the float was received."""
+    from datetime import timedelta
+    from django.utils import timezone
+    owner = User.objects.create_user("agency-money", password="Safe-pass-1848")
+    org = Organization.objects.create(name="Agency money", slug="agency-money", owner=owner, enabled_modules=["mpesa", "reports", "expenses"])
+    Membership.objects.create(user=owner, organization=org, role="OWNER")
+    OrganizationSubscription.objects.create(organization=org, status="ACTIVE")
+    client = APIClient()
+    client.force_login(owner)
+    last_month = (timezone.localdate().replace(day=1) - timedelta(days=1)).replace(day=1)
+    with organization_context(org):
+        from apps.mpesa.models import MpesaOutlet
+        from apps.mpesa.services import open_session
+        outlet = MpesaOutlet.objects.create(store=Store.objects.create(name="Main"), display_name="Agent till")
+        open_session(outlet=outlet, operator=owner, opening_cash="5000", opening_float="20000")
+    assert client.post("/api/v1/mpesa/commission/", {"outlet": outlet.pk, "period": str(last_month), "amount": "300", "reference": "KEPT01",
+                       "settlement_method": "AGENCY_FLOAT", "idempotency_key": "KEPT01"}, format="json").status_code == 201
+    summary = client.get("/api/v1/inventory/dashboard/").json()["owner_summary"]
+    bridge = summary["money_bridge"]
+    assert (D(bridge["in_agency"]), D(bridge["money_now"])) == (D("25300"), D("25300"))
+    assert (D(bridge["agency"]["float"]), D(bridge["agency"]["cash"]), D(bridge["agency"]["commission"])) == (D("20300"), D("5000"), D("300"))
+    # The commission was received (it is in the float), not owed; the rest is the money put in to run the agency.
+    assert {line["key"]: D(line["amount"]) for line in bridge["lines"]} == {"agency_money": D("25000")}
+    assert D(summary["sold"]["total"]) + sum(D(line["amount"]) for line in bridge["lines"]) == D(bridge["money_now"])

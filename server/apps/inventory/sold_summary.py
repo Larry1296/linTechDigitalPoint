@@ -106,18 +106,24 @@ def sold_since_start(rows, *, units, enabled, profit_visible):
     return {"groups": groups, "total": total}
 
 
-# The business's own places, as on the Money check page; the agency's own cash and float are never among them.
+# The business's own places, as on the Money check page. The M-Pesa agency's cash and float are the business's money too
+# (its money in operation), counted on the M-Pesa desk rather than in the cash book, so they are added on their own.
 OWNER_PLACES = ("CASH", "MPESA", "BANK", "OTHER")
 
 
 def money_bridge(sold_total, interest):
     """How what was brought in became the business's money now, for someone who may see the business's money: every
     line is the cash book of the business's own places grouped by what it was, so the bridge always ends exactly at
-    what those places should hold plus the business's money kept in investments (the Money check and Investments pages).
+    what those places should hold, plus the business's money kept in investments (the Money check and Investments pages),
+    plus the M-Pesa agency's money in operation (its cash and float now: the agency is part of the business, owner
+    2026-12-01 "i want all money even what i have in MPESA agency as money in operation it belong to business money").
+    Commission kept in the agency's float or drawer was received: it is in that money. The rest of the agency's money is
+    the money put in to run it (its starting float and cash, and what was moved to it since), a line of its own.
 
     Interest is earned inside the investment, never through a place; what was sold but not received yet is what was
     brought in less what was received and less that interest. {"lines": [{"key", "amount"}], "money_now", "in_places",
-    "in_investments", "interest", "funds": [names of the investments holding it], "places": [{"label", "amount"}]}; a line's amount is added (negative takes away)."""
+    "in_investments", "in_agency", "agency": {"cash", "float", "total", "commission", "live", "as_of"} or None, "interest",
+    "funds": [names of the investments holding it], "places": [{"label", "amount"}]}; a line's amount is added (negative takes away)."""
     from apps.accounting.models import CashEntry
     from apps.accounting.money_check import kept_in_investments
     entries = CashEntry.objects.filter(account__payment_method__in=OWNER_PLACES)
@@ -126,12 +132,17 @@ def money_bridge(sold_total, interest):
     own = opening.filter(source_key__startswith="owner-pays:").aggregate(v=Sum("amount"))["v"] or ZERO
     found = opening.filter(source_key__startswith="investment-cover:").aggregate(v=Sum("amount"))["v"] or ZERO
     starting = by_kind.get("OPENING", ZERO) - own - found
-    received = by_kind.get("INCOME", ZERO)
+    from apps.mpesa.commission import kept_in_agency
+    from .dashboard_summary import agency_money
+    agency = agency_money()
+    in_agency = agency["total"] if agency else ZERO
+    commission_kept = sum((row["amount"] for row in kept_in_agency()), ZERO) if agency else ZERO
+    received = by_kind.get("INCOME", ZERO) + commission_kept
     interest = interest or ZERO
     from apps.accounting.investments import owner_moves_total
     put_in, taken = owner_moves_total()  # the owner's money put into or taken from the business's investment accounts
     lines = [("not_received", -(sold_total - interest - received)), ("starting", starting), ("own_put_in", put_in), ("own_for_suppliers", own),
-             ("found", found), ("agency", by_kind.get("TRANSFER", ZERO)), ("suppliers", by_kind.get("PURCHASE", ZERO)),
+             ("found", found), ("agency_money", in_agency - commission_kept), ("agency", by_kind.get("TRANSFER", ZERO)), ("suppliers", by_kind.get("PURCHASE", ZERO)),
              ("expenses", by_kind.get("EXPENSE", ZERO)), ("loans", by_kind.get("LOAN", ZERO)),
              ("taken_by_owner", by_kind.get("DRAWING", ZERO) - taken),
              ("other", sum((v for k, v in by_kind.items() if k not in {"INCOME", "OPENING", "TRANSFER", "PURCHASE", "EXPENSE", "LOAN", "INVESTMENT", "DRAWING"}), ZERO))]
@@ -140,7 +151,8 @@ def money_bridge(sold_total, interest):
     invested = kept["total"]
     from apps.accounting.investments import business_places, business_split, split
     return {"lines": [{"key": key, "amount": amount} for key, amount in lines if amount],
-            "money_now": in_places + invested, "in_places": in_places, "in_investments": invested, "interest": interest,
+            "money_now": in_places + invested + in_agency, "in_places": in_places, "in_investments": invested, "in_agency": in_agency,
+            "agency": {**agency, "commission": commission_kept} if agency else None, "interest": interest,
             "funds": [row["name"] for row in kept["accounts"]],
             # Not invested yet, place by place (the drawer, till, bank): what each should hold of the business's money.
             "places": [{"label": row["label"], "amount": row["expected"]} for row in business_places()],
