@@ -14,7 +14,7 @@ investment is the business's and how much the owner's own. Mistakes are undone, 
 Records from before (money moved through the business's places with a business share, from before 2026-10-25) were
 separated once by settle_books() and stay as the owner's own. The M-Pesa agency's cash and float are never used.
 """
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Q as models_q, Sum
@@ -489,6 +489,93 @@ def record_statement(*, investment, user, key, balance=None, interest=None, occu
     if not own:
         book_earned(movement, user)
     return movement
+
+
+
+def same_fund_account(investment):
+    """The app's accounts that are one real account at the fund: those following the same fund with the same account
+    number (blank matches blank), e.g. "CIC MMF" (own) and "CIC MMF BUSINESS ACCOUNT", both one CIC account. An account
+    that follows no fund is only itself."""
+    if not investment.fund:
+        return [investment]
+    return list(Investment.objects.filter(fund=investment.fund, account_number=investment.account_number, removed_at__isnull=True)
+                .order_by("pk"))
+
+
+def _business_on(investment, day):
+    return sum((SIGN[m.kind] * _business(m) for m in _live(investment).filter(occurred_on__lte=day)), Decimal("0"))
+
+
+def app_balance(investment, balance, today=None):
+    """What the fund's own app shows for the real account, read against the app's records: the difference is the
+    interest the fund credited at the last month end (a money market fund adds interest only then; money put in or
+    taken out since is in both figures).
+
+    The interest is shared between whose money earned it, day by day over the month: the business's money (to the
+    business's account) and the owner's own (to the owner's account), wherever in the real account it sat. Returns
+    {day, expected, balance, interest, predicted, since, parts: [{investment, name, amount}], warning}."""
+    from .investment_interest import estimate
+    today = today or timezone.localdate()
+    accounts = same_fund_account(investment)
+    balance = money(balance)
+    if balance < 0:
+        raise ValidationError("The balance cannot be below zero.")
+    expected = sum((value_on(a, today) for a in accounts), Decimal("0"))
+    interest = balance - expected
+    day = today if today == month_end(today) else today.replace(day=1) - timedelta(days=1)
+    earned = [m.occurred_on for a in accounts for m in _live(a).filter(kind__in=[InvestmentMovement.INTEREST, InvestmentMovement.FEE])]
+    since = max(earned) if earned else min((m.occurred_on for a in accounts for m in _live(a)), default=day)
+    since = min(since, day)
+    # Money-days of each side over the month the interest is for (it is added only at month end, so within the month
+    # each shilling earns the same for each day it is there).
+    business_days = own_days = Decimal("0")
+    current = since + timedelta(days=1)
+    while current <= day:
+        for a in accounts:
+            held, mine = value_on(a, current), _business_on(a, current)
+            business_days += max(mine, Decimal("0"))
+            own_days += max(held - mine, Decimal("0"))
+        current += timedelta(days=1)
+    business_target = max((a for a in accounts if a.holder == Investment.BUSINESS), key=lambda a: business_value(a), default=None)
+    own_target = max((a for a in accounts if a.holder == Investment.OWN), key=lambda a: value(a), default=None)
+    total_days = business_days + own_days
+    if not business_target or not own_target or not total_days:
+        target = business_target or own_target or investment
+        split_up = [(target, interest)]
+    else:
+        to_business = (interest * business_days / total_days).quantize(Decimal("0.01"))
+        split_up = [(business_target, to_business), (own_target, interest - to_business)]
+    guesses = [estimate(a, today=day) for a in accounts]
+    predicted = sum((g["net"] for g in guesses if g), Decimal("0")) if any(guesses) else None
+    warning = ""
+    if not interest:
+        warning = "This is what the app already has: no interest to record."
+    elif interest < 0:
+        warning = (f"The fund shows {-interest:,.2f} less than the app's records. Usually a withdrawal has not been recorded here, "
+                   "or a deposit recorded here has not reached the fund yet.")
+    elif predicted and not (predicted / 2 <= interest <= predicted * 2):
+        warning = (f"That is {interest:,.2f} of interest, but about {predicted:,.2f} was expected. A deposit or withdrawal may "
+                   "be missing here, or not have reached the fund yet.")
+    return {"day": day, "expected": expected, "balance": balance, "interest": interest, "predicted": predicted, "since": since,
+            "parts": [{"investment": a.pk, "name": a.name, "amount": amount} for a, amount in split_up if amount], "warning": warning}
+
+
+@transaction.atomic
+def record_app_balance(*, investment, user, balance, key, today=None):
+    """Records what the fund's app shows: the interest it credited goes to each account as worked out by app_balance(),
+    as a statement on the month end it was credited."""
+    lock_business()
+    if InvestmentMovement.objects.filter(idempotency_key__startswith=f"{key}:").exists():
+        return app_balance(investment, balance, today)
+    seen = app_balance(investment, balance, today)
+    if not seen["interest"]:
+        raise ValidationError(seen["warning"])
+    note = f"The fund's app showed {seen['balance']:,.2f} on {(today or timezone.localdate()):%d %b %Y}"
+    for part in seen["parts"]:
+        account = Investment.objects.get(pk=part["investment"])
+        record_statement(investment=account, user=user, key=f"{key}:{account.pk}", balance=value_on(account, seen["day"]) + part["amount"],
+                         occurred_on=seen["day"], note=note)
+    return seen
 
 
 MOVED = "investment-business"  # the business's money moved between a place and the investment

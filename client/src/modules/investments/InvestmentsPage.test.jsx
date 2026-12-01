@@ -328,6 +328,26 @@ it("follows CIC's published rate by itself, with no monthly rate check", async (
   expect(JSON.parse(api.mock.calls.find(([p]) => p === "/api/v1/accounting/investments/4/fund/")[1].body)).toEqual({ fund: "" });
 });
 
+it("takes the balance CIC's app shows and records the interest CIC added, shared by whose money earned it", async () => {
+  const { confirmAction } = await import("../../core/ui/alerts");
+  const seen = { day: "2026-11-30", expected: "307045.47", balance: "308588.00", interest: "1542.53", predicted: "1632.36", since: "2026-10-31",
+    parts: [{ investment: 5, name: "CIC MMF BUSINESS ACCOUNT", amount: "124.94" }, { investment: 4, name: "CIC MMF", amount: "1417.59" }], warning: "" };
+  api.mockImplementation(async (path, options) => (options?.method === "POST" ? seen : listing(cic)));
+  render(<InvestmentsPage />);
+  const card = (await screen.findByRole("heading", { name: "CIC MMF" })).closest("li");
+  fireEvent.click(within(card).getByRole("button", { name: "CIC app balance" }));
+  const form = within(card).getByRole("form", { name: "Balance in CIC's app" });
+  fireEvent.change(within(form).getByLabelText(/Balance CIC's app shows/), { target: { value: "308588" } });
+  await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Work out the interest" })); });
+  const calls = api.mock.calls.filter(([p]) => p === "/api/v1/accounting/investments/4/app-balance/").map(([, o]) => JSON.parse(o.body));
+  expect(calls[0]).toEqual({ balance: "308588", preview: true });
+  expect(calls[1]).toEqual(expect.objectContaining({ balance: "308588" }));
+  expect(calls[1].preview).toBeUndefined();
+  const asked = confirmAction.mock.calls.at(-1)[0];
+  expect(asked.title).toMatch(/CIC added KSh 1,542\.53 interest on/);
+  expect(asked.text).toMatch(/expected KSh 1,632\.36.*CIC MMF BUSINESS ACCOUNT: \+ KSh 124\.94; CIC MMF: \+ KSh 1,417\.59/);
+});
+
 it("starts a check of CIC's rate on request when it is missing", async () => {
   const waiting = { ...cic, earning: null, fund: { ...cic.fund, annual_rate: null, effective_annual_rate: null, as_of: null, checked_on: null,
     next_check_on: null, fresh: false, can_check_now: true } };

@@ -338,6 +338,53 @@ const monthEnd = (month) => {
 const thisMonth = () => today().slice(0, 7);
 const monthName = (month) => new Date(`${month}-15T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 
+// What the fund's own app (e.g. CIC's) shows for the real account: typed in as it reads, the interest the fund added at
+// the month end is worked out and shared between the business's account and your own, whose money earned it.
+function AppBalanceForm({ investment, onSaved, onCancel }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const short = investment.fund?.short || "the fund";
+  const submit = async (event) => {
+    event.preventDefault();
+    const balance = new FormData(event.currentTarget).get("balance");
+    setBusy(true);
+    setError("");
+    try {
+      const seen = await api(`/api/v1/accounting/investments/${investment.id}/app-balance/`, { method: "POST",
+        body: JSON.stringify({ balance, preview: true }) });
+      if (!Number(seen.interest)) { setError(seen.warning); setBusy(false); return; }
+      const parts = seen.parts.map((p) => `${p.name}: ${Number(p.amount) < 0 ? `− ${money(-p.amount)}` : `+ ${money(p.amount)}`}`).join("; ");
+      const ok = await confirmAction({
+        title: `${short} added ${money(seen.interest)} interest on ${date(seen.day)}?`,
+        text: `${money(seen.balance)} in ${short}'s app, against ${money(seen.expected)} put in and recorded here.`
+          + (seen.predicted != null ? ` The app expected ${money(seen.predicted)}.` : "") + ` ${parts}.`
+          + (seen.warning ? ` ${seen.warning}` : ""),
+        confirmButtonText: "Record the interest" });
+      if (!ok) { setBusy(false); return; }
+      await api(`/api/v1/accounting/investments/${investment.id}/app-balance/`, { method: "POST",
+        body: JSON.stringify({ balance, idempotency_key: crypto.randomUUID() }) });
+      await onSaved();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="loanRepay investForm" onSubmit={(event) => void submit(event)} aria-label={`Balance in ${short}'s app`}>
+      <fieldset disabled={busy} className="loanFields">
+        <FormField label={`Balance ${short}'s app shows (${businessCurrency()})`} name="balance" type="number" min="0" step="0.01" required autoFocus />
+        <p className="investHint">Type it exactly as {short}'s app reads. The difference from what is recorded here is the interest {short} added
+          at the month end; it is shared between your accounts at {short} by whose money earned it.</p>
+      </fieldset>
+      <div className="actionRow">
+        <button disabled={busy}>Work out the interest</button>
+        <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
+      </div>
+      <FormError title="Could not record the balance." message={error} />
+    </form>
+  );
+}
+
 // A statement, given either way: the balance it shows on its date (compared with what the app expects that day, so
 // money put in or taken out after the date does not count), or the interest it says was earned for a month.
 function StatementForm({ investment, onSaved, onCancel }) {
@@ -928,11 +975,14 @@ function InvestmentCard({ investment, others = [], funds, places = [], preset, m
           preset={form === "DEPOSIT" ? preset : null} places={places} onCancel={() => setForm(null)} onSaved={done} />
         : form === "STATEMENT"
           ? <StatementForm investment={investment} onCancel={() => setForm(null)} onSaved={done} />
+        : form === "APP_BALANCE"
+          ? <AppBalanceForm investment={investment} onCancel={() => setForm(null)} onSaved={done} />
         : form === "TRANSFER"
           ? <TransferForm investment={investment} others={others} canRename={canRename} onCancel={() => setForm(null)} onSaved={done} />
         : form === "BUSINESS"
           ? <BusinessMoneyForm investment={investment} places={places} onCancel={() => setForm(null)} onSaved={done} />
           : canMove && <div className="actionRow">
+            {investment.fund && <button type="button" onClick={() => setForm("APP_BALANCE")}>{investment.fund.short} app balance</button>}
             {!automatic && <button type="button" className={investment.check_due ? undefined : "secondary"} onClick={() => setForm("MONTHLY")}>Monthly check</button>}
             <button type="button" onClick={() => setForm("DEPOSIT")}>Add money</button>
             <button type="button" className="secondary" disabled={Number(investment.value) <= 0} onClick={() => setForm("WITHDRAWAL")}>Take money out</button>

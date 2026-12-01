@@ -12,7 +12,7 @@ from apps.tenancy.permissions import has_business_permission
 from . import fund_rates
 from .investment_interest import (current_rate, day_by_day, due, earnings, estimate, first_rate, month_label, month_of, rate_now, record_month,
                                   statement_checks)
-from .investments import CAPITAL, KINDS, SOURCES, business_money_in, business_split, invest_sold, set_holder, split, transfer, business_sources, business_places, claim, kind_row, move, open_investment, record_statement, remove, settle_books, shares, switch_half, totals, undo, value
+from .investments import app_balance, record_app_balance, same_fund_account, CAPITAL, KINDS, SOURCES, business_money_in, business_split, invest_sold, set_holder, split, transfer, business_sources, business_places, claim, kind_row, move, open_investment, record_statement, remove, settle_books, shares, switch_half, totals, undo, value
 from .models import Investment, InvestmentMovement
 
 
@@ -215,6 +215,31 @@ class InvestmentStatementView(APIView):
         record_statement(investment=investment, user=request.user, balance=d.get("balance"), interest=d.get("interest"), key=d["idempotency_key"],
                          occurred_on=d.get("occurred_on"), note=d["note"])
         return Response(investment_row(Investment.objects.get(pk=pk)), status=201)
+
+
+class AppBalanceInput(serializers.Serializer):
+    balance = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0"))
+    preview = serializers.BooleanField(required=False, default=False)
+    idempotency_key = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
+
+
+class InvestmentAppBalanceView(APIView):
+    """What the fund's own app (e.g. CIC's) shows for the real account: the interest it credited is worked out and
+    shared between the business's account and the owner's own. preview=true only works it out."""
+    permission_classes = [HasLinTechPermission]
+    permission_required = "accounting.add_investmentmovement"
+
+    def post(self, request, pk):
+        form = AppBalanceInput(data=request.data)
+        form.is_valid(raise_exception=True)
+        d = form.validated_data
+        investment = get_object_or_404(Investment, pk=pk)
+        if d["preview"]:
+            return Response(app_balance(investment, d["balance"]))
+        if not d["idempotency_key"]:
+            return Response({"idempotency_key": ["This field is required."]}, status=400)
+        seen = record_app_balance(investment=investment, user=request.user, balance=d["balance"], key=d["idempotency_key"])
+        return Response(seen, status=201)
 
 
 class InvestmentUndoView(APIView):
