@@ -29,7 +29,7 @@ it("refreshes figures, reports stale data and recovers", async () => {
   api.mockRejectedValueOnce(new Error("Offline"));
   await act(async () => { vi.advanceTimersByTime(15000); });
   expect(screen.getByRole("status")).toHaveTextContent("Can't update right now");
-  api.mockResolvedValue({ ...snapshot(), owner_summary: { since: "2026-09-01", today: {}, all_time: { sales: "250", count: 2, items_sold: 3, profit: "250" }, money: null } });
+  api.mockResolvedValue({ ...snapshot(), owner_summary: { since: "2026-09-01", today: {}, all_time: { sales: "250", count: 2, items_sold: 3, profit: "250" }, this_month: { month: "2026-09-01", profit: "250" }, money: null } });
   await act(async () => { vi.advanceTimersByTime(15000); });
   expect(screen.getByRole("status")).not.toHaveTextContent("Can't update right now");
   expect(screen.getAllByText(/KES 250\.00/).length).toBeGreaterThan(0);
@@ -68,14 +68,18 @@ it("shows profit with the M-Pesa commission Safaricom has not paid yet", async (
 });
 
 it("brings together only each part's profit and sends each part's own figures and money to its page", async () => {
-  api.mockResolvedValue({ ...snapshot(), owner_summary: { all_time: { profit: "1100" }, money: { expected: "999", places: [] } },
+  api.mockResolvedValue({ ...snapshot(), owner_summary: { all_time: { profit: "1100" }, money: { expected: "999", places: [] },
+    this_month: { month: "2026-12-01", profit: "300" }, last_month: { month: "2026-11-01", profit: "800", complete: true } },
     mpesa: { in_operation: "30000", cash: "10000", float: "20000" },
     business_units: [{ ...snapshot().business_units[0], all_time: { revenue: "500", cogs: "0", expenses: "100", profit: "400" } },
       { key: "MPESA", name: "M-Pesa agency", enabled: true, revenue: "0", all_time: { revenue: "700", cogs: "0", expenses: "0", profit: "700" } }] });
   render(<DashboardPage />);
   expect(await screen.findByRole("heading", { name: "Each part's own figures" })).toBeInTheDocument();
-  expect(screen.getByText("Profit so far, every part together").closest("a")).toHaveTextContent("KES 1,100.00 profit");
-  expect(screen.getByText("Profit so far, every part together").closest("a")).toHaveTextContent("Services KES 400.00 profit · M-Pesa agency KES 700.00 profit");
+  // The profit card is this month's profit, with last month's (complete after the 5th) and the total since the start.
+  const card = screen.getByText(/Profit earned this month · December 2026 so far/).closest("a");
+  expect(card).toHaveTextContent("KES 300.00 profit");
+  expect(card).toHaveTextContent("Profit earned last month (November 2026): KES 800.00 profit");
+  expect(card).toHaveTextContent("since you started KES 1,100.00 profit");
   expect(screen.queryByText(/Money you should/)).toBeNull();
   expect(screen.queryByText("KES 30,000.00")).toBeNull();  // the agency's money is on its own page
   for (const link of screen.getAllByRole("link", { name: "M-Pesa agency" })) expect(link).toHaveAttribute("href", "/admin/mpesa");
@@ -91,4 +95,12 @@ it("always shows investment interest in the profit when the business invests, KE
   const sum = (await screen.findAllByText(/^Sales KES 2,000.00/))[0];
   expect(sum).toHaveTextContent("+ interest on investments KES 0.00");
   expect(sum).toHaveTextContent("− profit still owed by customers KES 300.00 = KES 400.00 profit");
+});
+
+it("says last month's profit is still so far until Safaricom's commission is in, by the 5th", async () => {
+  api.mockResolvedValue({ ...snapshot(), owner_summary: { all_time: { profit: "1100" }, money: null,
+    this_month: { month: "2026-12-01", profit: "50" }, last_month: { month: "2026-11-01", profit: "800", complete: false } } });
+  render(<DashboardPage />);
+  const card = (await screen.findByText(/Profit earned this month/)).closest("a");
+  expect(card).toHaveTextContent("November 2026 so far: KES 800.00 profit, complete once Safaricom's commission is in, by the 5th");
 });

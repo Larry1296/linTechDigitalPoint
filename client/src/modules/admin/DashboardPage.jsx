@@ -120,14 +120,22 @@ function BusinessDashboard() {
   const on = (module) => (data.enabled_modules || []).includes(module);
   const owner = data.owner_summary;
   const ever = owner?.all_time;
+  const thisMonth = owner?.this_month;
+  const lastMonth = owner?.last_month;
+  const monthOf = (day) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const owed = data.receivables && !data.receivables.restricted ? data.receivables.outstanding : owner?.customers_owe;
   // Today's key figures first, each one a link to where it is dealt with.
   const kpis = [
-    // The dashboard brings together only each part's profit since the start; each part's money is on its own page.
-    ever?.profit != null && ["Profit so far, every part together", profitText(ever.profit, money),
-      [units.filter(unit => !unit.restricted && unit.all_time?.profit != null).map(unit => `${unit.name} ${profitText(unit.all_time.profit, money)}`).join(" · "),
-        (investing || Number(ever.interest || 0)) && `interest on investments ${money(ever.interest || 0)}`,
-        Number(ever.owed_profit || 0) > 0 && `${money(ever.owed_profit)} more when customers pay`, "money spent lowers it"].filter(Boolean).join(" · "), "/admin/reports", Number(ever.profit) < 0 ? "loss" : "profit"],
+    // The profit card: this month's profit so far, every part together, with last month's beside it. Safaricom pays a
+    // month's commission by the 5th of the next, so until then last month's profit is still "so far".
+    thisMonth?.profit != null && [`Profit earned this month · ${monthOf(thisMonth.month)} so far`, profitText(thisMonth.profit, money),
+      [lastMonth?.profit != null && (lastMonth.complete ? `Profit earned last month (${monthOf(lastMonth.month)}): ${profitText(lastMonth.profit, money)}`
+        : `${monthOf(lastMonth.month)} so far: ${profitText(lastMonth.profit, money)}, complete once Safaricom's commission is in, by the 5th`),
+        (investing || Number(thisMonth.interest || 0)) && `interest ${money(thisMonth.interest || 0)}`,
+        Number(thisMonth.owed_profit || 0) > 0 && `${money(thisMonth.owed_profit)} more when customers pay`,
+        "this month's M-Pesa commission counts once Safaricom pays it",
+        ever?.profit != null && `since you started ${profitText(ever.profit, money)}`].filter(Boolean).join(" · "),
+      "/admin/reports", Number(thisMonth.profit) < 0 ? "loss" : "profit"],
     owed != null && Number(owed) > 0 && ["Customers owe you", money(owed), owedNote(data.receivables, money), "/admin/sales-history"],
     !inventory.restricted && ["Products running low", count(inventory.low_stock), `Of ${count(inventory.total_skus)} products`, "/admin/products", Number(inventory.low_stock) > 0 ? "warn" : null],
   ].filter(Boolean);

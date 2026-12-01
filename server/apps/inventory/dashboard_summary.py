@@ -5,7 +5,7 @@ loss they leave, today and since the business started; and the money the owner s
 bank), worked out step by step from the cash book, with what each part of the business brought into it. The M-Pesa
 agency's cash and float are its money in operation and part of the business's money (the business's money now adds
 them); they are never profit: only the commission it earns is. Parts the viewer may not see are None, never guessed."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db.models import F, Sum
@@ -14,6 +14,11 @@ from django.utils import timezone
 from .sold_summary import money_bridge, sold_since_start
 
 ZERO = Decimal('0')
+COMMISSION_BY = 5  # Safaricom has paid last month's commission by the 5th, so last month's profit is complete after it
+
+
+def _next_month(day):
+    return (day.replace(day=28) + timedelta(days=4)).replace(day=1)
 # The agency counts by its commission and costs, never its cash or float; M-KOPA by the commission M-KOPA paid. Both
 # commissions, like interest on investments, are the business's profit.
 UNITS = ('SHOP', 'CYBER', 'MPESA', 'MKOPA')
@@ -116,8 +121,17 @@ def owner_summary(*, visible_units, profit_visible, permits, enabled=(), whole_b
     from apps.commerce.models import Sale, SaleItem
     channels = ([Sale.POS, Sale.ONLINE] if 'SHOP' in units else []) + ([Sale.CYBER] if 'CYBER' in units else [])
     sold = Sale.objects.filter(status='COMPLETED', channel__in=channels)
+    first = today.replace(day=1)
+    last_start = (first - timedelta(days=1)).replace(day=1)
+    in_month = lambda start, end: [row for row in rows if start <= row['date'] < end]
     return {'since': min((row['date'] for row in rows), default=None),
             'today': _figures([row for row in rows if row['date'] == today], units, profit_visible),
+            # The profit card (owner 2026-12-01): this month's profit so far, and last month's. Safaricom pays a month's
+            # commission in the first days of the next (it is dated on that month's last day), so last month is
+            # complete only after the 5th; until then it is "so far".
+            'this_month': {'month': first, **_figures(in_month(first, _next_month(first)), units, profit_visible)},
+            'last_month': {'month': last_start, 'complete': today.day > COMMISSION_BY,
+                           **_figures(in_month(last_start, first), units, profit_visible)},
             'all_time': {**_figures(rows, units, profit_visible), 'count': sold.count(),
                          'items_sold': SaleItem.objects.filter(sale__in=sold).aggregate(v=Sum('quantity'))['v'] or ZERO},
             # What was brought in since the start, by goods, services, commission and interest, from the same rows.

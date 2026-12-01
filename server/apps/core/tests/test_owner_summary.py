@@ -145,6 +145,12 @@ def test_what_was_sold_since_the_start_is_goods_services_commission_and_interest
     assert {line["key"]: D(line["amount"]) for line in bridge["lines"]} == {"starting": D("1000"), "agency_money": D("25000")}
     assert (D(bridge["in_places"]), D(bridge["in_investments"]), D(bridge["in_agency"]), D(bridge["money_now"])) == (D("2320"), D("250"), D("25000"), D("27570"))
     assert D(sold["total"]) + sum(D(line["amount"]) for line in bridge["lines"]) == D(bridge["money_now"])
+    # The profit card: last month's commission (dated on its last day) is last month's profit; the rest is this month's.
+    this_month, last_month = summary["this_month"], summary["last_month"]
+    last_month_day = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    assert (this_month["month"], last_month["month"]) == (str(today.replace(day=1)), str(last_month_day))
+    assert D(last_month["profit"]) == D("700") and last_month["complete"] == (today.day > 5)
+    assert D(this_month["profit"]) + D(last_month["profit"]) == D(summary["all_time"]["profit"])
     # Not invested yet, place by place, adds up to the drawer, till and bank together.
     assert sum(D(place["amount"]) for place in bridge["places"]) == D(bridge["in_places"])
 
