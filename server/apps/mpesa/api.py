@@ -20,8 +20,8 @@ def money_in_operation(outlet):
     counted and the commission balance now (last read, plus what the app worked out since), so the next shift opens
     with them filled in.
 
-    A shift runs the working week, so while one is open its figures are live, and the last time they were counted is
-    its opening or its latest money check. With no shift open, one is due every working day (not Sunday) until it is opened.
+    A shift runs the day (6 am to 11 pm): today's update is a shift opened today. Without one, or with yesterday's still
+    open, the update is due every working day (not Sunday).
     """
     from .commission_learning import balance_now
     today = timezone.localdate()
@@ -31,14 +31,13 @@ def money_in_operation(outlet):
     if not session:
         cash = electronic_float = updated = None
     elif session.status == MpesaSession.OPEN:
-        last_check = session.money_checks.filter(counted_at__isnull=False).order_by("-counted_at").first()
-        (cash, electronic_float), updated = session_balances(session), timezone.localdate(last_check.counted_at if last_check else session.opened_at)
+        (cash, electronic_float), updated = session_balances(session), timezone.localdate(session.opened_at)
     else:
         cash, electronic_float, updated = session.closing_cash_actual, session.closing_float_actual, timezone.localdate(session.closed_at)
         count = getattr(MpesaReconciliation.objects.filter(session=session).first(), "cash_count", None) or {}
     return {"cash": cash, "float": electronic_float, "total": None if cash is None else cash + electronic_float,
             "updated_on": updated,
-            "due": today.weekday() != 6 and updated != today and not (session and session.status == MpesaSession.OPEN), "cash_count": count,
+            "due": today.weekday() != 6 and updated != today, "cash_count": count,
             "commission_balance": commission["value"], "commission_read": commission["read"],
             "commission_worked_out": commission["worked_out"], "commission_paid_out": commission["paid_out"], "commission_unknown": commission["unknown"],
             "open_session": session.pk if session and session.status == MpesaSession.OPEN else None}
@@ -109,9 +108,12 @@ class SessionSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
     def to_representation(self, session):
-        from .week_shift import check_row, checks_left, due_check
+        from .week_shift import check_row, checks_left, due_check, ends_at, overdue
         data = super().to_representation(session)
         due = due_check(session)
+        end = ends_at(session)
+        # The shift's day ends at 11 pm: after that it is closed before anything more is recorded.
+        data["ends_at"], data["overdue"] = end, overdue(session)
         # A surprise money check that has come due: everyone on the desk is asked to count. When the rest fall is never shown.
         data["money_check_due"] = {"id": due.pk, "due_at": due.due_at} if due else None
         if not _sees_money(self):
@@ -187,7 +189,7 @@ class SessionViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="money-check")
     def money_check(self, request, pk=None):
-        """Count the cash and float in the middle of the week: the surprise check that is due, or the owner's own check."""
+        """The owner's count of the cash and float in the middle of the day, compared with the records."""
         if not has_business_permission(request.user, "mpesa.add_mpesatransaction"):
             return Response({"detail": "M-Pesa posting permission required."}, status=403)
         from .week_shift import check_row, count

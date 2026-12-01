@@ -11,15 +11,16 @@ export const when = (value) => new Date(value).toLocaleString([], { timeZone: bu
   month: "short", hour: "2-digit", minute: "2-digit" });
 const longDay = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" });
 
-// Where the week's shift stands: running, its last day today, or past its Saturday and waiting to be closed.
-// Shifts opened before weekly shifts (no runs_until) ran a day, so they are past due once their day is over.
-export function weekState(session, today = businessDate()) {
+// Where the day's shift stands: running until 11 pm on its day, or past that and waiting to be closed (the server says
+// so with "overdue"; nothing more can be recorded on it then).
+export function shiftState(session, today = businessDate()) {
   if (!session) return null;
-  const last = session.runs_until || businessDate(session.opened_at);
-  return { last, label: longDay(last), state: today > last ? "over" : today === last ? "last-day" : "running" };
+  const day = businessDate(session.opened_at);
+  const over = session.overdue ?? today > day;
+  return { day, label: day === today ? "today" : longDay(day), state: over ? "over" : "running" };
 }
 
-// A count of the cash and float in the middle of the week, compared with what the records say. The total, cash plus
+// A count of the cash and float in the middle of the day, compared with what the records say. The total, cash plus
 // float, is what must agree; deposits and withdrawals only swap one for the other. An employee counts blind.
 export function MoneyCheckForm({ dashboard, surprise, onCount, onCancel }) {
   const employee = Boolean(dashboard.employee);
@@ -71,17 +72,13 @@ export function MoneyCheckForm({ dashboard, surprise, onCount, onCancel }) {
   );
 }
 
-// The owner's list of the week's checks so far: when, who counted, and whether the total agreed.
+// The owner's list of the shift's checks so far: when, who counted, and whether the total agreed.
 export function MoneyChecks({ session }) {
   const checks = session?.money_checks || [];
-  const left = session?.money_checks_left || 0;
   return (
     <section aria-labelledby="money-checks-heading">
-      <h2 id="money-checks-heading">Money checks this week</h2>
-      <p className="muted">
-        {left ? `${left} surprise ${left === 1 ? "check is" : "checks are"} still to come this week, on days and at times nobody is shown.`
-          : "No more surprise checks this week."} You can check the money yourself at any time.
-      </p>
+      <h2 id="money-checks-heading">Money checks this shift</h2>
+      <p className="muted">The cash and float are counted when the shift opens and when it closes. You can check them yourself at any time in between.</p>
       {checks.length > 0 && <ul className="moneyChecks">
         {checks.map((check) => (
           <li key={check.id} className={Number(check.difference) ? "due" : undefined}>

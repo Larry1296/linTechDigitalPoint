@@ -1,20 +1,18 @@
-"""Weekly shifts and surprise money checks.
+"""Daily shifts, 6 am to 11 pm, and money checks.
 
-A shift runs the agency's working week, Monday to Saturday (the agency is closed on Sundays). It is opened on the week's
-first working day and closed on its Saturday with a full count. In between, the cash and float are not counted every
-evening; instead the shift is checked by surprise: when it opens, CHECKS_PER_WEEK working days between the opening day
-and the closing day are picked at random, each with a random time in working hours. Nobody is shown when they fall.
-When one comes due, whoever is on the desk counts the cash and reads the float, and the count is compared with what the
-records say. The owner can also check at any time.
+A shift runs one day: it is opened from 6 am with the cash and float counted, and closed by 11 pm with them counted
+again, so every day's money is checked against that day's records. After 11 pm nothing more is recorded on it until
+it is closed; the next day's shift is opened from 6 am. The owner can also check the money at any time in between.
+(From 28 Nov to 1 Dec 2026 shifts ran the working week with two surprise checks; those records stay as they were.)
 
 The figure that must agree is the total money in operation, cash plus float: deposits and withdrawals only swap one for
 the other. A split that differs while the total agrees is shown too, since it usually means a deposit or withdrawal was
 not recorded or was recorded the wrong way round.
 """
-import secrets
-from datetime import datetime, time, timedelta
+from datetime import datetime, time
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -23,55 +21,69 @@ from apps.tenancy.permissions import is_business_manager, is_employee
 
 from .models import MpesaMoneyCheck, MpesaSession
 
-SUNDAY = 6
-SATURDAY = 5
-CHECKS_PER_WEEK = 2
-# Surprise checks fall between these hours, local time, so the desk is open when they come due.
-CHECK_HOURS = (9, 17)
+OPENS, CLOSES = 6, 23  # the shift's day: from 6 am to 11 pm, local time
 
 
-def week_end(day):
-    """The Saturday a shift opened on ``day`` runs until: that week's, or next week's when opened on a Saturday or Sunday
-    (a shift opened on the week's last day is the next week's)."""
-    if day.weekday() >= SATURDAY:
-        day += timedelta(days=7 - day.weekday())  # the Monday after
-    return day + timedelta(days=SATURDAY - day.weekday())
+def hours():
+    """(opening hour, closing hour), or None when the day has no hours (tests that do not test them)."""
+    return getattr(settings, "MPESA_SHIFT_HOURS", (OPENS, CLOSES))
 
 
-def check_days(opened_on, runs_until):
-    """The working days a surprise check can fall on: after the opening count and before the closing one."""
-    day, days = opened_on + timedelta(days=1), []
-    while day < runs_until:
-        if day.weekday() != SUNDAY:
-            days.append(day)
-        day += timedelta(days=1)
-    return days
+def _hour(hour):
+    return f"{hour % 12 or 12} {'am' if hour < 12 else 'pm'}"
+
+
+def shift_day(session):
+    """The day the shift is for: the day it opened. A weekly shift still open when daily shifts came back is due to
+    close like any other, at 11 pm on the day it opened."""
+    return timezone.localdate(session.opened_at)
+
+
+def ends_at(session):
+    """When the shift's day ends (11 pm on its day), or None without shift hours."""
+    if not hours():
+        return None
+    return timezone.make_aware(datetime.combine(shift_day(session), time(hours()[1])), timezone.get_current_timezone())
+
+
+def check_opening(now=None):
+    """A shift is opened only within the day's hours: from 6 am, and not at or after 11 pm."""
+    if not hours():
+        return
+    local = timezone.localtime(now or timezone.now())
+    opens, closes = hours()
+    if not opens <= local.hour < closes:
+        raise ValidationError(f"Shifts run from {_hour(opens)} to {_hour(closes)}. Open today's shift from {_hour(opens)}.")
+
+
+def check_recording(session, now=None):
+    """Nothing is recorded on a shift after its day ended: it is closed with the count first, then today's is opened."""
+    end = ends_at(session)
+    if end and (now or timezone.now()) >= end:
+        day = shift_day(session)
+        raise ValidationError(f"This shift ended at {_hour(hours()[1])} on {day:%a %d %b}. Count the cash and float and close it, "
+                              "then open today's shift to carry on.")
+
+
+def overdue(session, now=None):
+    """True when an open shift's day has ended and it still needs closing."""
+    end = ends_at(session)
+    return bool(session and session.status == MpesaSession.OPEN and end and (now or timezone.now()) >= end)
 
 
 def schedule(session):
-    """Set the shift's last day and its surprise checks. Called when the shift opens."""
-    opened_on = timezone.localdate(session.opened_at)
-    session.runs_until = week_end(opened_on)
+    """Set the shift's day. Called when the shift opens."""
+    session.runs_until = timezone.localdate(session.opened_at)
     session.save(update_fields=["runs_until", "updated_at"])
-    chance = secrets.SystemRandom()
-    days = check_days(opened_on, session.runs_until)
-    zone = timezone.get_current_timezone()
-    for day in sorted(chance.sample(days, min(CHECKS_PER_WEEK, len(days)))):
-        minute = chance.randrange(CHECK_HOURS[0] * 60, CHECK_HOURS[1] * 60)
-        moment = timezone.make_aware(datetime.combine(day, time(minute // 60, minute % 60)), zone)
-        MpesaMoneyCheck.objects.create(session=session, due_at=moment)
 
 
 def due_check(session, now=None):
-    """The surprise check waiting to be counted now, if any: the earliest one whose time has come."""
-    if session is None or session.status != MpesaSession.OPEN:
-        return None
-    return session.money_checks.filter(counted_at__isnull=True, due_at__lte=now or timezone.now()).order_by("due_at").first()
+    """No surprise check is ever due: every shift is counted at its close each day. (Kept for the weekly shifts' records.)"""
+    return None
 
 
 def checks_left(session):
-    """How many surprise checks are still to come this week (never when)."""
-    return session.money_checks.filter(counted_at__isnull=True, due_at__gt=timezone.now()).count()
+    return 0
 
 
 def check_row(check, *, money=True):
@@ -103,7 +115,7 @@ def count(*, session, user, actual_cash, actual_float, cash_count=None, reason="
         raise ValidationError("That money check is not waiting to be counted.")
     if check is None:
         if not is_business_manager(user):
-            raise ValidationError("No money check is due now. The business owner is told when one comes due.")
+            raise ValidationError("Only the business owner checks the money in the middle of the day; you count it when you close the shift.")
         check = MpesaMoneyCheck(session=session)  # the owner's own check
     cash, normalised = counted_cash(actual_cash, cash_count)
     try:

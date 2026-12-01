@@ -240,7 +240,7 @@ def work_dashboard(request):
         data["rooms"] = {"in_house": Stay.objects.filter(status=Stay.IN).count(), "arriving": Stay.objects.filter(status=Stay.BOOKED, arrival=today).count(),
                          "leaving": Stay.objects.filter(status=Stay.IN, departure=today).count()}
     if "mpesa" in enabled and can("mpesa.view_mpesasession"):
-        # The owner opens the week's shift; the employee records on it, counts at surprise checks and closes it on Saturday.
+        # The owner opens the day's shift from 6 am; the employee records on it and closes it by 11 pm with a blind count.
         shift = MpesaSession.objects.filter(status="OPEN").first()
         data["mpesa"] = {"shift_open": bool(shift), "transactions": shift.transactions.exclude(transaction_type="REVERSAL").filter(reversal__isnull=True, performed_by=user).count() if shift else 0}
     return Response(data)

@@ -30,13 +30,13 @@ import { MpesaAnalysis } from "./MpesaAnalysis";
 import { MpesaWithdrawalForm } from "./MpesaWithdrawalForm";
 import { MpesaAirtimeForm } from "./MpesaAirtimeForm";
 import { askForm, confirmAction, showError } from "../../core/ui/alerts";
-import { businessDate, useNewBusinessDay } from "./businessDay";
+import { useNewBusinessDay } from "./businessDay";
 import { PartBooks } from "../admin/PartBooks";
 import { CashCounter, countFrom, countPayload, countTotal, emptyCount } from "./CashCounter";
 import { OpeningCheck, emptyOpening, openingGaps } from "./OpeningCheck";
 import { useLiveRefresh } from "../../core/data/liveRefresh";
 import { sourceChoices } from "./topUp";
-import { MoneyCheckForm, MoneyChecks, weekState, when } from "./MoneyCheck";
+import { MoneyCheckForm, MoneyChecks, shiftState, when } from "./MoneyCheck";
 
 const figure = (value) => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // Money in shows as +, money out as −, no change as —.
@@ -90,8 +90,8 @@ function OutletForm({ outlet, onSave, onCancel }) {
   );
 }
 
-// Every outlet with its numbers and the money in operation last recorded. A shift runs the working week, so while it
-// is open the figures are live; with none open, each working day (not Sunday) shows in red as due until one opens.
+// Every outlet with its numbers and the money in operation last recorded. A shift runs the day, so while today's is
+// open the figures are live; with none open (or yesterday's still open), each working day (not Sunday) shows in red as due.
 function OutletCards({ outlets, canChange, canDelete, canRead, onChanged, employee = false }) {
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState("");
@@ -151,7 +151,8 @@ function OutletCards({ outlets, canChange, canDelete, canRead, onChanged, employ
               </dl>
               {!employee && commissionSince(money) && <p className="muted">{commissionSince(money)}</p>}
               {money.due && outlet.active
-                ? <p className="outletDue" role="status">Update due: no shift is open{money.updated_on ? ` (cash and float last recorded ${money.updated_on})` : ""}. Open this week's shift to record them.</p>
+                ? <p className="outletDue" role="status">{money.open_session ? "Update due: the last shift is still open. Close it with the count, then open today's shift."
+                  : `Update due: no shift is open today${money.updated_on ? ` (cash and float last recorded ${money.updated_on})` : ""}. Open today's shift to record them.`}</p>
                 : money.updated_on && <p className="muted">{money.open_session ? "Last counted" : "Recorded"} {money.updated_on}</p>}
               {canRead && !employee && money.open_session && <div className="actionRow">
                 <button type="button" className="secondary" onClick={() => void readCommission(outlet)}>Record commission balance</button>
@@ -269,14 +270,6 @@ function CorrectMoney({ dashboard, onDone, onCancel }) {
       <FormError title="Could not correct the money in operation." message={error} />
     </form>
   );
-}
-// The Saturday a shift opened today runs until (next week's when today is Saturday or Sunday), as YYYY-MM-DD.
-function nextSaturday() {
-  const [year, month, day] = businessDate().split("-").map(Number);
-  const today = new Date(Date.UTC(year, month - 1, day));
-  const weekday = today.getUTCDay(); // 0 Sunday … 6 Saturday
-  const ahead = weekday === 6 ? 7 : weekday === 0 ? 6 : 6 - weekday;
-  return new Date(today.getTime() + ahead * 86400000).toISOString().slice(0, 10);
 }
 
 export function MpesaDashboardPage() {
@@ -464,16 +457,15 @@ export function MpesaDashboardPage() {
     setChecking(false);
     await load();
   };
-  // The shift runs the working week; a surprise money check comes due on random days and times nobody is shown.
-  const week = weekState(dashboard.session);
-  const surprise = dashboard.session?.money_check_due;
+  // The shift runs the day, 6 am to 11 pm; after 11 pm it is closed before anything more is recorded.
+  const week = shiftState(dashboard.session);
   return (
     <>
       <span className="eyebrow">{employee ? "Your shift" : "The agency's own money only"}</span>
       <h1>M-Pesa Agent</h1>
       {employee ? <p className="privacyNotice">
-        The business owner opens the week's shift. Record each deposit, withdrawal and airtime sale as you do it. When a money
-        check comes up, count the cash and enter the float. On the shift's last day, Saturday, close it the same way. The business owner checks each count.
+        The business owner opens the day's shift from 6 am. Record each deposit, withdrawal and airtime sale as you do it. By 11 pm,
+        count the cash, enter the float and close the shift. The business owner checks each count.
       </p> : <p className="privacyNotice">
         Agency deposits, withdrawals and airtime sales move cash and electronic float. The cash and float are your
         business's stock for the agency, like goods on the shelves, and the amounts customers deposit or withdraw are
@@ -533,15 +525,15 @@ export function MpesaDashboardPage() {
         {canAddOutlet && addingOutlet && <OutletForm onSave={addOutlet} onCancel={() => setAddingOutlet(false)} />}
       </section>
       {!dashboard.session && employee ? (
-        <p className="formNotice" role="status">No shift is open. The business owner opens the week's shift; then record each transaction here, count the money when a check comes up, and close the shift on its last day.</p>
+        <p className="formNotice" role="status">No shift is open. The business owner opens the day's shift from 6 am; then record each transaction here and close the shift by 11 pm with the count.</p>
       ) : !dashboard.session ? (
         <>
         <form
           className="formCard shiftForm"
           onSubmit={(event) => void open(event)}
         >
-          <h2>Open this week's M-Pesa shift</h2>
-          <p className="muted">The shift runs the working week, to {weekState({ opened_at: new Date().toISOString(), runs_until: nextSaturday() }).label}. Two surprise money checks fall on random days in between.</p>
+          <h2>Open today's M-Pesa shift</h2>
+          <p className="muted">The shift runs today from 6 am to 11 pm. Count the cash and float again when you close it.</p>
           {!outlets.length && (
             <p>
               {canAddOutlet
@@ -599,22 +591,12 @@ export function MpesaDashboardPage() {
         <>
           {week.state === "over" && !closing && (
             <div className="subscriptionBanner warn staleShift" role="alert">
-              <span>This shift ran until {week.label} and is still open. Count the cash and float and close it; this
-                week's shift can be opened straight after.</span>
+              <span>This shift ended at 11 pm {week.label === "today" ? "today" : `on ${week.label}`} and is still open. Nothing more can be
+                recorded on it: count the cash and float and close it, then open today's shift.</span>
               <button type="button" onClick={() => setClosing(true)}>Close previous shift</button>
             </div>
           )}
-          {week.state === "last-day" && !closing && (
-            <p className="formNotice" role="status">Today is the last day of this week's shift. Count the cash and float and close it at the end of the day.</p>
-          )}
-          {week.state === "running" && <p className="muted">This week's shift: opened {when(dashboard.session.opened_at)}, runs until {week.label}.</p>}
-          {surprise && !checking && !closing && (
-            <div className="subscriptionBanner warn moneyCheckDue" role="alert">
-              <span>Surprise money check{businessDate(surprise.due_at) !== businessDate() ? `, due since ${when(surprise.due_at)}` : ""}: count the agency's cash and
-                read the float now. It takes a minute and the shift carries on.</span>
-              <button type="button" onClick={() => setChecking(true)}>Count now</button>
-            </div>
-          )}
+          {week.state === "running" && <p className="muted">Shift opened {when(dashboard.session.opened_at)}. Close it by 11 pm {week.label === "today" ? "tonight" : `on ${week.label}`} with the count.</p>}
           <div className="deskActions">
             {/* Topping up the float and bringing in cash move the business's money: the owner records them. */}
             {!employee && <>
@@ -640,7 +622,7 @@ export function MpesaDashboardPage() {
           </div>
           {correcting && <CorrectMoney dashboard={dashboard} onCancel={() => setCorrecting(false)} onDone={async () => { setCorrecting(false); await load(); }} />}
           {closing && <CloseShift dashboard={dashboard} onClose={close} onCancel={() => setClosing(false)} />}
-          {checking && !closing && <MoneyCheckForm dashboard={dashboard} surprise={surprise} onCount={countMoney} onCancel={() => setChecking(false)} />}
+          {checking && !closing && <MoneyCheckForm dashboard={dashboard} onCount={countMoney} onCancel={() => setChecking(false)} />}
           {!employee && <MoneyChecks session={dashboard.session} />}
           <div className="deskGrid mpesaDesk">
             <MpesaDepositForm

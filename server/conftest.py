@@ -102,3 +102,10 @@ def api_test_device_login(monkeypatch):
         client.cookies[COOKIE] = raw
         client.credentials(HTTP_AUTHORIZATION='Bearer '+access_token(device))
     monkeypatch.setattr(APIClient, 'force_login', force_device)
+
+
+@pytest.fixture(autouse=True)
+def mpesa_shifts_any_hour(settings):
+    """M-Pesa shifts run 6 am to 11 pm; tests that do not test those hours open and record at whatever time CI runs.
+    A test of the hours sets settings.MPESA_SHIFT_HOURS itself."""
+    settings.MPESA_SHIFT_HOURS = None

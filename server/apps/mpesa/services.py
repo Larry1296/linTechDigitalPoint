@@ -20,7 +20,7 @@ OWNERS_MOVES = {"FLOAT_TOPUP", "CASH_REBALANCE", "PART_RETURN"}
 
 def on_shift(user, session):
     """Whether ``user`` works on ``session``: its operator, an owner or manager, or an employee, who records on the
-    shift the owner opened and closes it at the end of the week."""
+    shift the owner opened and closes it at the end of the day."""
     return session.operator_id == user.id or is_business_manager(user) or is_employee(user)
 
 
@@ -117,7 +117,9 @@ def open_session(*, outlet, operator, opening_cash, opening_float, notes="", cas
     the commission balance on the agent line now, the reading the shift's first transaction is measured from.
 
     The business has one shift open at a time: everyone on the agent desk, the owner and the employee, carries on with
-    it until it is closed. It runs the working week, to Saturday, with surprise money checks inside it (week_shift.py)."""
+    it until it is closed. It runs the day, from 6 am to 11 pm (week_shift.py)."""
+    from .week_shift import check_opening
+    check_opening()
     lock_business()  # two people pressing Open at once still open one shift
     current = MpesaSession.objects.select_for_update().select_related("operator").filter(status=MpesaSession.OPEN).first()
     if current:
@@ -152,7 +154,7 @@ def open_session(*, outlet, operator, opening_cash, opening_float, notes="", cas
                                      opening_cash_count=count, carried_cash=carried_cash, carried_float=carried_float,
                                      opening_difference_reason=difference_reason, opening_commission_balance=reading)
     from .week_shift import schedule
-    schedule(session)  # the shift runs the working week, with surprise money checks inside it
+    schedule(session)  # the shift is the day's, to 11 pm
     audit("MPESA_SESSION_OPENED", session, operator, after={"cash": str(cash), "float": str(electronic_float), "carried_cash": str(carried_cash),
                                                            "carried_float": str(carried_float), "reason": difference_reason,
                                                            "commission_balance": None if reading is None else str(reading)})
@@ -320,6 +322,8 @@ def post_transaction(*, session, transaction_type, transaction_amount, user, ide
     session = MpesaSession.objects.select_for_update().select_related("outlet").get(pk=session.pk)
     if session.status != MpesaSession.OPEN:
         raise ValidationError("This M-Pesa session is closed.")
+    from .week_shift import check_recording
+    check_recording(session)
     privileged = is_business_manager(user)
     if not on_shift(user, session):
         raise ValidationError("You can only post to your assigned M-Pesa session.")
