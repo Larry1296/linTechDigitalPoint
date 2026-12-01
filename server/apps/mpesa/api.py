@@ -273,6 +273,8 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({"detail": "Move money to or from an investment on the Investments page."}, status=400)
         if request.data.get("transaction_type") == "COMMISSION":
             return Response({"detail": "Record Safaricom's commission on the Commission page."}, status=400)
+        if request.data.get("transaction_type") == "EXPENSE":
+            return Response({"detail": "Record a cost paid from the agency on the Expenses page."}, status=400)
         session = MpesaSession.objects.get(pk=request.data.get("session"))
         entry, created = post_transaction(session=session, transaction_type=request.data.get("transaction_type"), transaction_amount=request.data.get("amount"), user=request.user, idempotency_key=request.data.get("idempotency_key"), provider_reference=request.data.get("provider_reference"), customer_reference=request.data.get("customer_reference", ""), notes=request.data.get("notes", ""), cash_delta=request.data.get("cash_delta"), float_delta=request.data.get("float_delta"),
             customer_name=request.data.get("customer_name", ""), customer_phone=request.data.get("customer_phone", ""), customer_id_number=request.data.get("customer_id_number", ""), paid_by=request.data.get("paid_by", ""),

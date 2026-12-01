@@ -124,6 +124,7 @@ class MpesaTransaction(TenantModel):
             "INVESTMENT",  # owner moving money to or from an investment such as an MMF (Investments page)
             "COMMISSION",  # Safaricom's commission paid into the agency float or cash (Commission page)
             "PART_RETURN",  # another part's money paid back out of the agency's cash or float (e.g. shop money lent when float was low)
+            "EXPENSE",  # a running cost paid out of the agency's cash or float (Expenses page)
         ]
     ]
     POSTED = "POSTED"

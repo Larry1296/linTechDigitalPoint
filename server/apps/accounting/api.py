@@ -84,12 +84,23 @@ class EntryViewSet(ReadBook):
         return Response(self.get_serializer(result).data, status=201)
 
 
+PAID_FROM = ['CASH', 'BANK', 'MPESA', 'OTHER', 'AGENCY_FLOAT', 'AGENCY_CASH', 'INVESTMENT']
+
+
+def paid_from(method):
+    """(place, source): a drawer, till or bank is a place; the agency or an investment is a source paid through other money."""
+    return (None, method) if method in ('AGENCY_FLOAT', 'AGENCY_CASH', 'INVESTMENT') else (method, None)
+
+
 class ExpenseInput(serializers.Serializer):
     category = serializers.PrimaryKeyRelatedField(queryset=ExpenseCategory.objects.all())
     business_unit = serializers.ChoiceField(choices=BusinessUnit.choices)
-    # INVESTMENT: paid straight from the business's account ``investment_id`` (rent, wages… from the MMF).
-    payment_method = serializers.ChoiceField(choices=['CASH', 'BANK', 'MPESA', 'OTHER', 'INVESTMENT'], required=False, default='CASH')
+    # Where the money came from: the drawer, till or bank; AGENCY_FLOAT or AGENCY_CASH, the M-Pesa agency's float or drawer
+    # through the open shift; INVESTMENT, the account ``investment_id`` (the business's, or the owner's own).
+    payment_method = serializers.ChoiceField(choices=PAID_FROM, required=False, default='CASH')
     investment_id = serializers.IntegerField(required=False, allow_null=True)
+    # When the money was paid out: now unless changed.
+    paid_at = serializers.DateTimeField(required=False, allow_null=True)
     amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal('0.01'))
     description = serializers.CharField(max_length=160)
     idempotency_key = serializers.CharField(max_length=100)
@@ -101,6 +112,16 @@ class ExpenseInput(serializers.Serializer):
     shares = serializers.DictField(child=serializers.CharField(max_length=20, allow_blank=True), required=False, default=dict)
 
 
+PLACE_NAMES = {'CASH': 'the cash drawer', 'BANK': 'the bank', 'MPESA': 'the Lipa na M-Pesa till', 'OTHER': 'other money'}
+
+
+def paid_words(expense):
+    if not expense.entry_id:
+        return ''
+    from .paid_from import source_of
+    return source_of(expense) or PLACE_NAMES.get(expense.entry.account.payment_method, expense.entry.account.payment_method.lower())
+
+
 def expense_row(expense):
     from .services import expense_outstanding, expense_paid
     paid, outstanding = expense_paid(expense), expense_outstanding(expense)
@@ -109,6 +130,8 @@ def expense_row(expense):
     return {'id': expense.pk, 'description': expense.description, 'category': expense.category.name, 'business_unit': expense.business_unit,
             'amount': expense.amount, 'shares': expense.unit_shares, 'paid': paid, 'outstanding': max(Decimal('0'), outstanding), 'status': status,
             'incurred_on': expense.incurred_on, 'due_date': expense.due_date, 'entry': expense.entry_id,
+            # When the money was paid out and where from.
+            'paid_at': expense.entry.occurred_at if expense.entry_id else None, 'paid_from': paid_words(expense),
             # Kept for older clients: "reversed" means the expense no longer counts.
             'date': expense.incurred_on, 'reversed': cancelled}
 
@@ -129,11 +152,9 @@ class ExpenseViewSet(ReadBook):
         from .expense_shares import split
         details = dict(category=d['category'], unit=d['business_unit'], description=d['description'], incurred_on=d.get('incurred_on'),
                        due_date=d.get('due_date'), shares=split(d['amount'], d['split'], d['shares']))
-        if d['payment_method'] == 'INVESTMENT':
-            from .investments import pay_cost
-            obj = pay_cost(investment_id=d.get('investment_id'), user=request.user, key=d['idempotency_key'], amount=d['amount'], **details)
-        else:
-            obj = record_expense(user=request.user, method=d['payment_method'], amount=d['amount'], key=d['idempotency_key'], paid=d['paid'], **details)
+        method, source = paid_from(d['payment_method'])
+        obj = record_expense(user=request.user, method=method or 'OTHER', source=source, investment_id=d.get('investment_id'), paid_at=d.get('paid_at'),
+                             amount=d['amount'], key=d['idempotency_key'], paid=d['paid'], **details)
         return Response(expense_row(obj), status=201)
     @action(detail=True, methods=['post'])
     def pay(self, request, pk=None):
@@ -143,11 +164,15 @@ class ExpenseViewSet(ReadBook):
             raise PermissionDenied()
         class Input(serializers.Serializer):
             amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal('0.01'))
-            payment_method = serializers.ChoiceField(choices=['CASH', 'BANK', 'MPESA', 'OTHER'])
+            payment_method = serializers.ChoiceField(choices=PAID_FROM)
+            investment_id = serializers.IntegerField(required=False, allow_null=True)
+            paid_at = serializers.DateTimeField(required=False, allow_null=True)
             idempotency_key = serializers.CharField(max_length=100)
         form = Input(data=request.data); form.is_valid(raise_exception=True); d = form.validated_data
         expense = self.get_object()
-        pay_expense(expense=expense, amount=d['amount'], method=d['payment_method'], key=d['idempotency_key'], user=request.user)
+        method, source = paid_from(d['payment_method'])
+        pay_expense(expense=expense, amount=d['amount'], method=method or 'OTHER', source=source, investment_id=d.get('investment_id'),
+                    paid_at=d.get('paid_at'), key=d['idempotency_key'], user=request.user)
         return Response(expense_row(expense), status=201)
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):

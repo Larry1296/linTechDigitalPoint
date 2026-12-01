@@ -1,4 +1,5 @@
 from apps.tenancy.transactions import lock_business
+from datetime import timedelta
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Sum
@@ -62,7 +63,8 @@ def expense_outstanding(expense):
 
 
 @transaction.atomic
-def record_expense(*, user, category, unit, method, amount, description, key, paid=True, incurred_on=None, due_date=None, shares=None):
+def record_expense(*, user, category, unit, method, amount, description, key, paid=True, incurred_on=None, due_date=None, shares=None,
+                   source=None, investment_id=None, paid_at=None):
     """An operating expense in the period it relates to (``incurred_on``), paid now or owed.
 
     The cost is always booked as Dr expense category / Cr accrued expenses on the incurred date;
@@ -71,6 +73,10 @@ def record_expense(*, user, category, unit, method, amount, description, key, pa
 
     ``shares`` ({part: amount}, see expense_shares.py) shares the cost between the parts of the business. With one drawer
     the part carrying most of it pays; with a drawer for each part, ``unit`` is the drawer the money came from.
+
+    Paid now, the money leaves ``method`` (the drawer, till or bank) at ``paid_at`` (now when not given), or comes from
+    ``source`` instead: the M-Pesa agency's float or cash, or an investment account (``investment_id``), the business's
+    or the owner's own; see paid_from.py.
     """
     from .ledger import expense_account, paired, post_journal, resolve_branch
     lock_business()
@@ -94,17 +100,35 @@ def record_expense(*, user, category, unit, method, amount, description, key, pa
     incurred_on = incurred_on or timezone.localdate()
     branch = resolve_branch()
     entry = None
+    paid_at = when_paid(paid_at)
+    if paid and source:
+        from .paid_from import check
+        check(source, investment_id, user)
     if paid:
-        entry = post(unit=unit, method=method, amount=-amount, kind='EXPENSE', reference=description[:160],
-                     key=f'expense:{key}', user=user, reason=description, branch=branch, journal=False)
+        entry = post(unit=unit, method='OTHER' if source else method, amount=-amount, kind='EXPENSE', reference=description[:160],
+                     key=f'expense:{key}', user=user, reason=description, branch=branch, journal=False, occurred_at=paid_at)
     expense = Expense.objects.create(category=category, business_unit=unit, unit_shares=shares, description=description, created_by=user,
                                      entry=entry, amount=amount, incurred_on=incurred_on, due_date=due_date, branch=branch, idempotency_key=key)
     post_journal(key=f'expense:{expense.pk}', description=f'{category.name}: {description}'[:240], branch=branch, date=incurred_on,
                  user=user, lines=paired(expense_account(category), '2150', amount))
     if entry:
         _post_expense_payment(expense, entry, user)
+    if entry and source:
+        from .paid_from import take
+        take(expense=expense, amount=amount, source=source, investment_id=investment_id, key='first', user=user, at=paid_at)
     audit(expense, user, description)
     return expense
+
+
+def when_paid(paid_at):
+    """When the money was paid: now unless given, never in the future."""
+    if paid_at is None:
+        return timezone.now()
+    if timezone.is_naive(paid_at):
+        paid_at = timezone.make_aware(paid_at)
+    if paid_at > timezone.now() + timedelta(minutes=1):
+        raise ValidationError('The time the money was paid cannot be in the future.')
+    return min(paid_at, timezone.now())
 
 
 def _post_expense_payment(expense, entry, user):
@@ -117,8 +141,9 @@ def _post_expense_payment(expense, entry, user):
 
 
 @transaction.atomic
-def pay_expense(*, expense, amount, method, key, user):
-    """Pays an owed expense (or part of it). This settles a liability; it is not a second expense."""
+def pay_expense(*, expense, amount, method, key, user, source=None, investment_id=None, paid_at=None):
+    """Pays an owed expense (or part of it). This settles a liability; it is not a second expense. The money leaves
+    ``method`` at ``paid_at``, or comes from ``source`` as record_expense() says."""
     lock_business()
     existing = CashEntry.objects.filter(source_key=f'expense-payment:{key}').first()
     if existing:
@@ -128,9 +153,16 @@ def pay_expense(*, expense, amount, method, key, user):
         raise ValidationError('Enter a payment above zero.')
     if amount > expense_outstanding(expense):
         raise ValidationError('Payment exceeds what is still owed for this expense.')
-    entry = post(unit=expense.business_unit, method=method, amount=-amount, kind='EXPENSE', reference=f'Paid: {expense.description}'[:160],
-                 key=f'expense-payment:{key}', user=user, branch=expense.branch, journal=False)
+    paid_at = when_paid(paid_at)
+    if source:
+        from .paid_from import check
+        check(source, investment_id, user)
+    entry = post(unit=expense.business_unit, method='OTHER' if source else method, amount=-amount, kind='EXPENSE', reference=f'Paid: {expense.description}'[:160],
+                 key=f'expense-payment:{key}', user=user, branch=expense.branch, journal=False, occurred_at=paid_at)
     _post_expense_payment(expense, entry, user)
+    if source:
+        from .paid_from import take
+        take(expense=expense, amount=amount, source=source, investment_id=investment_id, key=key, user=user, at=paid_at)
     return entry
 
 
@@ -142,6 +174,8 @@ def cancel_expense(*, expense, user, reason):
     lock_business()
     if not reason.strip():
         raise ValidationError('Explain why the expense is being cancelled.')
+    from .paid_from import put_back, ready_to_undo
+    ready_to_undo(expense)
     accrual = JournalEntry.objects.filter(source_key=f'expense:{expense.pk}').first()
     if accrual and not JournalEntry.objects.filter(reversal_of=accrual).exists():
         reverse_journal(accrual, user=user, reason=reason, key=f'expense-cancel:{expense.pk}')
@@ -156,6 +190,7 @@ def cancel_expense(*, expense, user, reason):
     withdrawal = cost_paid_from(expense)
     if withdrawal:
         undo(movement=withdrawal, user=user, reason=f"The expense it paid was cancelled: {reason}")
+    put_back(expense, user, reason)
     return expense
 
 

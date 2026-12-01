@@ -78,3 +78,31 @@ it("asks nothing about parts in a business run as one", async () => {
   expect(screen.queryByText("Which part of the business is it for?")).not.toBeInTheDocument();
   expect(screen.queryByText(/shared:/)).not.toBeInTheDocument();
 });
+
+it("pays a cost from the M-Pesa float or your own account, now unless the time is changed", async () => {
+  api.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/accounting/categories/") return [{ id: 4, name: "Rent" }];
+    if (path === "/api/v1/accounting/investments/") return { investments: [
+      { id: 2, name: "CIC MMF", holder: "OWN", owner_value: "275888.98", shop_value: "0" },
+      { id: 4, name: "CIC MMF BUSINESS ACCOUNT", holder: "BUSINESS", owner_value: "0", shop_value: "32699.02" }] };
+    if (path === "/api/v1/accounting/expenses/" && options?.method === "POST") { posted = JSON.parse(options.body); return {}; }
+    if (path === "/api/v1/accounting/expenses/") return [{ id: 1, description: "Shop rent", category: "Rent", business_unit: "SHOP", amount: "6000",
+      shares: {}, paid: "6000", outstanding: "0", status: "PAID", incurred_on: "2026-12-01", paid_from: "the M-Pesa float", paid_at: "2026-12-01T09:30:00+03:00" }];
+    return {};
+  });
+  render(<ExpensesPage />);
+  expect(await screen.findByText(/paid from the M-Pesa float/)).toBeInTheDocument();
+  const from = screen.getByLabelText("Paid from");
+  expect(await screen.findByRole("option", { name: "CIC MMF (275,888.98 in it)" })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: "M-Pesa float" })).toBeInTheDocument();
+  fill();
+  fireEvent.change(from, { target: { value: "AGENCY_FLOAT" } });
+  await record();
+  expect(posted).toMatchObject({ payment_method: "AGENCY_FLOAT" });
+  expect(posted.paid_at).toBeUndefined();  // the server stamps the moment it is recorded
+  fill();
+  fireEvent.change(screen.getByLabelText("Paid from"), { target: { value: "INVESTMENT:2" } });
+  fireEvent.change(screen.getByLabelText("Paid at"), { target: { value: "2026-12-01T08:15" } });
+  await record();
+  expect(posted).toMatchObject({ payment_method: "INVESTMENT", investment_id: 2, paid_at: "2026-12-01T08:15" });
+});

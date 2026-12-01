@@ -1,5 +1,5 @@
 import { Pager, usePages } from "../../components/Pager";
-import { businessCurrency, businessToday } from "../../core/organization/presentation";
+import { businessCurrency, businessNow, businessToday } from "../../core/organization/presentation";
 import { useTranslation } from "../../core/i18n";
 import { useEffect, useState } from "react";
 import { api } from "../../core/api/client";
@@ -88,6 +88,39 @@ function ExpenseParts({ parts, amount, separateCash, value, onChange }) {
   </>;
 }
 
+const twoDp = (value) => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const paidTime = (value) => new Date(value).toLocaleString("en-KE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+// Left as it was, the time is the moment the server records it; changed, it is sent as typed, in the business's time.
+const paidAt = (values) => (values.paid_at && values.paid_at !== values.paid_at_shown ? { paid_at: values.paid_at } : {});
+
+// Where the money for a cost came from: the drawer, till or bank, the M-Pesa agency's float or cash (through the open
+// shift), or an investment account, the business's or your own. The place chosen goes down by the amount.
+function PaidFrom({ funds, agency }) {
+  const business = funds.filter((f) => f.holder !== "OWN"), own = funds.filter((f) => f.holder === "OWN");
+  return <label>Paid from<select name="payment_method">
+    <optgroup label="The business's money">
+      <option value="CASH">Cash drawer</option><option value="MPESA">Lipa na M-Pesa (till)</option><option value="BANK">Bank</option>
+      <option value="OTHER">Other confirmed payment</option>
+    </optgroup>
+    {agency && <optgroup label="M-Pesa agency (today's open shift)">
+      <option value="AGENCY_FLOAT">M-Pesa float</option><option value="AGENCY_CASH">Agency cash drawer</option>
+    </optgroup>}
+    {business.length > 0 && <optgroup label="The business's account">
+      {business.map((f) => <option key={f.id} value={`INVESTMENT:${f.id}`}>{f.name} ({twoDp(f.shop_value)} in it)</option>)}
+    </optgroup>}
+    {own.length > 0 && <optgroup label="Your own account (your money put into the business)">
+      {own.map((f) => <option key={f.id} value={`INVESTMENT:${f.id}`}>{f.name} ({twoDp(f.owner_value)} in it)</option>)}
+    </optgroup>}
+  </select></label>;
+}
+
+// When the money was paid out: now, unless changed.
+function PaidAt() {
+  const [shown] = useState(businessNow);
+  return <><label>Paid at<input name="paid_at" type="datetime-local" defaultValue={shown} /></label>
+    <input type="hidden" name="paid_at_shown" value={shown} /></>;
+}
+
 export function ExpensesPage() {
   const { user: viewer } = useAuth();
   const parts = businessParts(viewer?.organization);
@@ -103,13 +136,15 @@ export function ExpensesPage() {
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [action, setAction] = useState(null);
   const [notice, setNotice] = useState(null);
-  // The business's investment accounts: rent, wages and other costs can be paid straight from them (2026-11-29, owner).
-  // Only those allowed to take money out of investments see them; for anyone else the list stays empty.
+  // Investment accounts a cost can be paid from: the business's (its money) and the owner's own (their money put into
+  // the business to pay it) (2026-11-29 and 2026-12-01, owner). Only those allowed to take money out of investments
+  // see them; for anyone else the list stays empty.
   const [funds, setFunds] = useState([]);
   useEffect(() => {
-    api('/api/v1/accounting/investments/').then((data) => setFunds((data.investments || []).filter((i) => i.holder !== "OWN" && Number(i.shop_value) > 0)))
+    api('/api/v1/accounting/investments/').then((data) => setFunds((data.investments || []).filter((i) => Number(i.holder === "OWN" ? i.owner_value : i.shop_value) > 0)))
       .catch(() => setFunds([]));
   }, []);
+  const agency = Boolean(viewer?.organization?.enabled_modules?.includes("mpesa"));
   const shownExpenses = usePages(rows, { size: 20 });
   const load = async () => {
     const [expenses, groups] = await Promise.all([api('/api/v1/accounting/expenses/'), api('/api/v1/accounting/categories/')]);
@@ -129,7 +164,8 @@ export function ExpensesPage() {
       const unit = !sharing ? values.business_unit || 'SHOP' : shared ? expenseFor.payer : expenseFor.for;
       const [method, fund] = String(values.payment_method || 'CASH').split(':');
       await api('/api/v1/accounting/expenses/', { method: 'POST', body: JSON.stringify({ category: category.id, business_unit: unit,
-        payment_method: method, ...(fund ? { investment_id: Number(fund) } : {}), amount: values.amount, description: values.description, idempotency_key: key, paid,
+        payment_method: method, ...(fund ? { investment_id: Number(fund) } : {}), ...(paid ? paidAt(values) : {}),
+        amount: values.amount, description: values.description, idempotency_key: key, paid,
         incurred_on: values.incurred_on || null, due_date: paid ? null : values.due_date || null,
         ...(shared ? { split: expenseFor.how, shares: expenseFor.how === "AMOUNTS" ? expenseFor.amounts : {} } : {}) }) });
       setKey(crypto.randomUUID()); form.reset(); setPaid(true); setAmount(""); setExpenseFor(freshFor()); await load();
@@ -141,7 +177,9 @@ export function ExpensesPage() {
     setBusy(true); setNotice(null);
     try {
       if (action.kind === "pay") {
-        await api(`/api/v1/accounting/expenses/${action.row.id}/pay/`, { method: 'POST', body: JSON.stringify({ amount: values.amount, payment_method: values.payment_method, idempotency_key: action.key }) });
+        const [method, fund] = String(values.payment_method || 'CASH').split(':');
+        await api(`/api/v1/accounting/expenses/${action.row.id}/pay/`, { method: 'POST', body: JSON.stringify({ amount: values.amount, payment_method: method,
+          ...(fund ? { investment_id: Number(fund) } : {}), ...paidAt(values), idempotency_key: action.key }) });
         setNotice({ kind: "success", text: `Payment recorded for ${action.row.description}.` });
       } else {
         await api(`/api/v1/accounting/expenses/${action.row.id}/cancel/`, { method: 'POST', body: JSON.stringify({ reason: values.reason }) });
@@ -164,8 +202,7 @@ export function ExpensesPage() {
       <label><input type="radio" name="paid_choice" checked={paid} onChange={() => setPaid(true)} /> Yes, paid now</label>
       <label><input type="radio" name="paid_choice" checked={!paid} onChange={() => setPaid(false)} /> No, to be paid later</label>
     </fieldset>
-    {paid ? <label>Paid from<select name="payment_method"><option value="CASH">Cash</option><option value="BANK">Bank</option><option value="MPESA">Lipa na M-Pesa (till)</option><option value="OTHER">Other confirmed payment</option>
-      {funds.map((f) => <option key={f.id} value={`INVESTMENT:${f.id}`}>{f.name}: the business's investment ({Number(f.shop_value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} in it)</option>)}</select></label>
+    {paid ? <><PaidFrom funds={funds} agency={agency} /><PaidAt /></>
       : <label>Due date (optional)<input name="due_date" type="date" /></label>}
     <button disabled={busy}>{busy ? 'Recording…' : 'Record expense'}</button><FormError title="Could not record the expense." message={error} /></form>
     <h2>Recorded expenses</h2>
@@ -174,6 +211,7 @@ export function ExpensesPage() {
       <thead><tr><th>Date</th><th>Expense</th><th>Amount</th><th>Paid</th><th>Still owed</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>{shownExpenses.rows.map(row => <tr key={row.id}>
         <td>{row.incurred_on}</td><td>{row.description}<br /><small className="muted">{row.category}
+          {row.paid_from ? ` · paid from ${row.paid_from}${row.paid_at ? `, ${paidTime(row.paid_at)}` : ""}` : ""}
           {sharing && (Object.keys(row.shares || {}).length > 1
             ? ` · shared: ${Object.entries(row.shares).map(([part, share]) => `${partName(part)} ${Number(share).toLocaleString()}`).join(" · ")}`
             : ` · ${partName(row.business_unit)}`)}</small></td>
@@ -189,7 +227,7 @@ export function ExpensesPage() {
       <h3>{action.kind === "pay" ? `Pay: ${action.row.description}` : `Cancel: ${action.row.description}`}</h3>
       {action.kind === "pay" ? <>
         <label>Amount<input name="amount" type="number" min="0.01" step="0.01" max={action.row.outstanding} defaultValue={action.row.outstanding} required /></label>
-        <label>Paid from<select name="payment_method"><option value="CASH">Cash</option><option value="BANK">Bank</option><option value="MPESA">Lipa na M-Pesa (till)</option><option value="OTHER">Other confirmed payment</option></select></label>
+        <PaidFrom funds={funds} agency={agency} /><PaidAt />
       </> : <label>Why cancel it?<TextBox name="reason" required maxLength="200" placeholder="e.g. recorded twice" /></label>}
       <button disabled={busy}>{action.kind === "pay" ? "Record payment" : "Cancel expense"}</button>
       <button type="button" className="secondary" onClick={() => setAction(null)}>Close</button>

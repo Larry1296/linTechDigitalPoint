@@ -264,7 +264,7 @@ def deltas(transaction_type, value, *, cash_delta=None, float_delta=None, privil
         if paid_by not in PART_SOURCES | {"OUTSIDE"}:
             raise ValidationError("Say where the cash came from: another part's money, or outside the business.")
         return value, Decimal("0")
-    if transaction_type in {"ADJUSTMENT", "INVESTMENT", "COMMISSION"} and privileged:
+    if transaction_type in {"ADJUSTMENT", "INVESTMENT", "COMMISSION", "EXPENSE"} and privileged:
         return Decimal(str(cash_delta)), Decimal(str(float_delta))
     raise ValidationError("Unsupported transaction type or insufficient permission.")
 
@@ -312,7 +312,9 @@ def record_commission_balance(*, session, user, value):
 
 @transaction.atomic
 def post_transaction(*, session, transaction_type, transaction_amount, user, idempotency_key, provider_reference=None, customer_reference="", notes="", cash_delta=None, float_delta=None,
-                     customer_name="", customer_phone="", customer_id_number="", paid_by="", commission_balance=None, return_from="", already_in_float=False):
+                     customer_name="", customer_phone="", customer_id_number="", paid_by="", commission_balance=None, return_from="", already_in_float=False,
+                     occurred_at=None):
+    """``occurred_at``: when it happened, within the shift (now when not given)."""
     lock_business()
     if not idempotency_key:
         raise ValidationError("An idempotency key is required.")
@@ -334,7 +336,7 @@ def post_transaction(*, session, transaction_type, transaction_amount, user, ide
     customer = customer_details(transaction_type, customer_name, customer_phone, customer_id_number)
     provider_reference = (provider_reference or "").strip().upper() or None
     commission_balance = commission_reading(transaction_type, commission_balance)
-    if transaction_type in ["FLOAT_TOPUP", "CASH_REBALANCE", "PART_RETURN", "ADJUSTMENT", "INVESTMENT", "COMMISSION"] and not privileged:
+    if transaction_type in ["FLOAT_TOPUP", "CASH_REBALANCE", "PART_RETURN", "ADJUSTMENT", "INVESTMENT", "COMMISSION", "EXPENSE"] and not privileged:
         raise ValidationError("Manager or Owner permission is required for balance adjustments.")
     # A correction to the money in operation: the reason is required, a reference only if there is one.
     if transaction_type == "ADJUSTMENT" and not notes.strip():
@@ -361,6 +363,9 @@ def post_transaction(*, session, transaction_type, transaction_amount, user, ide
             raise ValidationError(f"{label} is only {available:,.2f}, less than {value:,.2f}. Choose another source, or record the money that came in first.")
     cash_effect, float_effect = deltas(transaction_type, value, cash_delta=cash_delta, float_delta=float_delta, privileged=privileged, paid_by=paid_by,
                                        return_from=str(return_from or "").upper(), already_in=already_in_float is True or str(already_in_float).lower() == "true")
+    when = timezone.now() if occurred_at is None else occurred_at
+    if when > timezone.now() or when < session.opened_at:
+        raise ValidationError(f"The time must be during this shift: from {timezone.localtime(session.opened_at):%-d %b %Y %H:%M} up to now.")
     current_cash, current_float = session_balances(session)
     if transaction_type == "PART_RETURN" and (current_cash + cash_effect < 0 or current_float + float_effect < 0):
         side, has = ("cash", current_cash) if cash_effect else ("float", current_float)
@@ -390,7 +395,7 @@ def post_transaction(*, session, transaction_type, transaction_amount, user, ide
                 paid_by=paid_by,
                 commission_balance=commission_balance,
                 performed_by=user,
-                occurred_at=timezone.now(),
+                occurred_at=when,
                 notes=notes,
             )
     except IntegrityError as exc:
@@ -412,7 +417,7 @@ def post_transaction(*, session, transaction_type, transaction_amount, user, ide
         part, place = paid_by.split(":")
         post(unit=part, method=place, amount=value, kind="TRANSFER", reference=f"Returned from the M-Pesa agency ({entry.internal_reference})",
              key=f"agency-source:{entry.pk}", user=user, occurred_at=entry.occurred_at, branch=session.outlet.store)
-    action = {"CUSTOMER_DEPOSIT": "MPESA_DEPOSIT_POSTED", "CUSTOMER_WITHDRAWAL": "MPESA_WITHDRAWAL_POSTED", "FLOAT_TOPUP": "MPESA_FLOAT_TOPUP", "ADJUSTMENT": "MPESA_ADJUSTMENT", "INVESTMENT": "MPESA_INVESTMENT_TRANSFER", "COMMISSION": "MPESA_COMMISSION_RECEIVED", "AIRTIME_SALE": "MPESA_AIRTIME_SOLD", "PART_RETURN": "MPESA_PART_RETURN"}.get(transaction_type, "MPESA_REBALANCE")
+    action = {"CUSTOMER_DEPOSIT": "MPESA_DEPOSIT_POSTED", "CUSTOMER_WITHDRAWAL": "MPESA_WITHDRAWAL_POSTED", "FLOAT_TOPUP": "MPESA_FLOAT_TOPUP", "ADJUSTMENT": "MPESA_ADJUSTMENT", "INVESTMENT": "MPESA_INVESTMENT_TRANSFER", "COMMISSION": "MPESA_COMMISSION_RECEIVED", "AIRTIME_SALE": "MPESA_AIRTIME_SOLD", "PART_RETURN": "MPESA_PART_RETURN", "EXPENSE": "MPESA_EXPENSE_PAID"}.get(transaction_type, "MPESA_REBALANCE")
     audit(action, entry, user, after={"amount": str(value), "cash": str(current_cash + cash_effect), "float": str(current_float + float_effect)})
     return entry, True
 
@@ -440,7 +445,7 @@ def add_provider_reference(*, entry, reference, user):
 
 
 @transaction.atomic
-def reverse_transaction(*, original, user, idempotency_key, reason, allow_investment=False, allow_commission=False):
+def reverse_transaction(*, original, user, idempotency_key, reason, allow_investment=False, allow_commission=False, allow_expense=False):
     lock_business()
     if not reason.strip():
         raise ValidationError("A reversal reason is required.")
@@ -451,6 +456,8 @@ def reverse_transaction(*, original, user, idempotency_key, reason, allow_invest
         raise ValidationError("A reversal cannot itself be reversed.")
     if original.transaction_type == "INVESTMENT" and not allow_investment:
         raise ValidationError("Money moved to or from an investment is corrected on the Investments page, so the investment stays right.")
+    if original.transaction_type == "EXPENSE" and not allow_expense:
+        raise ValidationError("A cost paid from the agency is corrected on the Expenses page, by cancelling the expense.")
     if original.transaction_type == "COMMISSION" and not allow_commission:
         raise ValidationError("Commission is corrected on the Commission page, so the agency's income stays right.")
     session = MpesaSession.objects.select_for_update().get(pk=original.session_id)
@@ -497,7 +504,7 @@ def correct_transaction(*, original, user, key, reason, amount, customer_phone=N
     if existing:
         return existing
     original = MpesaTransaction.objects.select_for_update().select_related("session").get(pk=original.pk)
-    if original.transaction_type in {"REVERSAL", "ADJUSTMENT", "INVESTMENT", "COMMISSION", "PART_RETURN"}:
+    if original.transaction_type in {"REVERSAL", "ADJUSTMENT", "INVESTMENT", "COMMISSION", "PART_RETURN", "EXPENSE"}:
         raise ValidationError("Only deposits, withdrawals, airtime sales, float top-ups and cash rebalances can be corrected. Undo a return and record it again.")
     if hasattr(original, "reversal"):
         raise ValidationError("This transaction was already reversed or corrected.")
