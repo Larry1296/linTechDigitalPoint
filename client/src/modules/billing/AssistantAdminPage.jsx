@@ -21,8 +21,9 @@ function FundRates({ rates }) {
   return (
     <section className="panel" aria-labelledby="fund-rates">
       <h2 id="fund-rates">Money market fund rates</h2>
-      <p className="muted">Looked up with {rates.model} every {rates.every_days} days from the fund's own website, checked, and then used for
-        every business whose investment follows the fund. A failed look keeps the last rate and is tried again 6 hours later.
+      <p className="muted">Read every day from the fund's own website (CIC's page straight, with no AI; other funds, or a page that
+        cannot be read, with {rates.model}), checked, and then used for every business whose investment follows the fund.
+        A failed look keeps the last rate and is tried again 2 hours later.
         To look now: <code>python manage.py refresh_fund_rates --force</code>.</p>
       <ul className="assistantProviders">
         {rates.funds.map((f) => <li key={f.code}><strong>{f.name}</strong>: {f.annual_rate != null

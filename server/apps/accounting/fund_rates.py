@@ -3,23 +3,31 @@
 The funds it can follow are in FUNDS (CIC, KCB, Old Mutual, Cytonn, Etica, NCBA, Britam, Madison: the shilling money
 market fund of each). Only a fund some business follows is ever looked up.
 
-Every 10 days (``manage.py refresh_fund_rates``, run by the scheduler service) Claude reads the rate the fund publishes
-on its own website and reports it through the ``report_rate`` tool. Nothing it reports is trusted as is, because the
-rate decides the interest every business sees:
+Every day the rate is read again, so each day's interest is worked out at the rate the fund published for that day,
+exactly as the fund works it out. A fund with a known page (CIC) is read straight from its own website, with no AI and
+no cost (``read_page``); any other fund, or a page that cannot be read, is read by Claude, who reports it through the
+``report_rate`` tool. The app itself starts the daily look (``start_daily_checks``, from wsgi.py), so it needs no
+scheduler; ``manage.py refresh_fund_rates`` does the same by hand or from the scheduler service. Nothing read is
+trusted as is, because the rate decides the interest every business sees:
 
 * the page must be on the fund's own website, and the rate must be the shilling fund's current one;
 * the rate must be a sensible yearly figure for a money market fund, and when the fund also gives the effective annual
   rate the two must agree (the daily rate compounded monthly gives the effective rate, as CIC credits monthly);
 * a date older than the last rate used, or older than 45 days, is ignored;
-* a jump of more than 2 points from the last rate is held until a second look, at least 6 hours later, agrees.
+* a jump of more than 2 points from the last rate is held until a second look, a couple of hours later, agrees.
 
-A rate that passes becomes the fund's rate from its date: every business's estimate uses it from that day, and this
-month's rate on each linked account is updated. A look that fails changes nothing: the last good rate stays, the next
-run tries again 6 hours later, and only the platform owner is told why (businesses never hear about the AI).
+A rate that passes becomes the fund's rate from its date (the day it was read, when the page gives none): every
+business's estimate uses it from that day, and this month's rate on each linked account is updated. A look that fails
+changes nothing: the last good rate stays, the next look is a couple of hours later, and only the platform owner is
+told why (businesses never hear about the AI).
 """
+import html
 import json
 import logging
 import os
+import re
+import threading
+import time
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
@@ -43,6 +51,9 @@ FUNDS = {
         "manager": "CIC Asset Management (CIC Insurance Group, Kenya)",
         "domains": ["cicinsurancegroup.com", "cic.co.ke"],
         "start": "https://ke.cicinsurancegroup.com/investment/",
+        # Read straight from this page every day: the shilling fund's rates follow the "Why Money Market" heading.
+        "page": "https://ke.cicinsurancegroup.com/investment/",
+        "section": "Why Money Market",
         "others": "the CIC Dollar Fund, Fixed Income Fund, Wealth Fund, Balanced Fund or Equity Fund",
         "keywords": ["cic"],
     },
@@ -112,9 +123,10 @@ FUNDS = {
 }
 # Words that mean an account is one of the manager's other funds, not its shilling money market fund.
 NOT_THE_MMF = {"dollar", "usd", "equity", "fixed", "balanced", "wealth", "global", "bond"}
-REFRESH_DAYS = 10  # a good rate is looked up again after this many days
-RETRY_HOURS = 6  # a failed or unconfirmed look is tried again after this long
-FRESH_DAYS = 2 * REFRESH_DAYS  # a rate this recent counts as current: no monthly check is asked for
+REFRESH_DAYS = 1  # a good rate is read again every day, so each day's interest uses that day's rate
+RETRY_HOURS = 2  # a failed or unconfirmed look is tried again after this long
+FRESH_DAYS = 3  # a rate this recent counts as current: no monthly check is asked for
+TICK_SECONDS = 3600  # how often the app asks itself whether a fund's rate is due
 STALE_DAYS = 45  # a published rate older than this is not used
 LOWEST, HIGHEST = Decimal("3"), Decimal("25")  # % a year: anything outside is a misreading, not a money market rate
 JUMP = Decimal("2")  # points of change that need a second look
@@ -165,18 +177,18 @@ def summary(code, now=None):
             "annual_rate": row.annual_rate if row else None, "effective_annual_rate": row.effective_annual_rate if row else None,
             "as_of": row.as_of if row else None, "checked_on": timezone.localdate(row.checked_at) if row else None,
             "source_url": row.source_url if row else "", "fresh": is_fresh(row, now),
-            "next_check_on": timezone.localdate(row.checked_at + timedelta(days=REFRESH_DAYS)) if row else None,
+            "next_check_on": timezone.localdate(row.checked_at) + timedelta(days=REFRESH_DAYS) if row else None,
             "can_check_now": due(code, now)}
 
 
 def due(code, now=None):
-    """True when the rate is missing or REFRESH_DAYS old, and nobody has looked in the last RETRY_HOURS.
+    """True when the rate has not been read today (Nairobi time), and nobody has looked in the last RETRY_HOURS.
 
-    A person may also ask for a look then ("Check now"); otherwise the rate is current and looking again only costs.
+    A person may also ask for a look then ("Check now"); otherwise today's rate is in and looking again only costs.
     """
     now = now or timezone.now()
     good = latest(code)
-    if good and good.checked_at > now - timedelta(days=REFRESH_DAYS):
+    if good and timezone.localdate(good.checked_at) > timezone.localdate(now) - timedelta(days=REFRESH_DAYS):
         return False
     last = FundRateCheck.objects.filter(fund=code).order_by("-checked_at").first()
     return not last or last.checked_at <= now - timedelta(hours=RETRY_HOURS)
@@ -350,6 +362,66 @@ def ask_claude(code, today=None):
     raise RateNotFound("The lookup ended without reporting a rate.")
 
 
+PAGE_TIMEOUT = 30
+DAILY = re.compile(r"(?:current\s+)?daily\s+(?:rate|yield)\D{0,20}?(\d{1,2}(?:\.\d+)?)\s*%", re.I)
+EFFECTIVE = re.compile(r"effective\s+annual\s+(?:rate|yield)\D{0,20}?(\d{1,2}(?:\.\d+)?)\s*%", re.I)
+
+
+def page_text(markup):
+    """A web page's words, without its scripts, styles and tags."""
+    markup = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", markup)
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", markup))).strip()
+
+
+def rates_in(code, text, url):
+    """The report the fund's own page gives: the daily and effective rates written after the fund's own heading and
+    before the next fund's. Raises RateNotFound when the page no longer reads that way (the layout changed)."""
+    fund = FUNDS[code]
+    start = text.find(fund["section"])
+    if start < 0:
+        raise RateNotFound(f"{fund['short']}'s page has no \"{fund['section']}\" heading any more.")
+    section = text[start + len(fund["section"]):]
+    following = re.search(r"\bWhy [A-Z]", section)  # the next fund's heading, e.g. "Why Dollar Fund"
+    if following:
+        section = section[:following.start()]
+    daily, effective = DAILY.search(section), EFFECTIVE.search(section)
+    if not daily:
+        raise RateNotFound(f"No daily rate under \"{fund['section']}\" on {fund['short']}'s page.")
+    quote = section[daily.start():(effective.end() if effective else daily.end())].strip()
+    return {"found": True, "daily_rate": daily.group(1), "effective_annual_rate": effective.group(1) if effective else None,
+            "as_of": None, "source_url": url, "quote": quote[:500], "explanation": f"Read on {fund['short']}'s own page."}
+
+
+def read_page(code, today=None):
+    """The fund's rates read straight from its own page, with no AI. Raises RateNotFound."""
+    from urllib.error import URLError
+    from urllib.request import Request, urlopen
+    url = FUNDS[code].get("page")
+    if not url:
+        raise RateNotFound("This fund has no page the app can read by itself.")
+    try:
+        request = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; DukaFlow fund rate check)", "Accept": "text/html"})
+        with urlopen(request, timeout=PAGE_TIMEOUT) as response:
+            markup = response.read(3_000_000).decode(response.headers.get_content_charset() or "utf-8", "replace")
+    except (URLError, OSError, ValueError) as exc:
+        raise RateNotFound(f"{FUNDS[code]['short']}'s page could not be opened: {exc}")
+    return rates_in(code, page_text(markup), url)
+
+
+def read_rate(code, today=None):
+    """Today's rate: from the fund's page when the app can read it, else from Claude. Raises RateNotFound."""
+    reasons = []
+    if FUNDS[code].get("page"):
+        try:
+            return read_page(code, today)
+        except RateNotFound as exc:
+            reasons.append(str(exc))
+    try:
+        return ask_claude(code, today)
+    except RateNotFound as exc:
+        raise RateNotFound(" ".join(reasons + [str(exc)]))
+
+
 def _locked():
     if connection.vendor != "postgresql":
         return True
@@ -382,7 +454,7 @@ def refresh(code, *, force=False, now=None, ask=None):
             return None  # looked up by another process while this one waited
         today = timezone.localdate(now)
         try:
-            report = (ask or ask_claude)(code, today)
+            report = (ask or read_rate)(code, today)
         except RateNotFound as exc:
             report, reason = None, str(exc)
         if report is None:
@@ -401,7 +473,6 @@ def refresh(code, *, force=False, now=None, ask=None):
 
 def start_refresh(code):
     """Looks the rate up in the background ("Check now"): a look takes a couple of minutes, longer than a web request may."""
-    import threading
     from django.db import close_old_connections
 
     def run():
@@ -441,7 +512,9 @@ def apply(check, today=None):
                 existing = investment.rates.filter(month=month).first()
                 if existing and not existing.automatic and existing.recorded_on >= check.as_of:
                     continue
-                if existing and existing.automatic and existing.annual_rate == check.annual_rate and existing.note == note:
+                if existing and existing.automatic and existing.annual_rate == check.annual_rate:
+                    if existing.note != note:  # the same rate read again on a later day: nothing to tell anyone
+                        InvestmentRate.objects.filter(pk=existing.pk).update(recorded_on=today, note=note)
                     continue
                 if existing:
                     InvestmentRate.objects.filter(pk=existing.pk).update(annual_rate=check.annual_rate, recorded_on=today, note=note,
@@ -473,3 +546,35 @@ def link(*, investment, user, fund):
     if good:
         transaction.on_commit(lambda: apply(good))
     return investment
+
+
+_ticking = threading.Event()
+
+
+def check_all():
+    """Every fund that is due and followed by some business gets today's rate. Never raises."""
+    from django.db import close_old_connections
+    for code in FUNDS:
+        try:
+            close_old_connections()
+            refresh(code)
+        except Exception:  # the next tick tries again; the platform owner sees it in the log
+            logger.exception("Fund rate lookup (%s) failed", code)
+        finally:
+            close_old_connections()
+
+
+def start_daily_checks(first_wait=60):
+    """Starts the app's own daily rate look in the background, once per process (called from wsgi.py), so the rate is
+    read every day wherever the app runs, with or without a scheduler. Every web process may start one: the advisory
+    lock and the "read today" check make sure each fund is still looked up only once a day."""
+    if _ticking.is_set() or os.environ.get("FUND_RATE_DAILY_CHECKS", "1") == "0":
+        return
+    _ticking.set()
+
+    def run():
+        time.sleep(first_wait)  # let the app finish starting
+        while True:
+            check_all()
+            time.sleep(TICK_SECONDS)
+    threading.Thread(target=run, name="fund-rates-daily", daemon=True).start()

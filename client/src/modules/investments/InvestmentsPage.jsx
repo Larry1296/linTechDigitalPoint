@@ -177,7 +177,7 @@ function NewInvestmentForm({ funds, kinds, thenAdd, holder: startHolder = BUSINE
         <FormField label="Note" name="notes" maxLength={500} autoComplete="off" placeholder="Optional" />
       </fieldset>
       <Risk kind={risk} />
-      {followed && <p className="investHint">{followed.short}'s rate is read from its website every 10 days.</p>}
+      {followed && <p className="investHint">{followed.short}'s rate is read from its website every day.</p>}
       <div className="actionRow">
         <button disabled={busy}>{thenAdd ? "Next: the amount" : "Add account"}</button>
         <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
@@ -524,7 +524,7 @@ function RateSource({ investment, funds, canMove, onChanged }) {
   const follow = async (code) => {
     const name = funds.find((f) => f.code === code)?.name;
     if (!(await confirmAction({ title: code ? `Follow ${name}'s published rate?` : "Enter the rate yourself?",
-      text: code ? "The app reads the rate on the fund's website and checks it again every 10 days. Estimates use each rate from its date."
+      text: code ? "The app reads the rate on the fund's website every day. Each day's interest is worked out at that day's rate."
         : "The app stops updating the rate; record it with the monthly check.",
       confirmButtonText: code ? "Follow the fund's rate" : "Enter it myself" }))) return;
     setBusy(true);

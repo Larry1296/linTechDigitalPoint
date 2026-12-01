@@ -1,10 +1,10 @@
-"""Looks up the published rate of each fund that businesses' investments follow, when it is due (every 10 days).
+"""Looks up the published rate of each fund that businesses' investments follow, when it is due (once a day).
 
     python manage.py refresh_fund_rates            only the funds that are due
     python manage.py refresh_fund_rates --force    look every fund up now
 
-The scheduler service runs it every few hours; it does nothing until a fund is due, so running it often costs nothing.
-A failed or unconfirmed look is tried again 6 hours later. See apps/accounting/fund_rates.py.
+The app already does this by itself every day (fund_rates.start_daily_checks); the scheduler service runs it too. It
+does nothing until a fund is due, so running it often costs nothing. A failed or unconfirmed look is tried again 2 hours later. See apps/accounting/fund_rates.py.
 """
 from django.core.management.base import BaseCommand
 
