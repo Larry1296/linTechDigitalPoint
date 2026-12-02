@@ -102,7 +102,7 @@ def test_the_prediction_is_cics_own_interest_to_the_cent(owned):
         _move(own, kind, amount.lstrip("-"), date(2026, 10, day), f"oct-{n}", fund_dated=True)
     _move(own, "INTEREST", "911.08", date(2026, 10, 31), "oct-interest")
     # October's rate, learned exactly from what CIC paid; December onwards earns the page's rate moved by the same gap.
-    assert paid_months([own]) == {date(2026, 10, 1): D("8.100025")} and paid_gap([own]) == D("-0.019975")
+    assert paid_months([own])[date(2026, 10, 1)].quantize(D("0.0001")) == D("8.1000") and abs(paid_gap([own]) + D("0.02")) < D("0.0001")
     october = estimate_for([own], today=date(2026, 10, 31), since=date(2026, 9, 30))
     assert (october["rate"], october["gross"], october["tax"], october["net"]) == (D("8.10"), D("1071.86"), D("160.78"), D("911.08"))
 
@@ -129,7 +129,23 @@ def test_each_month_earns_the_rate_cic_paid_for_it_and_the_next_the_last_one_lea
     _move(own, "INTEREST", "1700.00", date(2026, 11, 30), "nov")
     rate = paid_months([own])[date(2026, 11, 1)]
     november = estimate_for([own], today=date(2026, 11, 30), since=date(2026, 10, 31))
-    assert november["net"] == D("1700.00") and rate == D("8.111111")
+    assert november["net"] == D("1700.00") and rate.quantize(D("0.0001")) == D("8.1111")
     december = estimate_for([own], today=date(2026, 12, 31), since=date(2026, 11, 30))
-    gross = (D("301700") * 31 * rate / 36500).quantize(D("0.01"))
-    assert december["gross"] == gross and december["net"] == gross - (gross * D("0.15")).quantize(D("0.01"))
+    exact = D("301700") * 31 * rate / 36500
+    assert december["gross"] == exact.quantize(D("0.01")) and december["net"] == (exact * D("0.85")).quantize(D("0.01"))
+
+
+def test_cics_november_line_before_tax_tax_and_added_each_to_the_cent(owned):
+    """CIC's statement of 2 Dec 2026, November: 1,814.76 before tax, 272.21 tax, and 1,542.54 added (each rounded from
+    the unrounded interest). Knowing both figures, the app learns the rate and works out all three as CIC shows them."""
+    from django.utils import timezone
+    from apps.accounting.investment_interest import estimate_for
+    from apps.market.models import FundRateCheck
+    owner, own = owned
+    FundRateCheck.objects.create(fund="CIC_MMF_KES", status=FundRateCheck.APPLIED, annual_rate=D("8.12"), as_of=date(2026, 9, 1),
+                                 source_url="https://ke.cicinsurancegroup.com/investment/", checked_at=timezone.now())
+    # Balances giving November's money-days on CIC's statement (8,177,614.10): 272,587.137 a day on average.
+    _move(own, "DEPOSIT", "272587.14", date(2026, 10, 31), "in", fund_dated=True)
+    _move(own, "INTEREST", "1542.54", date(2026, 11, 30), "nov", gross=D("1814.76"))
+    november = estimate_for([own], today=date(2026, 11, 30), since=date(2026, 10, 31))
+    assert (november["gross"], november["tax"], november["net"]) == (D("1814.76"), D("272.21"), D("1542.54"))

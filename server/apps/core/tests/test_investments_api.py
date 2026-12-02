@@ -373,11 +373,11 @@ def test_interest_is_estimated_daily_and_added_after_tax_at_each_month_end(shop)
     days = (month_end - start).days
     gross = D("100000") * D("0.12") / 365 * days
     assert (first["since"], first["days"], first["rate"]) == (start, days, D("12.000"))
-    # As the fund works it out: the month's interest rounded to the cent, then 15% tax on that, rounded to the cent.
+    # As the fund works it out: before tax, tax and after tax each rounded to the cent from the unrounded interest.
     cent = D("0.01")
     month1 = gross.quantize(cent)
-    net1 = month1 - (month1 * D("0.15")).quantize(cent)
-    assert first["gross"] == month1 and first["tax"] == (month1 * D("0.15")).quantize(cent) and first["net"] == net1
+    net1 = (gross * D("0.85")).quantize(cent)
+    assert first["gross"] == month1 and first["tax"] == (gross * D("0.15")).quantize(cent) and first["net"] == net1
     assert first["value"] == D("100000") + first["net"]
     # Ten days into the next month: the first month's interest, after tax, now earns interest too, at the new rate.
     later = _estimate(org, mmf, next_month + timedelta(days=9))

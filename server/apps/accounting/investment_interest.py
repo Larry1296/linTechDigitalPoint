@@ -104,14 +104,17 @@ def last_check(investment, today=None, live=None):
     return min(since, today)
 
 
-# How a fund works interest out, as its statements show (CIC, Aug-Nov 2026): every day's closing balance earns the
-# yearly rate ÷ 365; the month's interest is rounded to the cent once, at the month end; the withholding tax is that
-# interest × the tax rate, rounded to the cent; the rest is added to the account and earns from the next day.
+# How a fund works interest out, as its statements show (CIC, Jul-Nov 2026): every day's closing balance earns the
+# yearly rate ÷ 365; at the month end the interest before tax, the withholding tax on it and what is added to the account
+# after tax are each rounded to the cent from the unrounded interest, so the three need not add up (November 2026: 1,814.76
+# less 272.21 is shown, 1,542.54 was added). What is added earns from the next day.
 
 def _month_interest(rate_days, tax_rate):
-    """(gross, tax) for a month from the sum of each day's balance × its yearly rate (in %)."""
-    gross = (rate_days / 100 / 365).quantize(CENT)
-    return gross, (gross * Decimal(tax_rate) / 100).quantize(CENT)
+    """(gross, tax, net) for a month from the sum of each day's balance × its yearly rate (in %), each rounded to the
+    cent as the fund rounds them."""
+    exact = rate_days / 100 / 365
+    tax = Decimal(str(tax_rate)) / 100
+    return exact.quantize(CENT), (exact * tax).quantize(CENT), (exact * (1 - tax)).quantize(CENT)
 
 
 def _easter(year):
@@ -174,24 +177,27 @@ def _month_end(day):
     return day.day == calendar.monthrange(day.year, day.month)[1]
 
 
-RATE = Decimal("0.000001")
+RATE = Decimal("0.0000001")
 
 
 def paid_months(accounts, live=None):
     """{first day of a month: the yearly rate (in %) the fund paid for it}, learned exactly from the interest recorded at
-    each month end on the whole real account: what it paid before tax ÷ the month's money-days × 365. CIC paid 8.0999%
-    for October 2026 and 8.1031% for November (its page said 8.12%), a little different each month, so each month is
-    learned from what it paid rather than from a rule. A month whose learned rate is far from any sensible rate (a
-    record missing) is left out."""
+    each month end on the whole real account: what it paid before tax ÷ the month's money-days × 365. CIC paid 8.10%
+    for October and November 2026 while its page said 8.12%; a month is learned from what it paid, not from a rule.
+    The interest before tax is known to a fraction of a cent from both figures the statement gives: the interest
+    before tax (gross, rounded) and what was added after tax (rounded). A month whose learned rate is far from any
+    sensible rate (a record missing) is left out."""
     if not accounts:
         return {}
     live = live if live is not None else _live_of(accounts)
     keep = 1 - Decimal(str(accounts[0].tax_rate)) / 100
     fund = accounts[0].fund
-    earned = {}
+    earned, shown, known = {}, {}, {}
     for m in live:
         if m.kind == InvestmentMovement.INTEREST and _month_end(m.occurred_on):
             earned[m.occurred_on] = earned.get(m.occurred_on, ZERO) + m.amount
+            shown[m.occurred_on] = shown.get(m.occurred_on, ZERO) + (m.gross or ZERO)
+            known[m.occurred_on] = known.get(m.occurred_on, True) and m.gross is not None
     if not earned or not keep:
         return {}
     dated = [(counts_from(m, fund), SIGN[m.kind] * m.amount) for m in live]
@@ -203,7 +209,12 @@ def paid_months(accounts, live=None):
             balance_days += max(held, ZERO)
             day += timedelta(days=1)
         if balance_days:
-            paid = (net / keep * 36500 / balance_days).quantize(RATE)
+            half = Decimal("0.005")
+            low, high = (net - half) / keep, (net + half) / keep
+            if known.get(end):
+                low, high = max(low, shown[end] - half), min(high, shown[end] + half)
+            exact = (low + high) / 2 if low < high else net / keep
+            paid = (exact * 36500 / balance_days).quantize(RATE)
             if Decimal("0.5") <= paid <= Decimal("40"):
                 months[end.replace(day=1)] = paid
     return months
@@ -282,7 +293,7 @@ def estimate_for(accounts, today=None, since=None):
             balance += SIGN[m.kind] * m.amount
         else:
             changes[on] = changes.get(on, ZERO) + SIGN[m.kind] * m.amount
-    gross = tax = credited = rate_days = ZERO
+    gross = tax = net = credited = rate_days = ZERO
     day = since
     while day < today:
         day += timedelta(days=1)
@@ -290,13 +301,13 @@ def estimate_for(accounts, today=None, since=None):
         if balance + credited > 0:
             rate_days += (balance + credited) * _rate_for(rates, day)
         if _month_end(day):
-            month_gross, month_tax = _month_interest(rate_days, tax_rate)
-            gross, tax, credited, rate_days = gross + month_gross, tax + month_tax, credited + month_gross - month_tax, ZERO
-    month_gross, month_tax = _month_interest(rate_days, tax_rate)
-    gross, tax = gross + month_gross, tax + month_tax
+            month = _month_interest(rate_days, tax_rate)
+            gross, tax, net, credited, rate_days = gross + month[0], tax + month[1], net + month[2], credited + month[2], ZERO
+    month = _month_interest(rate_days, tax_rate)
+    gross, tax, net = gross + month[0], tax + month[1], net + month[2]
     held = sum((value(a) for a in accounts), ZERO)
     return {"since": since, "days": (today - since).days, "rate": _rate_for(rates, today).quantize(Decimal("0.001")), "gross": gross,
-            "tax": tax, "net": gross - tax, "value": (held + gross - tax).quantize(CENT)}
+            "tax": tax, "net": net, "value": (held + net).quantize(CENT)}
 
 
 def estimate(investment, today=None):
@@ -348,10 +359,10 @@ def day_by_day(investment, today=None):
         else:
             if earning + credited > 0:
                 rate_days += (earning + credited) * rate
-            month_gross, month_tax = _month_interest(rate_days, tax_rate)
-            worth = recorded + done + month_gross - month_tax
+            month_net = _month_interest(rate_days, tax_rate)[2]
+            worth = recorded + done + month_net
             if _month_end(day):
-                done, credited, rate_days = done + month_gross - month_tax, credited + month_gross - month_tax, ZERO
+                done, credited, rate_days = done + month_net, credited + month_net, ZERO
         rows.append({"date": day, "rate": rate.quantize(Decimal("0.001")), "invested": invested, "moved": moved, "interest": worth - before - moved,
                      "statement": day in checks, "interest_so_far": worth - invested, "value": worth})
         day += timedelta(days=1)

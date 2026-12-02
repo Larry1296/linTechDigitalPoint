@@ -336,6 +336,9 @@ class InvestmentMovement(TenantModel):
     # True when occurred_on is the day the fund itself shows (taken from its statement), not the day the money was sent:
     # the fund starts counting a deposit on its own day (see investment_interest.counts_from).
     fund_dated = models.BooleanField(default=False)
+    # Interest only: what the fund's statement shows before withholding tax (its part of it, when the interest is shared
+    # between accounts); amount is what was added to the account after tax.
+    gross = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     branch = models.ForeignKey('core.Store', null=True, blank=True, on_delete=models.PROTECT, editable=False)
     idempotency_key = models.CharField(max_length=100)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)

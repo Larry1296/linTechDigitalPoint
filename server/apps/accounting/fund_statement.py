@@ -121,10 +121,11 @@ def apply(found, *, user, key):
 
 
 @transaction.atomic
-def recount_interest(*, investment, user, balance, month_end, read_on, key):
+def recount_interest(*, investment, user, balance, month_end, read_on, key, gross=None, reference=""):
     """The interest the fund credited at month_end, worked out again now the records carry the fund's dates: the
     interest already recorded for that day on the real account is undone and the fund's balance (as its app showed
-    it on read_on, less anything put in or taken out after month_end) is shared out again by whose money earned it."""
+    it on read_on, less anything put in or taken out after month_end) is shared out again by whose money earned it.
+    gross: the interest before tax the statement shows, shared the same way; reference: the statement's number for it."""
     from .investments import app_balance, record_statement, same_fund_account, undo, value_on
     lock_business()
     accounts = same_fund_account(investment)
@@ -132,10 +133,18 @@ def recount_interest(*, investment, user, balance, month_end, read_on, key):
                                                     kind__in=[InvestmentMovement.INTEREST, InvestmentMovement.FEE]):
         undo(movement=earned, user=user, reason="Worked out again from the fund's statement dates")
     seen = app_balance(investment, balance, today=month_end)
-    note = f"The fund's app showed {balance:,.2f} on {read_on:%d %b %Y}; shared again after the statement to {month_end:%d %b %Y}"
+    note = f"The fund showed {balance:,.2f} on {read_on:%d %b %Y}; shared by whose money earned it"
+    shares_of_gross, left = {}, Decimal(gross) if gross is not None else None
+    for n, part in enumerate(seen["parts"]):
+        if left is None:
+            break
+        last = n == len(seen["parts"]) - 1
+        shares_of_gross[part["investment"]] = left if last else (Decimal(gross) * part["amount"] / seen["interest"]).quantize(Decimal("0.01"))
+        left -= 0 if last else shares_of_gross[part["investment"]]
     for part in seen["parts"]:
         account = Investment.objects.get(pk=part["investment"])
         guess = {"net": part["predicted"], "since": seen["since"]} if part.get("predicted") is not None else None
         record_statement(investment=account, user=user, key=f"{key}:{account.pk}", balance=value_on(account, month_end) + part["amount"],
-                         occurred_on=month_end, note=note, predicted=guess)
+                         occurred_on=month_end, note=note, predicted=guess, gross=shares_of_gross.get(part["investment"]),
+                         reference=reference)
     return seen

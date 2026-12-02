@@ -435,7 +435,8 @@ def month_end(day):
 
 
 @transaction.atomic
-def record_statement(*, investment, user, key, balance=None, interest=None, occurred_on=None, note="", predicted=None):
+def record_statement(*, investment, user, key, balance=None, interest=None, occurred_on=None, note="", predicted=None, gross=None,
+                     reference=""):
     """What a statement shows, given either way:
     - balance: the balance on the statement's date. Compared with what the app expects held that day (money put in or
       taken out after the date does not count), the difference is interest (or fees, if lower).
@@ -484,6 +485,7 @@ def record_statement(*, investment, user, key, balance=None, interest=None, occu
                                                  note=str(note or "").strip(), statement_balance=balance, branch=resolve_branch(),
                                                  predicted_interest=guess["net"] if guess else None,
                                                  predicted_since=guess["since"] if guess else None,
+                                                 gross=gross if kind == InvestmentMovement.INTEREST else None, reference=str(reference or "")[:120],
                                                  idempotency_key=key, created_by=user)
     words = f"{'Interest earned on' if kind == InvestmentMovement.INTEREST else 'Fees or loss on'} {investment.name}"
     audit(movement, user, f"{words}: {amount} (statement {balance} on {day})")
@@ -520,7 +522,10 @@ def app_balance(investment, balance, today=None):
     expected = sum((value_on(a, today) for a in accounts), Decimal("0"))
     interest = balance - expected
     day = today if today == month_end(today) else today.replace(day=1) - timedelta(days=1)
-    earned = [m.occurred_on for a in accounts for m in _live(a).filter(kind__in=[InvestmentMovement.INTEREST, InvestmentMovement.FEE])]
+    # The month starts after the last interest before it (interest recorded for a later month does not count, so a
+    # past month can be shared out again).
+    earned = [m.occurred_on for a in accounts for m in _live(a).filter(kind__in=[InvestmentMovement.INTEREST, InvestmentMovement.FEE],
+                                                                       occurred_on__lt=day)]
     since = max(earned) if earned else min((m.occurred_on for a in accounts for m in _live(a)), default=day)
     since = min(since, day)
     # Money-days of each side over the month the interest is for (it is added only at month end, so within the month
