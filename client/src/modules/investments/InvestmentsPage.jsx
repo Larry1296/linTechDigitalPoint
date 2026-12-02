@@ -1,3 +1,4 @@
+import { BusinessWorth } from "../admin/BusinessWorth";
 import { Pager, usePages } from "../../components/Pager";
 import { NotInvested } from "./NotInvested";
 import { CommissionReminder } from "./InvestmentReminder";
@@ -1101,6 +1102,8 @@ export function InvestmentsPage() {
         {data.business_in_places != null && <NotInvested total={data.business_in_places}
           places={(data.business_places || []).map((place) => ({ label: place.label, amount: place.expected }))} split={split} money={money} />}
       </div>
+      {/* What the business is worth, in its own card: its stock, what the M-Pesa agency holds, its money and what it is owed. */}
+      {data.business_worth && <div className="investWorth"><BusinessWorth worth={data.business_worth} money={money} /></div>}
       {Number(data.shop_value) > 0 && <BusinessSources total={data.shop_value} breakdown={data.business_breakdown} />}
       {due.length > 0 && <section className="investReminder" role="status" aria-label="Monthly check due">
         <div>

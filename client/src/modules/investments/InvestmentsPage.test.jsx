@@ -583,3 +583,14 @@ it("shows only the business's money invested or to invest, never the M-Pesa agen
   expect(card).toHaveTextContent("The M-Pesa agency's float and cash are not here");
   expect(screen.queryByRole("article", { name: "All the business's money" })).toBeNull();
 });
+
+it("shows what the business is worth in its own card, the M-Pesa agency on its own line", async () => {
+  api.mockImplementation(async () => ({ ...listing(mmf), business_worth: { net_worth: "184168.03", owns: "184168.03", owes: "0", left_out: [], groups: [
+    { key: "stock", side: "OWNS", amount: "136260.05", items: [] },
+    { key: "agency", side: "OWNS", amount: "14872.00", items: [{ label: "Agency", amount: "14872.00", cash: "8675.00", float: "6197.00" }] },
+    { key: "investments", side: "OWNS", amount: "32985.98", items: [] }] } }));
+  render(<InvestmentsPage />);
+  const card = await screen.findByRole("region", { name: "What the business is worth" });
+  expect(card).toHaveTextContent("KSh 184,168.03");
+  expect(within(card).getByText("What the M-Pesa agency holds").closest("div")).toHaveTextContent("Float KSh 6,197 + cash KSh 8,675");
+});

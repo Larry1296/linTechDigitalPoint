@@ -116,6 +116,7 @@ class InvestmentsView(APIView):
         each = business_places()
         in_places = sum((row["expected"] for row in each), Decimal("0"))
         from apps.tenancy.permissions import has_business_permission
+        from .net_worth import business_worth
         whole = has_business_permission(request.user, "accounting.view_moneycheck")
         commission = kept_in_agency()
         shop_value = sum((r["shop_value"] for r in rows), Decimal("0"))
@@ -126,6 +127,9 @@ class InvestmentsView(APIView):
                          # and float run the agency and cannot be invested, so they show on the dashboard only.
                          "business_money_to_invest": {"total": shop_value + in_places + kept, "in_investments": shop_value,
                                                       "in_places": in_places, "commission": kept} if whole else None,
+                         # What the business is worth, in its own card: its stock, what the M-Pesa agency holds, its money
+                         # and what it is owed, less what it owes (the dashboard's figure).
+                         "business_worth": business_worth() if whole and has_business_permission(request.user, "accounting.view_profit") else None,
                          # The business's money the app expects in its drawer, till, bank and other money, not in investments.
                          "business_in_places": in_places,
                          "business_places": each,

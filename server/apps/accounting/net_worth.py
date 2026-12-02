@@ -139,3 +139,21 @@ def history(days=180):
     since = timezone.localdate() - timedelta(days=days)
     return [{"date": s.date, "owns": s.owns, "owes": s.owes, "net_worth": s.net_worth}
             for s in NetWorthSnapshot.objects.filter(date__gte=since).order_by("date")]
+
+
+def business_worth():
+    """The business's worth now, worked out on its own (for pages other than the dashboard, which passes its figures to
+    snapshot()): stock on the shelves at what it cost, what customers owe for sales, and what is owed to suppliers, the
+    same figures the dashboard uses. Not kept as the day's copy."""
+    from django.db.models import DecimalField, ExpressionWrapper, F
+    from apps.catalog.models import ProductVariant
+    from apps.inventory.models import StockBalance
+    from .services import purchase_outstanding
+    from .models import SupplierPurchase
+    from .statements import receivables
+    variants = ProductVariant.objects.filter(active=True, product__active=True, product__product_type="STOCK_ITEM")
+    stock = StockBalance.objects.filter(lot__variant__in=variants).aggregate(
+        v=Sum(ExpressionWrapper(F("quantity") * F("lot__unit_cost"), output_field=DecimalField())))["v"] or ZERO
+    owed_to_us = sum((row["owed"] for row in receivables()), ZERO)
+    owed_by_us = sum((max(purchase_outstanding(p), ZERO) for p in SupplierPurchase.objects.filter(receipt__isnull=False)), ZERO)
+    return snapshot(stock=stock.quantize(Decimal("0.01")), receivables=owed_to_us, payables=owed_by_us, save=False)

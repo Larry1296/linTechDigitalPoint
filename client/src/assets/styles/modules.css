@@ -3767,3 +3767,4 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
 .businessWorthTotal strong { font-size: 26px; font-variant-numeric: tabular-nums; }
 .businessWorth dt small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
 .businessWorth dd.negative, .businessWorthTotal .negative { color: var(--danger, #b42318); }
+.investWorth { max-width: 560px; margin: 0 0 20px; }
