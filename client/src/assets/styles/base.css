@@ -122,6 +122,8 @@ body {
 /* Scrolling glides on every page (jumps to a section, "back to top", a form brought into view), except for people who
    asked their device for less motion. In the workspace a jump stops below the sticky top bar instead of under it. */
 html { scroll-behavior: smooth; }
+/* Once the app has started its theme decides the page's background (index.html paints the device's until then). */
+html { background: var(--bg); }
 html:has(.workspaceTopbar) { scroll-padding-top: calc(var(--workspace-topbar-height) + 12px); }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 

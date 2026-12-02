@@ -34,7 +34,19 @@
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"DukaFlow","url":"https://dukaflow.co.ke/","logo":"https://dukaflow.co.ke/logo.png","contactPoint":{"@type":"ContactPoint","contactType":"customer support","url":"https://dukaflow.co.ke/contact/","areaServed":"KE","availableLanguage":"en"}}</script>
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"DukaFlow","url":"https://dukaflow.co.ke/","applicationCategory":"BusinessApplication","operatingSystem":"Web","description":"DukaFlow is a POS system for Kenyan shops: M-Pesa payments, duka stock management, M-Pesa agent records and customer credit (deni). First month free.","areaServed":{"@type":"Country","name":"Kenya"},"offers":[{"@type":"Offer","name":"First month free","price":"0","priceCurrency":"KES","description":"The first month is free on the plan you choose."},{"@type":"Offer","name":"Basic","price":"500","priceCurrency":"KES","priceSpecification":{"@type":"UnitPriceSpecification","price":"500","priceCurrency":"KES","unitText":"MONTH"}},{"@type":"Offer","name":"Pro","price":"1000","priceCurrency":"KES","priceSpecification":{"@type":"UnitPriceSpecification","price":"1000","priceCurrency":"KES","unitText":"MONTH"}}]}</script>
     <!-- /head-extra -->
+    <script>
+      // While the app starts, a browser shows the app's own background and not the text below (it is for search engines
+      // and link previews, which read the HTML as it is). If the app has not started after 8 seconds, the text comes back.
+      document.documentElement.classList.add("booting");
+      // The theme the app will choose (the device's light or dark), set before anything paints.
+      document.documentElement.dataset.theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      setTimeout(function () { document.documentElement.classList.remove("booting"); }, 8000);
+    </script>
     <style>
+      /* The app's own background from the first frame, light or dark as the device is set, so a reload never flashes white. */
+      html { background: #f4f7fc; color-scheme: light dark; }
+      @media (prefers-color-scheme: dark) { html { background: #06101f; } .pageText { color: #edf5ff; } }
+      .booting .pageText { visibility: hidden; }
       /* Shown only until the app starts (or to visitors without JavaScript); React replaces it. */
       .pageText { max-width: 720px; margin: 0 auto; padding: 48px 16px; font: 16px/1.6 system-ui, sans-serif; color: #0f172a; }
       .pageText h1 { font-size: 28px; line-height: 1.25; margin: 0 0 16px; }    </style>
