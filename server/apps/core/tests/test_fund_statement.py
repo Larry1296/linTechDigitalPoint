@@ -91,7 +91,7 @@ def test_the_prediction_is_cics_own_interest_to_the_cent(owned):
     """CIC paid 1,071.86 (tax 160.78, so 911.08) for October 2026 at 8.10% while its page said 8.12%: the app learns the
     rate CIC pays from the interest recorded and works the month out as CIC does, to the cent."""
     from django.utils import timezone
-    from apps.accounting.investment_interest import estimate_for, paid_gap
+    from apps.accounting.investment_interest import estimate_for, paid_gap, paid_months
     from apps.market.models import FundRateCheck
     owner, own = owned
     FundRateCheck.objects.create(fund="CIC_MMF_KES", status=FundRateCheck.APPLIED, annual_rate=D("8.12"), as_of=date(2026, 9, 1),
@@ -101,7 +101,8 @@ def test_the_prediction_is_cics_own_interest_to_the_cent(owned):
         kind = "DEPOSIT" if not amount.startswith("-") else "WITHDRAWAL"
         _move(own, kind, amount.lstrip("-"), date(2026, 10, day), f"oct-{n}", fund_dated=True)
     _move(own, "INTEREST", "911.08", date(2026, 10, 31), "oct-interest")
-    assert paid_gap([own]) == D("-0.02")
+    # October's rate, learned exactly from what CIC paid; December onwards earns the page's rate moved by the same gap.
+    assert paid_months([own]) == {date(2026, 10, 1): D("8.100025")} and paid_gap([own]) == D("-0.019975")
     october = estimate_for([own], today=date(2026, 10, 31), since=date(2026, 9, 30))
     assert (october["rate"], october["gross"], october["tax"], october["net"]) == (D("8.10"), D("1071.86"), D("160.78"), D("911.08"))
 
@@ -113,3 +114,22 @@ def test_cic_has_money_from_the_next_working_day():
     assert next_working_day(date(2026, 11, 30)) == date(2026, 12, 1)
     assert next_working_day(date(2026, 12, 24)) == date(2026, 12, 28)  # Christmas Friday, Boxing Day Saturday
     assert next_working_day(date(2027, 3, 25)) == date(2027, 3, 30)  # Good Friday and Easter Monday
+
+
+def test_each_month_earns_the_rate_cic_paid_for_it_and_the_next_the_last_one_learned(owned):
+    """November 2026: CIC added 1,543.14 (8.1031%, though October was 8.0999%): November is worked out at its own rate to
+    the cent, and December is predicted at it, as no rule on the statement explains the difference."""
+    from django.utils import timezone
+    from apps.accounting.investment_interest import estimate_for, paid_months
+    from apps.market.models import FundRateCheck
+    owner, own = owned
+    FundRateCheck.objects.create(fund="CIC_MMF_KES", status=FundRateCheck.APPLIED, annual_rate=D("8.12"), as_of=date(2026, 9, 1),
+                                 source_url="https://ke.cicinsurancegroup.com/investment/", checked_at=timezone.now())
+    _move(own, "DEPOSIT", "300000", date(2026, 10, 31), "in", fund_dated=True)
+    _move(own, "INTEREST", "1700.00", date(2026, 11, 30), "nov")
+    rate = paid_months([own])[date(2026, 11, 1)]
+    november = estimate_for([own], today=date(2026, 11, 30), since=date(2026, 10, 31))
+    assert november["net"] == D("1700.00") and rate == D("8.111111")
+    december = estimate_for([own], today=date(2026, 12, 31), since=date(2026, 11, 30))
+    gross = (D("301700") * 31 * rate / 36500).quantize(D("0.01"))
+    assert december["gross"] == gross and december["net"] == gross - (gross * D("0.15")).quantize(D("0.01"))

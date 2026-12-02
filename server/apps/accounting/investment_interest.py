@@ -33,7 +33,7 @@ def rate_now(investment, today=None):
     """The yearly rate the money earns today, or None: for an account that follows a fund, the fund's published rate moved
     by the gap its last statement showed (paid_gap)."""
     rates = paid_timeline([investment])
-    return _rate_for(rates, today or timezone.localdate()) if rates else None
+    return _rate_for(rates, today or timezone.localdate()).quantize(Decimal("0.001")) if rates else None
 
 
 def due(investment, today=None):
@@ -174,47 +174,84 @@ def _month_end(day):
     return day.day == calendar.monthrange(day.year, day.month)[1]
 
 
+RATE = Decimal("0.000001")
+
+
+def paid_months(accounts, live=None):
+    """{first day of a month: the yearly rate (in %) the fund paid for it}, learned exactly from the interest recorded at
+    each month end on the whole real account: what it paid before tax ÷ the month's money-days × 365. CIC paid 8.0999%
+    for October 2026 and 8.1031% for November (its page said 8.12%), a little different each month, so each month is
+    learned from what it paid rather than from a rule. A month whose learned rate is far from any sensible rate (a
+    record missing) is left out."""
+    if not accounts:
+        return {}
+    live = live if live is not None else _live_of(accounts)
+    keep = 1 - Decimal(str(accounts[0].tax_rate)) / 100
+    fund = accounts[0].fund
+    earned = {}
+    for m in live:
+        if m.kind == InvestmentMovement.INTEREST and _month_end(m.occurred_on):
+            earned[m.occurred_on] = earned.get(m.occurred_on, ZERO) + m.amount
+    if not earned or not keep:
+        return {}
+    dated = [(counts_from(m, fund), SIGN[m.kind] * m.amount) for m in live]
+    months = {}
+    for end, net in earned.items():
+        day, balance_days = end.replace(day=1), ZERO
+        while day <= end:
+            held = sum((amount for on, amount in dated if on <= day), ZERO)
+            balance_days += max(held, ZERO)
+            day += timedelta(days=1)
+        if balance_days:
+            paid = (net / keep * 36500 / balance_days).quantize(RATE)
+            if Decimal("0.5") <= paid <= Decimal("40"):
+                months[end.replace(day=1)] = paid
+    return months
+
+
 def paid_gap(accounts, live=None):
-    """How far the rate the fund paid at its last month end was from the rate it published, in points (CIC paid 8.10%
-    while its page said 8.12%: -0.02). Worked out from the interest recorded for that month on the whole real account;
-    0 when there is none yet, the account follows no fund, or the gap is too large to be the fund's (a record missing)."""
+    """How far the rate the fund paid for its last learned month was from the rate it published then, in points (CIC
+    paid 8.1031% for November 2026 while its page said 8.12%: -0.0169). 0 when nothing is learned yet, the account
+    follows no fund, or the gap is too large to be the fund's."""
     if not accounts or not accounts[0].fund:
         return ZERO
     from .fund_rates import history
-    published = [(day, rate) for day, rate in history(accounts[0].fund)]
-    live = live if live is not None else _live_of(accounts)
-    earned = [m for m in live if m.kind == InvestmentMovement.INTEREST and _month_end(m.occurred_on)]
-    if not published or not earned:
+    published = history(accounts[0].fund)
+    months = paid_months(accounts, live)
+    if not published or not months:
         return ZERO
-    end = max(m.occurred_on for m in earned)
-    net = sum((m.amount for m in earned if m.occurred_on == end), ZERO)
-    keep = 1 - Decimal(str(accounts[0].tax_rate)) / 100
-    fund = accounts[0].fund
-    dated = [(counts_from(m, fund), SIGN[m.kind] * m.amount, m) for m in live]
-    day, balance_days, rate_days = end.replace(day=1), ZERO, ZERO
-    while day <= end:
-        held = sum((amount for on, amount, m in dated if on <= day and not (m.kind == InvestmentMovement.INTEREST and m.occurred_on == end)), ZERO)
-        if held > 0:
-            balance_days += held
-            rate_days += held * _rate_for(published, day)
-        day += timedelta(days=1)
-    if not balance_days or not keep:
-        return ZERO
-    paid = net / keep * 36500 / balance_days
-    gap = (paid - rate_days / balance_days).quantize(CENT)
+    last = max(months)
+    end = last.replace(day=calendar.monthrange(last.year, last.month)[1])
+    days = [last + timedelta(days=n) for n in range((end - last).days + 1)]
+    shown = sum((_rate_for(published, day) for day in days), ZERO) / len(days)
+    gap = (months[last] - shown).quantize(RATE)
     return gap if abs(gap) <= Decimal("0.5") else ZERO
 
 
 def paid_timeline(accounts, live=None):
-    """[(from_date, yearly rate)] the money earns: the published rates moved by the gap the fund's last statement showed."""
+    """[(from_date, yearly rate)] the money earns. A month whose interest is recorded earns the rate the fund paid for
+    it (paid_months); any other day earns the published rate moved by the gap of the last learned month (paid_gap)."""
     rates = timeline(accounts[0]) if accounts else []
     if not rates:
         return []
     from .investments import same_fund_account
     whole = same_fund_account(accounts[0])
-    # The gap is the real account's: the fund pays on all of it, however the app splits it into accounts.
-    gap = paid_gap(whole, live if [a.pk for a in whole] == [a.pk for a in accounts] else None)
-    return [(day, rate + gap) for day, rate in rates]
+    # Learned on the real account: the fund pays on all of it, however the app splits it into accounts.
+    shared = live if [a.pk for a in whole] == [a.pk for a in accounts] else None
+    months = paid_months(whole, shared) if whole[0].fund else {}
+    gap = paid_gap(whole, shared)
+    if not months:
+        return [(day, rate + gap) for day, rate in rates]
+
+    def learned(day):
+        return day.replace(day=1) in months
+    points = [(day, rate + gap) for day, rate in rates if not learned(day)]
+    for first, paid in months.items():
+        points.append((first, paid))
+        after = (first + timedelta(days=32)).replace(day=1)
+        if after not in months:
+            points.append((after, _rate_for(rates, after) + gap))
+    return sorted(points, key=lambda point: point[0])
 
 
 def _joint_since(accounts, live, today):
@@ -258,7 +295,7 @@ def estimate_for(accounts, today=None, since=None):
     month_gross, month_tax = _month_interest(rate_days, tax_rate)
     gross, tax = gross + month_gross, tax + month_tax
     held = sum((value(a) for a in accounts), ZERO)
-    return {"since": since, "days": (today - since).days, "rate": _rate_for(rates, today), "gross": gross,
+    return {"since": since, "days": (today - since).days, "rate": _rate_for(rates, today).quantize(Decimal("0.001")), "gross": gross,
             "tax": tax, "net": gross - tax, "value": (held + gross - tax).quantize(CENT)}
 
 
@@ -315,7 +352,7 @@ def day_by_day(investment, today=None):
             worth = recorded + done + month_gross - month_tax
             if _month_end(day):
                 done, credited, rate_days = done + month_gross - month_tax, credited + month_gross - month_tax, ZERO
-        rows.append({"date": day, "rate": rate, "invested": invested, "moved": moved, "interest": worth - before - moved,
+        rows.append({"date": day, "rate": rate.quantize(Decimal("0.001")), "invested": invested, "moved": moved, "interest": worth - before - moved,
                      "statement": day in checks, "interest_so_far": worth - invested, "value": worth})
         day += timedelta(days=1)
     return rows[::-1]
