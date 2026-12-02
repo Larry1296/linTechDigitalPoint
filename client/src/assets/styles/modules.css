@@ -120,6 +120,46 @@ label:where(:has(> input[type="radio"])) {
     transform: rotate(360deg);
   }
 }
+/* Page loading: a heartbeat line sweeping across the middle, two beats a sweep (~75 a minute). */
+.heartbeat {
+  width: min(420px, 78%);
+  height: 64px;
+  overflow: visible;
+}
+.heartbeat path {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.heartbeatBase {
+  stroke: var(--line);
+  opacity: 0.7;
+}
+.heartbeatTrace {
+  stroke: var(--primary);
+  stroke-dasharray: 26 100;
+  stroke-dashoffset: 26;
+  filter: drop-shadow(0 0 4px var(--primary));
+  animation: heartbeatSweep 1.6s linear infinite;
+}
+@keyframes heartbeatSweep {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+.heartbeatLabel {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .heartbeatTrace {
+    animation: none;
+    stroke-dasharray: none;
+    filter: none;
+  }
+}
 .error,
 .formError {
   @apply tw:[color:#c43b3b];
