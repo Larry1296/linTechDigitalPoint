@@ -2,7 +2,7 @@ import { ThemePicker } from "../../components/ThemePicker";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
-import { FAQS, PUBLIC_PAGES, sectionOf } from "../../seo/publicPages";
+import { FAQS, TAB_TITLE, sectionOf } from "../../seo/publicPages";
 import { ArrowDownRight, ArrowUpRight, Boxes, MessageCircle, Building2, ChartNoAxesCombined, CircleCheck, LogIn, Menu, ReceiptText, ShieldCheck, Store, UserPlus, Users, Wrench, X } from "lucide-react";
 import { usePlatform } from "./PlatformContext";
 import { PlatformLogo } from "../../components/Brand";
@@ -116,10 +116,8 @@ function useScrollToSection() {
   const reduced = usePrefersReducedMotion();
   const first = useRef(true);
   useEffect(() => {
-    // Moving between the public pages keeps the tab's title the page's own, as its HTML gives it.
-    const path = pathname.replace(/(.)\/+$/, "$1");
-    const shown = PUBLIC_PAGES.find((one) => one.path === path);
-    if (shown) document.title = shown.title;
+    // The tab reads just "DukaFlow" on every public page, as its HTML gives it.
+    document.title = TAB_TITLE;
     const id = sectionOf(pathname);
     const instant = first.current || reduced;
     first.current = false;

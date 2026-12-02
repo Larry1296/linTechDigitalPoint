@@ -3,6 +3,8 @@
 // as its own HTML file with its own title, description and plain text (see seoPages in vite.config.js).
 // Everything said here must be true of the product: it is taken from the live plans and the home page.
 export const SITE_URL = "https://dukaflow.co.ke";
+// What every browser tab (and the installed app's window) reads.
+export const TAB_TITLE = "DukaFlow";
 
 // The questions people ask before signing up. Shown on the public page (FAQ section) and in each page's HTML, and given
 // to search engines as FAQPage structured data, so the three always say the same thing. Every answer is true of the
@@ -157,7 +159,8 @@ export function applyPage(html, page, env = {}) {
   const description = escape(page.description);
   const url = escape(pageUrl(page.path));
   const swaps = [
-    [/<title>[^<]*<\/title>/, `<title>${title}</title>`],
+    // The browser tab reads just the name; the page's own title goes to link previews (WhatsApp, Facebook, X).
+    [/<title>[^<]*<\/title>/, `<title>${TAB_TITLE}</title>`],
     [/(<meta name="description" content=")[^"]*(")/, `$1${description}$2`],
     [/(<meta property="og:url" content=")[^"]*(")/, `$1${url}$2`],
     [/(<meta property="og:title" content=")[^"]*(")/, `$1${title}$2`],
