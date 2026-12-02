@@ -45,6 +45,10 @@ def test_service_income_counts_before_running_costs_and_m_pesa_stays_out():
     parts = {part["key"]: D(str(part["amount"])) for part in summary["money"]["parts"]}
     assert (parts["starting"], parts["received"], parts["expenses"]) == (D("1000"), D("20"), D("-50"))
     assert D(str(summary["customers_owe"])) == 0
+    # The profit timeline: this month with the running total, and today against 9 am to 10 pm.
+    month = summary["months"][-1]
+    assert (D(str(month["profit"])), D(str(month["total"]))) == (D("-30"), D("-30"))
+    assert summary["pace"]["hours_total"] == 13 and summary["pace"]["hours_open"] + summary["pace"]["hours_left"] == 13
 
 
 def test_interest_earned_on_an_investment_is_not_products_sold():

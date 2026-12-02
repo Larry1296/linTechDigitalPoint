@@ -1,4 +1,5 @@
 import { BestSellers, CollectionsPanel, InShort, OwedPanels, PeriodComparison, RecentEntries } from "./AccountingPanels";
+import { ProfitTimeline } from "./ProfitTimeline";
 import { interestText, owedText, profitSum, profitText, stockText } from "./plainMoney";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
@@ -121,8 +122,6 @@ function BusinessDashboard() {
   const on = (module) => (data.enabled_modules || []).includes(module);
   const owner = data.owner_summary;
   const ever = owner?.all_time;
-  const thisMonth = owner?.this_month;
-  const lastMonth = owner?.last_month;
   // What a month's profit is made of, in a few words: what was sold less what it cost, commission, interest, spending.
   const monthParts = (month) => [
     Number(month.products || 0) && `goods ${money(month.products)} sold, cost ${money(month.cost || 0)}`,
@@ -133,22 +132,10 @@ function BusinessDashboard() {
     Number(month.expenses || 0) && `money spent ${money(month.expenses)}`,
     Number(month.owed_profit || 0) && `${money(Math.abs(month.owed_profit))} more when customers pay`,
   ].filter(Boolean).join(" · ");
-  const monthOf = (day) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const owed = data.receivables && !data.receivables.restricted ? data.receivables.outstanding : owner?.customers_owe;
   // Today's key figures first, each one a link to where it is dealt with.
   const kpis = [
-    // The dashboard brings together only each part's profit since the start; each part's money is on its own page.
-    // The same card also gives the profit earned by month (owner 2026-12-01): this month so far and last month.
-    ever?.profit != null && ["Profit so far, every part together", profitText(ever.profit, money),
-      [units.filter(unit => !unit.restricted && unit.all_time?.profit != null).map(unit => `${unit.name} ${profitText(unit.all_time.profit, money)}`).join(" · "),
-        (investing || Number(ever.interest || 0)) && `interest on investments ${money(ever.interest || 0)}`,
-        Number(ever.owed_profit || 0) > 0 && `${money(ever.owed_profit)} more when customers pay`, "money spent lowers it"].filter(Boolean).join(" · "), "/admin/reports", Number(ever.profit) < 0 ? "loss" : "profit",
-      (thisMonth?.profit != null || lastMonth?.profit != null) && <span className="dashKpiMonths">
-        {thisMonth?.profit != null && <span title={monthParts(thisMonth)}>Earned this month, {monthOf(thisMonth.month)} so far: <b>{profitText(thisMonth.profit, money)}</b>
-          {on("mpesa") ? <small> · its M-Pesa commission is added when Safaricom pays it</small> : null}</span>}
-        {lastMonth?.profit != null && <span title={monthParts(lastMonth)}>Earned last month, {monthOf(lastMonth.month)}: <b>{profitText(lastMonth.profit, money)}</b>
-          {!lastMonth.complete ? <small> · still waiting for its M-Pesa commission, paid by the 5th</small> : null}</span>}
-      </span>],
+    // Profit has its own card (ProfitTimeline): the month, the total since the start, today and every month.
     owed != null && Number(owed) > 0 && ["Customers owe you", money(owed), owedNote(data.receivables, money), "/admin/sales-history"],
     !inventory.restricted && ["Products running low", count(inventory.low_stock), `Of ${count(inventory.total_skus)} products`, "/admin/products", Number(inventory.low_stock) > 0 ? "warn" : null],
   ].filter(Boolean);
@@ -206,6 +193,7 @@ function BusinessDashboard() {
     {user?.roles?.[0] === "OWNER" && <StaffUndos />}
     {/* What came in leads, on its own row, before the profit that is left of it. */}
     <SoldSummary sold={owner?.sold} since={owner?.since} owedSales={data.receivables && !data.receivables.restricted ? data.receivables.sales_owed : null} bridge={owner?.money_bridge} money={money} />
+    <ProfitTimeline owner={owner} units={units} businessDate={data.business_date} investing={investing} money={money} mpesa={on("mpesa")} monthParts={monthParts} />
     <section className="dashKpis" aria-label="Where the business has reached">
       {kpis.map(([label, value, detail, href, tone, extra]) => {
         const body = <><span>{label}</span><strong>{value}</strong>{extra || null}<small>{detail}</small></>;

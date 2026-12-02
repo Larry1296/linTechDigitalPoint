@@ -115,6 +115,40 @@ def _last_month(rows, month, today, units, profit_visible):
     return {'month': month, 'complete': commission_in or today.day > COMMISSION_BY, **figures}
 
 
+def _open_hours():
+    """When the business opens and closes each day (owner 2026-12-02: 9 am to 10 pm), from its settings; 9 to 22 if unset."""
+    from apps.tenancy.context import organization_id
+    from apps.tenancy.models import Organization
+    settings = Organization.objects.filter(pk=organization_id()).values_list('settings', flat=True).first() or {}
+    hours = settings.get('hours') or {}
+    return int(hours.get('opens', 9)), int(hours.get('closes', 22))
+
+
+def _today_pace(now):
+    """Where today stands in the opening hours: the hours open so far and still to go, and whether the business is open."""
+    opens, closes = _open_hours()
+    hour = now.hour + now.minute / 60
+    elapsed = min(max(hour - opens, 0), closes - opens)
+    state = 'before' if hour < opens else 'closed' if hour >= closes else 'open'
+    return {'opens': opens, 'closes': closes, 'state': state, 'hours_open': round(elapsed, 2),
+            'hours_left': round(closes - opens - elapsed, 2), 'hours_total': closes - opens}
+
+
+def _months(rows, units, profit_visible):
+    """Every month since the first record, with its profit and the profit added up to the end of it."""
+    from .dashboard import accrual_totals, whole
+    if not profit_visible or not rows:
+        return []
+    month, last, total, result = min(row['date'] for row in rows).replace(day=1), timezone.localdate().replace(day=1), ZERO, []
+    while month <= last:
+        values = accrual_totals([row for row in rows if month <= row['date'] < _next_month(month)], whole(units, profit_visible))
+        total += values['profit']
+        result.append({'month': month, 'sales': values['revenue'], 'profit': values['profit'], 'interest': values['interest'],
+                       'expenses': values['expenses'], 'total': total})
+        month = _next_month(month)
+    return result
+
+
 def owner_summary(*, visible_units, profit_visible, permits, enabled=(), whole_business=False):
     from .dashboard import pnl_rows, whole
     units = [unit for unit in UNITS if unit in visible_units]
@@ -139,6 +173,9 @@ def owner_summary(*, visible_units, profit_visible, permits, enabled=(), whole_b
             # complete only after the 5th; until then it is "so far".
             'this_month': {'month': first, **_figures(in_month(first, _next_month(first)), units, profit_visible)},
             'last_month': _last_month(in_month(last_start, first), last_start, today, units, profit_visible),
+            # The profit timeline: every month and the running total, and today against the opening hours.
+            'months': _months(rows, units, profit_visible),
+            'pace': _today_pace(timezone.localtime()),
             'all_time': {**_figures(rows, units, profit_visible), 'count': sold.count(),
                          'items_sold': SaleItem.objects.filter(sale__in=sold).aggregate(v=Sum('quantity'))['v'] or ZERO},
             # What was brought in since the start, by goods, services, commission and interest, from the same rows.

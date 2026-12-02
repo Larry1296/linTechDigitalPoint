@@ -75,12 +75,12 @@ it("brings together only each part's profit and sends each part's own figures an
       { key: "MPESA", name: "M-Pesa agency", enabled: true, revenue: "0", all_time: { revenue: "700", cogs: "0", expenses: "0", profit: "700" } }] });
   render(<DashboardPage />);
   expect(await screen.findByRole("heading", { name: "Each part's own figures" })).toBeInTheDocument();
-  // The profit so far stays, with the profit earned this month and last month on the same card.
-  const card = screen.getByText("Profit so far, every part together").closest("a");
+  // The profit card: this month leads once it has profit, with the total since the start and last month under it.
+  const card = screen.getByRole("heading", { name: "Profit and how the business is doing" }).closest("section");
+  expect(card).toHaveTextContent("This month, December 2026 so farKES 300.00 profit");
   expect(card).toHaveTextContent("KES 1,100.00 profit");
   expect(card).toHaveTextContent("Services KES 400.00 profit · M-Pesa agency KES 700.00 profit");
-  expect(card).toHaveTextContent("Earned this month, December 2026 so far: KES 300.00 profit");
-  expect(card).toHaveTextContent("Earned last month, November 2026: KES 800.00 profit");
+  expect(card).toHaveTextContent("Last month, November 2026KES 800.00 profit");
   expect(card).not.toHaveTextContent("still waiting");
   expect(screen.queryByText(/Money you should/)).toBeNull();
   expect(screen.queryByText("KES 30,000.00")).toBeNull();  // the agency's money is on its own page
@@ -99,11 +99,27 @@ it("always shows investment interest in the profit when the business invests, KE
   expect(sum).toHaveTextContent("− profit still owed by customers KES 300.00 = KES 400.00 profit");
 });
 
-it("says last month is still waiting for its M-Pesa commission until it is recorded", async () => {
+it("leads with last month until this month has profit, and says it is still waiting for its M-Pesa commission", async () => {
   api.mockResolvedValue({ ...snapshot(), owner_summary: { all_time: { profit: "1100" }, money: null,
-    this_month: { month: "2026-12-01", profit: "50" }, last_month: { month: "2026-11-01", profit: "800", complete: false } } });
+    this_month: { month: "2026-12-01", profit: "0" }, last_month: { month: "2026-11-01", profit: "800", complete: false } } });
   render(<DashboardPage />);
-  const card = (await screen.findByText("Profit so far, every part together")).closest("a");
-  expect(card).toHaveTextContent("Earned last month, November 2026: KES 800.00 profit");
-  expect(card).toHaveTextContent("still waiting for its M-Pesa commission, paid by the 5th");
+  const card = (await screen.findByRole("heading", { name: "Profit and how the business is doing" })).closest("section");
+  expect(card).toHaveTextContent("Last month, November 2026KES 800.00 profit");
+  expect(card).toHaveTextContent("December 2026 has no profit yet, so last month's is shown until it does.");
+  expect(card).toHaveTextContent("Still waiting for its M-Pesa commission, paid by the 5th");
+});
+
+it("shows today against the opening hours, the month's pace and every month with the running total", async () => {
+  api.mockResolvedValue({ ...snapshot(), business_date: "2026-12-10", owner_summary: { since: "2026-10-01", all_time: { profit: "1600" }, money: null,
+    today: { profit: "400" }, pace: { opens: 9, closes: 22, state: "open", hours_open: 4, hours_left: 9, hours_total: 13 },
+    this_month: { month: "2026-12-01", profit: "1000" }, last_month: { month: "2026-11-01", profit: "500", complete: true },
+    months: [{ month: "2026-10-01", profit: "100", total: "100" }, { month: "2026-11-01", profit: "500", total: "600" }, { month: "2026-12-01", profit: "1000", total: "1600" }] } });
+  render(<DashboardPage />);
+  const card = (await screen.findByRole("heading", { name: "Profit and how the business is doing" })).closest("section");
+  expect(card).toHaveTextContent("Open since 9 am: 4 h so far, 9 h left until 10 pm.");
+  expect(card).toHaveTextContent("About KES 100.00 an hour. At this pace, about KES 1,300.00 profit by closing.");
+  expect(card).toHaveTextContent("A day this month, on averageKES 100.00");
+  expect(card).toHaveTextContent("At this pace, December 2026 ends at aboutKES 3,100.00 profit");
+  const rows = [...card.querySelectorAll("tbody tr")].map((row) => row.textContent);
+  expect(rows).toEqual(["Oct 2026KES 100.00 profitKES 100.00 profit", "Nov 2026KES 500.00 profitKES 600.00 profit", "Dec 2026 (so far)KES 1,000.00 profitKES 1,600.00 profit"]);
 });
