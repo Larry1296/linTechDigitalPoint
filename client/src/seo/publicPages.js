@@ -3,8 +3,14 @@
 // as its own HTML file with its own title, description and plain text (see seoPages in vite.config.js).
 // Everything said here must be true of the product: it is taken from the live plans and the home page.
 export const SITE_URL = "https://dukaflow.co.ke";
-// What every browser tab (and the installed app's window) reads.
+// What the browser tab (and the installed app's window) reads for people. Each page's HTML keeps its own long title,
+// and search engines and link-preview bots run the page's script too, so they are left on that long title.
 export const TAB_TITLE = "DukaFlow";
+const CRAWLER = /bot|crawl|spider|slurp|google|bing|yandex|baidu|duckduck|facebookexternalhit|whatsapp|telegram|linkedin|twitter|skype|discord|slack|embedly|lighthouse|headless/i;
+export const isCrawler = (userAgent = "") => CRAWLER.test(userAgent);
+export function tabTitle(page, userAgent = globalThis.navigator?.userAgent) {
+  return isCrawler(userAgent) ? page.title : TAB_TITLE;
+}
 
 // The questions people ask before signing up. Shown on the public page (FAQ section) and in each page's HTML, and given
 // to search engines as FAQPage structured data, so the three always say the same thing. Every answer is true of the
@@ -159,8 +165,7 @@ export function applyPage(html, page, env = {}) {
   const description = escape(page.description);
   const url = escape(pageUrl(page.path));
   const swaps = [
-    // The browser tab reads just the name; the page's own title goes to link previews (WhatsApp, Facebook, X).
-    [/<title>[^<]*<\/title>/, `<title>${TAB_TITLE}</title>`],
+    [/<title>[^<]*<\/title>/, `<title>${title}</title>`],
     [/(<meta name="description" content=")[^"]*(")/, `$1${description}$2`],
     [/(<meta property="og:url" content=")[^"]*(")/, `$1${url}$2`],
     [/(<meta property="og:title" content=")[^"]*(")/, `$1${title}$2`],

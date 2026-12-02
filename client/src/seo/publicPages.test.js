@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { cwd } from "node:process";
-import { FAQS, PUBLIC_PAGES, applyPage, llmsText, notFoundPage, pageHref, pageUrl, sectionOf, sitemapXml } from "./publicPages";
+import { FAQS, PUBLIC_PAGES, applyPage, llmsText, notFoundPage, isCrawler, pageHref, pageUrl, sectionOf, sitemapXml, tabTitle } from "./publicPages";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const html = read("../../index.html");
@@ -13,9 +13,7 @@ test("index.html carries the home page's tags exactly as the build writes them",
 
 test("each public page gets its own title, description, links and text", () => {
   const pricing = applyPage(html, PUBLIC_PAGES.find((page) => page.path === "/pricing"));
-  // The tab reads just the name; the page's own title is what link previews show.
-  expect(pricing).toContain("<title>DukaFlow</title>");
-  expect(pricing).toContain('<meta property="og:title" content="Pricing: POS &amp; Inventory Software Kenya | DukaFlow" />');
+  expect(pricing).toContain("<title>Pricing: POS &amp; Inventory Software Kenya | DukaFlow</title>");
   expect(pricing).toContain('<link rel="canonical" href="https://dukaflow.co.ke/pricing/" />');
   expect(pricing).toContain('<meta property="og:url" content="https://dukaflow.co.ke/pricing/" />');
   expect(pricing).toContain("<h1>DukaFlow pricing</h1>");
@@ -114,4 +112,14 @@ test("no link in the app points at a section page without its slash (the host wo
   const wrong = new RegExp(`(?:to|href)=["'{\`]+/(?:#)?(?:${sections})(?:["'\`#?])`);
   const offenders = files.filter((file) => wrong.test(readFileSync(file, "utf8")));
   expect(offenders).toEqual([]);
+});
+
+test("people see just DukaFlow in the tab; search engines and link previews keep the page's long title", () => {
+  const pricing = PUBLIC_PAGES.find((page) => page.path === "/pricing");
+  const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+  expect(tabTitle(pricing, chrome)).toBe("DukaFlow");
+  expect(tabTitle(pricing, "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")).toBe(pricing.title);
+  expect(tabTitle(pricing, "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; bingbot/2.0) Chrome/116.0 Safari/537.36")).toBe(pricing.title);
+  expect(tabTitle(pricing, "WhatsApp/2.23.20.0 A")).toBe(pricing.title);
+  expect(isCrawler("facebookexternalhit/1.1")).toBe(true);
 });
