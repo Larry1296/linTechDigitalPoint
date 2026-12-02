@@ -18,6 +18,7 @@ import { StockQuickSearch } from "./StockQuickSearch";
 import { SalesProfits } from "./SalesProfits";
 import { WorkDashboard } from "./WorkDashboard";
 import { StaffUndos } from "./StaffUndos";
+import { BusinessWorth } from "./BusinessWorth";
 
 // On phones tables stack row by row; each figure is labelled with its column heading so it still says what it is.
 function useColumnLabels(root) {
@@ -238,6 +239,7 @@ function BusinessDashboard() {
       </div>
 
       <aside className="dashSide" aria-label="Money and stock now">
+        {data.net_worth && <BusinessWorth worth={data.net_worth} money={money} />}
         {/* Only the parts' profit is brought together here; each part's own money, sales and costs are on its page. */}
         {units.length > 1 && <section className="dashCard"><h2>Each part's own figures</h2>
           <p className="muted">Each part keeps its own money, sales and costs on its page. Only their profit is added up here.</p>

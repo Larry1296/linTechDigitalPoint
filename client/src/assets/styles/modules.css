@@ -3761,3 +3761,9 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
 .investMade caption { text-align: left; color: var(--muted); font-size: 12px; padding-bottom: 4px; }
 .investMade th, .investMade td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
 .investMade th:first-child, .investMade td:first-child { text-align: left; overflow-wrap: anywhere; }
+
+/* What the business is worth: the total, then one line per place its value is. */
+.businessWorthTotal { margin: 0 0 8px; }
+.businessWorthTotal strong { font-size: 26px; font-variant-numeric: tabular-nums; }
+.businessWorth dt small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+.businessWorth dd.negative, .businessWorthTotal .negative { color: var(--danger, #b42318); }
