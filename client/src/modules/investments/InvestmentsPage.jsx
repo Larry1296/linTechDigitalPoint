@@ -41,14 +41,15 @@ export function MoneySplit({ split, interest }) {
   </small>;
 }
 
-// All of the business's money, the same figure as the dashboard's "The business's money now": its money kept in
-// investments, what its drawer, till and bank should hold, and the M-Pesa agency's cash and float (part of the business).
-function AllBusinessMoney({ now, money }) {
-  const parts = [[now.in_investments, "in investments"], [now.in_places, "in the drawer, till and bank, not invested yet"],
-    [now.in_agency, "in the M-Pesa agency (float and cash)"]].filter(([amount]) => Math.abs(Number(amount)) > 0.004);
-  return <article aria-label="All the business's money">
-    <span>All the business's money</span><strong>{money(now.total)}</strong>
-    <small>The same as the dashboard: {parts.length ? parts.map(([amount, where]) => `${money(amount)} ${where}`).join(" + ") : "nothing yet"}</small>
+// The business's money that is invested or can be invested: its money in investments, what its drawer, till and bank
+// hold, and M-Pesa commission still in the agency. The agency's own cash and float run the agency and cannot be
+// invested, so they are on the dashboard only (owner 2026-12-02).
+function BusinessMoneyToInvest({ figures, money }) {
+  const parts = [[figures.in_investments, "invested"], [figures.in_places, "in the drawer, till and bank, not invested yet"],
+    [figures.commission, "M-Pesa commission still in the agency"]].filter(([amount]) => Math.abs(Number(amount)) > 0.004);
+  return <article aria-label="The business's money, invested or to invest">
+    <span>The business's money, invested or to invest</span><strong>{money(figures.total)}</strong>
+    <small>{parts.length ? parts.map(([amount, where]) => `${money(amount)} ${where}`).join(" + ") : "Nothing yet"}. The M-Pesa agency's float and cash are not here: they run the agency.</small>
   </article>;
 }
 
@@ -1089,7 +1090,7 @@ export function InvestmentsPage() {
         {data.worth_today != null && Number(data.worth_today) !== Number(data.total_value) &&
           <article><span>Worth today</span><strong>{money(data.worth_today)}</strong>
             <small>+ {money(data.estimated_interest)} interest since the statement</small></article>}
-        {data.business_money_now && <AllBusinessMoney now={data.business_money_now} money={money} />}
+        {data.business_money_to_invest && <BusinessMoneyToInvest figures={data.business_money_to_invest} money={money} />}
         {Number(data.total_value) > 0 && <>
           <article><span>The business's money in investments</span><strong>{money(data.shop_value)}</strong>
             <small>From its parts, plus all interest; the lines are below</small>

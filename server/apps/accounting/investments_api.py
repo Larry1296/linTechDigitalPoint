@@ -115,19 +115,24 @@ class InvestmentsView(APIView):
         rows = [investment_row(i) for i in Investment.objects.filter(removed_at__isnull=True).prefetch_related("movements")]
         each = business_places()
         in_places = sum((row["expected"] for row in each), Decimal("0"))
-        from apps.inventory.sold_summary import money_now
         from apps.tenancy.permissions import has_business_permission
-        whole = has_business_permission(request.user, "accounting.view_moneycheck")  # as the dashboard's figure
+        whole = has_business_permission(request.user, "accounting.view_moneycheck")
+        commission = kept_in_agency()
+        shop_value = sum((r["shop_value"] for r in rows), Decimal("0"))
+        kept = sum((row["amount"] for row in commission), Decimal("0"))
         return Response({"investments": rows,
-                         # All of the business's money (places, investments, M-Pesa agency): the dashboard's figure.
-                         "business_money_now": money_now() if whole else None,
+                         # The business's money invested or that can be invested (owner 2026-12-02): in its investments, in
+                         # its drawer, till and bank, and the M-Pesa commission still in the agency. The agency's own cash
+                         # and float run the agency and cannot be invested, so they show on the dashboard only.
+                         "business_money_to_invest": {"total": shop_value + in_places + kept, "in_investments": shop_value,
+                                                      "in_places": in_places, "commission": kept} if whole else None,
                          # The business's money the app expects in its drawer, till, bank and other money, not in investments.
                          "business_in_places": in_places,
                          "business_places": each,
                          # The same money split into what the goods cost (for the business's account) and the profit (for yours).
                          "not_invested_split": split(),
                          # Commission kept in the M-Pesa agency's float or drawer: profit not invested yet either.
-                         "agency_commission": kept_in_agency(),
+                         "agency_commission": commission,
                          # All the business's money split the same way, and the part of it kept in investments.
                          "business_money_split": business_split(),
                          "from_shop": sum((r["from_shop"] for r in rows), Decimal("0")),

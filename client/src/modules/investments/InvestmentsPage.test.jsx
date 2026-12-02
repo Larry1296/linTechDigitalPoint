@@ -574,10 +574,12 @@ it("shows on the business's account how much of its money is cost of goods sold 
   expect(within(card).getByText("Of the business's money").closest("div")).toHaveTextContent("Profit KSh 5,150 with KSh 150 interest");
 });
 
-it("shows all the business's money, the dashboard's figure: investments, places and the M-Pesa agency", async () => {
-  api.mockImplementation(async () => ({ ...listing(mmf), business_money_now: { total: "30627.00", in_investments: "12150.00", in_places: "2000.00", in_agency: "16477.00" } }));
+it("shows only the business's money invested or to invest, never the M-Pesa agency's float and cash", async () => {
+  api.mockImplementation(async () => ({ ...listing(mmf), business_money_to_invest: { total: "14450.00", in_investments: "12150.00", in_places: "2000.00", commission: "300.00" } }));
   render(<InvestmentsPage />);
-  const all = await screen.findByRole("article", { name: "All the business's money" });
-  expect(all).toHaveTextContent("KSh 30,627");
-  expect(all).toHaveTextContent("The same as the dashboard: KSh 12,150 in investments + KSh 2,000 in the drawer, till and bank, not invested yet + KSh 16,477 in the M-Pesa agency (float and cash)");
+  const card = await screen.findByRole("article", { name: "The business's money, invested or to invest" });
+  expect(card).toHaveTextContent("KSh 14,450");
+  expect(card).toHaveTextContent("KSh 12,150 invested + KSh 2,000 in the drawer, till and bank, not invested yet + KSh 300 M-Pesa commission still in the agency");
+  expect(card).toHaveTextContent("The M-Pesa agency's float and cash are not here");
+  expect(screen.queryByRole("article", { name: "All the business's money" })).toBeNull();
 });
