@@ -7,6 +7,10 @@ vi.mock("../../core/auth/AuthContext", () => ({ useAuth: () => ({ user: { permis
 import { api } from "../../core/api/client";
 import { MoneyLentPage } from "./MoneyLentPage";
 
+// The payback date must not be in the past, so the tests use one a month from today.
+const ahead = new Date(Date.now() + 30 * 86400000);
+const PAYBACK = `${ahead.getFullYear()}-${String(ahead.getMonth() + 1).padStart(2, "0")}-${String(ahead.getDate()).padStart(2, "0")}`;
+
 const loan = (id, name, extra = {}) => ({ id, whose: "BUSINESS", borrower_name: name, borrower_phone: "0712345678", amount: "5000.00", method: "CASH",
   lent_on: "2026-09-01", due_date: "2026-10-15", notes: "", repaid: "0.00", outstanding: "5000.00", status: "OUTSTANDING",
   days_overdue: 0, recorded_by: "Owner", cancelled_at: null, cancel_reason: "", repayments: [], ...extra });
@@ -42,11 +46,11 @@ it("records a loan with its agreed payback date", async () => {
   const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fill("Borrower's name", "Jane Wanjiru");
   fill("Amount (KSh)", "3000");
-  fill("Agreed payback date", "2026-12-01");
+  fill("Agreed payback date", PAYBACK);
   fireEvent.click(screen.getByRole("button", { name: "Record loan" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/api/v1/accounting/loans/", expect.objectContaining({ method: "POST" })));
   const body = JSON.parse(api.mock.calls.find(([, o]) => o?.method === "POST")[1].body);
-  expect(body).toMatchObject({ borrower_name: "Jane Wanjiru", amount: "3000", method: "CASH", due_date: "2026-12-01", whose: "BUSINESS" });
+  expect(body).toMatchObject({ borrower_name: "Jane Wanjiru", amount: "3000", method: "CASH", due_date: PAYBACK, whose: "BUSINESS" });
 });
 
 it("lends the owner's own money when they say so", async () => {
@@ -56,7 +60,7 @@ it("lends the owner's own money when they say so", async () => {
   expect(screen.getByLabelText("Handed over by")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Borrower's name"), { target: { value: "Jane Wanjiru" } });
   fireEvent.change(screen.getByLabelText("Amount (KSh)"), { target: { value: "500" } });
-  fireEvent.change(screen.getByLabelText("Agreed payback date"), { target: { value: "2026-12-01" } });
+  fireEvent.change(screen.getByLabelText("Agreed payback date"), { target: { value: PAYBACK } });
   fireEvent.click(screen.getByRole("button", { name: "Record loan" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/api/v1/accounting/loans/", expect.objectContaining({ method: "POST" })));
   expect(JSON.parse(api.mock.calls.find(([, o]) => o?.method === "POST")[1].body)).toMatchObject({ whose: "OWN", amount: "500" });
