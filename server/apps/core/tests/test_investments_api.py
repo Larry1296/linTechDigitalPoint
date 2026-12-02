@@ -373,12 +373,16 @@ def test_interest_is_estimated_daily_and_added_after_tax_at_each_month_end(shop)
     days = (month_end - start).days
     gross = D("100000") * D("0.12") / 365 * days
     assert (first["since"], first["days"], first["rate"]) == (start, days, D("12.000"))
-    assert first["gross"] == gross.quantize(D("0.01")) and first["net"] == (gross * D("0.85")).quantize(D("0.01"))
+    # As the fund works it out: the month's interest rounded to the cent, then 15% tax on that, rounded to the cent.
+    cent = D("0.01")
+    month1 = gross.quantize(cent)
+    net1 = month1 - (month1 * D("0.15")).quantize(cent)
+    assert first["gross"] == month1 and first["tax"] == (month1 * D("0.15")).quantize(cent) and first["net"] == net1
     assert first["value"] == D("100000") + first["net"]
     # Ten days into the next month: the first month's interest, after tax, now earns interest too, at the new rate.
     later = _estimate(org, mmf, next_month + timedelta(days=9))
-    expected = gross + (D("100000") + gross * D("0.85")) * D("0.10") / 365 * 10
-    assert later["gross"] == expected.quantize(D("0.01")) and later["rate"] == D("10.000")
+    expected = month1 + ((D("100000") + net1) * D("0.10") / 365 * 10).quantize(cent)
+    assert later["gross"] == expected and later["rate"] == D("10.000")
     # Day by day from the day the money went in, newest first: invested, what each day added and the total after it.
     rows = _days(org, mmf, next_month + timedelta(days=9))
     today, yesterday, first = rows[0], rows[1], rows[-1]
@@ -393,9 +397,9 @@ def test_interest_is_estimated_daily_and_added_after_tax_at_each_month_end(shop)
     rows = _days(org, mmf, next_month + timedelta(days=9))
     out_day = next(r for r in rows if r["date"] == next_month + timedelta(days=5))
     assert (out_day["moved"], out_day["invested"]) == (D("-40000"), D("60000")) and rows[0]["value"] == after["value"]
-    left = D("60000") + gross * D("0.85")
-    expected = gross + (D("100000") + gross * D("0.85")) * D("0.10") / 365 * 5 + left * D("0.10") / 365 * 5
-    assert after["gross"] == expected.quantize(D("0.01")) and after["value"] == D("60000") + after["net"]
+    left = D("60000") + net1
+    expected = month1 + ((D("100000") + net1) * D("0.10") / 365 * 5 + left * D("0.10") / 365 * 5).quantize(cent)
+    assert after["gross"] == expected and after["value"] == D("60000") + after["net"]
     # A statement: that day takes the statement's figure and the days after build on it, still ending at the estimate.
     client.post(f"/api/v1/accounting/investments/{mmf}/statement/", {"balance": "61000", "idempotency_key": "st",
                 "occurred_on": str(next_month + timedelta(days=7))}, format="json")

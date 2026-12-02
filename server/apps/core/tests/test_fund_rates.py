@@ -265,10 +265,14 @@ def test_interest_is_estimated_at_each_published_rate_from_its_own_date():
     FundRateCheck.objects.create(fund=CIC, status=FundRateCheck.APPLIED, annual_rate=D("20"), as_of=today - timedelta(days=1),
                                  source_url=PAGE, checked_at=timezone.now() - timedelta(days=1))
     row = client.get("/api/v1/accounting/investments/").json()["investments"][0]
-    # Days start+1 .. today-2 at 10% (100 a day), the last two days at 20% (200 a day), unless a month end credited interest.
+    # CIC has the money from the next working day after it was sent: from then 100 a day at 10%, the last two days 200 a
+    # day at 20%. Each month's interest is rounded to the cent at its end.
+    from apps.accounting.investment_interest import next_working_day
+    earning = [today - timedelta(days=n) for n in range(4) if today - timedelta(days=n) >= next_working_day(start)]
+    expected = sum((D("200") if day >= today - timedelta(days=1) else D("100") for day in earning), D("0"))
     estimate = row["estimate"]
     # A month end inside the four days adds interest on the credited interest (well under a shilling here).
-    assert estimate["days"] == 4 and D(estimate["gross"]) >= D("600.00") and D(estimate["gross"]) < D("601.00")
+    assert estimate["days"] == 4 and expected <= D(estimate["gross"]) < expected + 1
     assert D(estimate["rate"]) == D("20")
 
 

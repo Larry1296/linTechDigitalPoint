@@ -435,7 +435,7 @@ def month_end(day):
 
 
 @transaction.atomic
-def record_statement(*, investment, user, key, balance=None, interest=None, occurred_on=None, note=""):
+def record_statement(*, investment, user, key, balance=None, interest=None, occurred_on=None, note="", predicted=None):
     """What a statement shows, given either way:
     - balance: the balance on the statement's date. Compared with what the app expects held that day (money put in or
       taken out after the date does not count), the difference is interest (or fees, if lower).
@@ -474,7 +474,8 @@ def record_statement(*, investment, user, key, balance=None, interest=None, occu
     amount = abs(difference)
     # The app's own prediction for the same date is kept beside it, so each statement shows how close the estimate was.
     from .investment_interest import estimate
-    guess = estimate(investment, today=day)
+    # predicted: {net, since} worked out for this account's share of a real account kept as several (app_balance).
+    guess = predicted or estimate(investment, today=day)
     # All of what it earned (or lost) is the business's: its profit, kept in the investment as the business's money.
     # In the owner's own account it is the owner's own, out of the business's books.
     own = investment.holder == Investment.OWN
@@ -502,10 +503,6 @@ def same_fund_account(investment):
                 .order_by("pk"))
 
 
-def _business_on(investment, day):
-    return sum((SIGN[m.kind] * _business(m) for m in _live(investment).filter(occurred_on__lte=day)), Decimal("0"))
-
-
 def app_balance(investment, balance, today=None):
     """What the fund's own app shows for the real account, read against the app's records: the difference is the
     interest the fund credited at the last month end (a money market fund adds interest only then; money put in or
@@ -514,7 +511,7 @@ def app_balance(investment, balance, today=None):
     The interest is shared between whose money earned it, day by day over the month: the business's money (to the
     business's account) and the owner's own (to the owner's account), wherever in the real account it sat. Returns
     {day, expected, balance, interest, predicted, since, parts: [{investment, name, amount}], warning}."""
-    from .investment_interest import estimate
+    from .investment_interest import estimate_for, sides
     today = today or timezone.localdate()
     accounts = same_fund_account(investment)
     balance = money(balance)
@@ -527,26 +524,22 @@ def app_balance(investment, balance, today=None):
     since = max(earned) if earned else min((m.occurred_on for a in accounts for m in _live(a)), default=day)
     since = min(since, day)
     # Money-days of each side over the month the interest is for (it is added only at month end, so within the month
-    # each shilling earns the same for each day it is there).
-    business_days = own_days = Decimal("0")
-    current = since + timedelta(days=1)
-    while current <= day:
-        for a in accounts:
-            held, mine = value_on(a, current), _business_on(a, current)
-            business_days += max(mine, Decimal("0"))
-            own_days += max(held - mine, Decimal("0"))
-        current += timedelta(days=1)
+    # each shilling earns the same for each day it is there), from the day the fund counts each record.
+    business_days, own_days = sides(accounts, since + timedelta(days=1), day)
     business_target = max((a for a in accounts if a.holder == Investment.BUSINESS), key=lambda a: business_value(a), default=None)
     own_target = max((a for a in accounts if a.holder == Investment.OWN), key=lambda a: value(a), default=None)
     total_days = business_days + own_days
-    if not business_target or not own_target or not total_days:
-        target = business_target or own_target or investment
-        split_up = [(target, interest)]
-    else:
-        to_business = (interest * business_days / total_days).quantize(Decimal("0.01"))
-        split_up = [(business_target, to_business), (own_target, interest - to_business)]
-    guesses = [estimate(a, today=day) for a in accounts]
-    predicted = sum((g["net"] for g in guesses if g), Decimal("0")) if any(guesses) else None
+    # What the app predicted for the whole real account, worked out as the fund does, shared the same way.
+    guess = estimate_for(accounts, today=day, since=since)
+    predicted = guess["net"] if guess else None
+
+    def share(amount):
+        if not business_target or not own_target or not total_days:
+            return [(business_target or own_target or investment, amount)]
+        to_business = (amount * business_days / total_days).quantize(Decimal("0.01"))
+        return [(business_target, to_business), (own_target, amount - to_business)]
+    split_up = share(interest)
+    predicted_parts = {a.pk: amount for a, amount in share(predicted)} if predicted is not None else {}
     warning = ""
     if not interest:
         warning = "This is what the app already has: no interest to record."
@@ -557,7 +550,8 @@ def app_balance(investment, balance, today=None):
         warning = (f"That is {interest:,.2f} of interest, but about {predicted:,.2f} was expected. A deposit or withdrawal may "
                    "be missing here, or not have reached the fund yet.")
     return {"day": day, "expected": expected, "balance": balance, "interest": interest, "predicted": predicted, "since": since,
-            "parts": [{"investment": a.pk, "name": a.name, "amount": amount} for a, amount in split_up if amount], "warning": warning}
+            "parts": [{"investment": a.pk, "name": a.name, "amount": amount, "predicted": predicted_parts.get(a.pk)}
+                      for a, amount in split_up if amount], "warning": warning}
 
 
 @transaction.atomic
@@ -573,8 +567,9 @@ def record_app_balance(*, investment, user, balance, key, today=None):
     note = f"The fund's app showed {seen['balance']:,.2f} on {(today or timezone.localdate()):%d %b %Y}"
     for part in seen["parts"]:
         account = Investment.objects.get(pk=part["investment"])
+        guess = {"net": part["predicted"], "since": seen["since"]} if part.get("predicted") is not None else None
         record_statement(investment=account, user=user, key=f"{key}:{account.pk}", balance=value_on(account, seen["day"]) + part["amount"],
-                         occurred_on=seen["day"], note=note)
+                         occurred_on=seen["day"], note=note, predicted=guess)
     return seen
 
 

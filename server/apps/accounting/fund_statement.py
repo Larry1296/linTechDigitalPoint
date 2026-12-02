@@ -100,14 +100,14 @@ def apply(found, *, user, key):
     for movement, line in found["redate"]:
         before = {"occurred_on": str(movement.occurred_on), "reference": movement.reference}
         reference = movement.reference or line["no"]
-        InvestmentMovement.objects.filter(pk=movement.pk).update(occurred_on=line["date"], reference=reference)
+        InvestmentMovement.objects.filter(pk=movement.pk).update(occurred_on=line["date"], reference=reference, fund_dated=True)
         audit(movement, user, f"Dated {line['date']} and numbered {line['no']} as on the fund's statement", before=before)
     for withdrawal, line in found["charges"]:
         InvestmentMovement.objects.filter(pk=withdrawal.pk).update(speed="INSTANT")
         withdrawal.refresh_from_db()
         mine = withdrawal.investment.holder == Investment.BUSINESS and withdrawal.whose == "BUSINESS"
         charge = _charge(withdrawal, line["amount"], user, business=mine)
-        InvestmentMovement.objects.filter(pk=charge.pk).update(reference=line["no"], occurred_on=line["date"])
+        InvestmentMovement.objects.filter(pk=charge.pk).update(reference=line["no"], occurred_on=line["date"], fund_dated=True)
     for lump, day in found["lumps"]:
         if lump.whose != "OWNER":
             raise ValidationError("Only a lump of the owner's own money can be replaced by its statement lines.")
@@ -115,7 +115,7 @@ def apply(found, *, user, key):
         for line in day:
             made = InvestmentMovement.objects.create(
                 investment=lump.investment, kind=line["kind"], amount=line["amount"], occurred_on=line["date"], whose="OWNER",
-                source="OWNER", business_amount=Decimal("0"), reference=line["no"], branch=lump.branch,
+                source="OWNER", business_amount=Decimal("0"), reference=line["no"], branch=lump.branch, fund_dated=True,
                 note="From the fund's statement", idempotency_key=f"{key}:{line['no']}"[:100], created_by=user)
             audit(made, user, f"{line['kind'].title()} {line['amount']} on {line['date']} from the fund's statement ({line['no']})")
 
@@ -135,6 +135,7 @@ def recount_interest(*, investment, user, balance, month_end, read_on, key):
     note = f"The fund's app showed {balance:,.2f} on {read_on:%d %b %Y}; shared again after the statement to {month_end:%d %b %Y}"
     for part in seen["parts"]:
         account = Investment.objects.get(pk=part["investment"])
+        guess = {"net": part["predicted"], "since": seen["since"]} if part.get("predicted") is not None else None
         record_statement(investment=account, user=user, key=f"{key}:{account.pk}", balance=value_on(account, month_end) + part["amount"],
-                         occurred_on=month_end, note=note)
+                         occurred_on=month_end, note=note, predicted=guess)
     return seen

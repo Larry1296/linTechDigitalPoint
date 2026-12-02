@@ -333,6 +333,9 @@ class InvestmentMovement(TenantModel):
     # The withdrawal this record is the instant-withdrawal charge of: the charge leaves the fund too, paid from the
     # owner's own money, and is undone with its withdrawal.
     charge_of = models.ForeignKey('self', null=True, blank=True, related_name='charges', on_delete=models.PROTECT)
+    # True when occurred_on is the day the fund itself shows (taken from its statement), not the day the money was sent:
+    # the fund starts counting a deposit on its own day (see investment_interest.counts_from).
+    fund_dated = models.BooleanField(default=False)
     branch = models.ForeignKey('core.Store', null=True, blank=True, on_delete=models.PROTECT, editable=False)
     idempotency_key = models.CharField(max_length=100)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)

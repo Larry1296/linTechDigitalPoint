@@ -48,6 +48,9 @@ FUNDS = {
     "CIC_MMF_KES": {
         "name": "CIC Money Market Fund (KES)",
         "short": "CIC",
+        # Money sent reaches the fund (and starts earning) the next working day; money taken out leaves the same day.
+        # Seen on every deposit of CIC's statement to 30 Nov 2026 (Friday and Saturday deposits on Monday).
+        "credits": "next_working_day",
         "manager": "CIC Asset Management (CIC Insurance Group, Kenya)",
         "domains": ["cicinsurancegroup.com", "cic.co.ke"],
         "start": "https://ke.cicinsurancegroup.com/investment/",

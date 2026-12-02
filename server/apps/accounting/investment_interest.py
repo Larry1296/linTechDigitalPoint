@@ -30,8 +30,9 @@ def current_rate(investment):
 
 
 def rate_now(investment, today=None):
-    """The yearly rate the money earns today, or None: the fund's published rate for an account that follows one."""
-    rates = timeline(investment)
+    """The yearly rate the money earns today, or None: for an account that follows a fund, the fund's published rate moved
+    by the gap its last statement showed (paid_gap)."""
+    rates = paid_timeline([investment])
     return _rate_for(rates, today or timezone.localdate()) if rates else None
 
 
@@ -103,42 +104,168 @@ def last_check(investment, today=None, live=None):
     return min(since, today)
 
 
-def estimate(investment, today=None):
-    """Interest estimated to have built up since the money was last checked against a statement, or None without a rate.
+# How a fund works interest out, as its statements show (CIC, Aug-Nov 2026): every day's closing balance earns the
+# yearly rate ÷ 365; the month's interest is rounded to the cent once, at the month end; the withholding tax is that
+# interest × the tax rate, rounded to the cent; the rest is added to the account and earns from the next day.
 
-    {since, days, rate, gross, tax, net, value}: value is what the app records now plus the estimated interest after tax.
-    """
+def _month_interest(rate_days, tax_rate):
+    """(gross, tax) for a month from the sum of each day's balance × its yearly rate (in %)."""
+    gross = (rate_days / 100 / 365).quantize(CENT)
+    return gross, (gross * Decimal(tax_rate) / 100).quantize(CENT)
+
+
+def _easter(year):
+    """Easter Sunday (the Gregorian computus)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month, day = divmod(h + l - 7 * m + 114, 31)
+    return date(year, month, day + 1)
+
+
+def kenya_holidays(year):
+    """Kenya's public holidays that fall on fixed dates or follow Easter (a Sunday holiday is kept on the Monday). Eid
+    al-Fitr follows the moon and is announced each year, so it is not here."""
+    fixed = [date(year, 1, 1), date(year, 5, 1), date(year, 6, 1), date(year, 10, 10), date(year, 10, 20), date(year, 12, 12),
+             date(year, 12, 25), date(year, 12, 26)]
+    days = set(fixed) | {_easter(year) - timedelta(days=2), _easter(year) + timedelta(days=1)}
+    for day in fixed:
+        if day.weekday() == 6:
+            moved = day + timedelta(days=1)
+            while moved in days:
+                moved += timedelta(days=1)
+            days.add(moved)
+    return days
+
+
+def next_working_day(day):
+    day += timedelta(days=1)
+    while day.weekday() >= 5 or day in kenya_holidays(day.year):
+        day += timedelta(days=1)
+    return day
+
+
+def counts_from(movement, fund=""):
+    """The day the fund starts counting a record. A fund that credits money the next working day (CIC) counts a deposit
+    from then, unless its date already is the fund's own (from its statement) or it only moves money on paper here
+    (whose it is, or which of the app's accounts holds it). Money taken out counts on its own day. Interest (and fees)
+    the fund adds at the end of a day earn from the next day: the month's interest is on the month's own closing
+    balances, not on itself."""
+    from .fund_rates import FUNDS
+    from .fund_statement import PAPER
+    if movement.kind in (InvestmentMovement.INTEREST, InvestmentMovement.FEE) and movement.charge_of_id is None:
+        return movement.occurred_on + timedelta(days=1)
+    if (movement.kind != InvestmentMovement.DEPOSIT or movement.fund_dated or FUNDS.get(fund, {}).get("credits") != "next_working_day"
+            or movement.idempotency_key.startswith(PAPER)):
+        return movement.occurred_on
+    return next_working_day(movement.occurred_on)
+
+
+def _live_of(accounts):
+    return list(InvestmentMovement.objects.filter(investment__in=accounts, reversed_at__isnull=True).order_by("occurred_on", "pk"))
+
+
+def _month_end(day):
+    return day.day == calendar.monthrange(day.year, day.month)[1]
+
+
+def paid_gap(accounts, live=None):
+    """How far the rate the fund paid at its last month end was from the rate it published, in points (CIC paid 8.10%
+    while its page said 8.12%: -0.02). Worked out from the interest recorded for that month on the whole real account;
+    0 when there is none yet, the account follows no fund, or the gap is too large to be the fund's (a record missing)."""
+    if not accounts or not accounts[0].fund:
+        return ZERO
+    from .fund_rates import history
+    published = [(day, rate) for day, rate in history(accounts[0].fund)]
+    live = live if live is not None else _live_of(accounts)
+    earned = [m for m in live if m.kind == InvestmentMovement.INTEREST and _month_end(m.occurred_on)]
+    if not published or not earned:
+        return ZERO
+    end = max(m.occurred_on for m in earned)
+    net = sum((m.amount for m in earned if m.occurred_on == end), ZERO)
+    keep = 1 - Decimal(str(accounts[0].tax_rate)) / 100
+    fund = accounts[0].fund
+    dated = [(counts_from(m, fund), SIGN[m.kind] * m.amount, m) for m in live]
+    day, balance_days, rate_days = end.replace(day=1), ZERO, ZERO
+    while day <= end:
+        held = sum((amount for on, amount, m in dated if on <= day and not (m.kind == InvestmentMovement.INTEREST and m.occurred_on == end)), ZERO)
+        if held > 0:
+            balance_days += held
+            rate_days += held * _rate_for(published, day)
+        day += timedelta(days=1)
+    if not balance_days or not keep:
+        return ZERO
+    paid = net / keep * 36500 / balance_days
+    gap = (paid - rate_days / balance_days).quantize(CENT)
+    return gap if abs(gap) <= Decimal("0.5") else ZERO
+
+
+def paid_timeline(accounts, live=None):
+    """[(from_date, yearly rate)] the money earns: the published rates moved by the gap the fund's last statement showed."""
+    rates = timeline(accounts[0]) if accounts else []
+    if not rates:
+        return []
+    from .investments import same_fund_account
+    whole = same_fund_account(accounts[0])
+    # The gap is the real account's: the fund pays on all of it, however the app splits it into accounts.
+    gap = paid_gap(whole, live if [a.pk for a in whole] == [a.pk for a in accounts] else None)
+    return [(day, rate + gap) for day, rate in rates]
+
+
+def _joint_since(accounts, live, today):
+    """The last month end the fund's interest was recorded on the real account, else the first money put in."""
+    earned = [m.occurred_on for m in live if m.kind in {InvestmentMovement.INTEREST, InvestmentMovement.FEE}]
+    if len(accounts) == 1:
+        return last_check(accounts[0], today, live)
+    since = max(earned) if earned else (live[0].occurred_on if live else today)
+    return min(since, today)
+
+
+def estimate_for(accounts, today=None, since=None):
+    """Interest estimated to have built up on accounts (one real account at the fund) since the last statement, worked
+    out as the fund does, or None without a rate. {since, days, rate, gross, tax, net, value}: value is what the app
+    records now plus the estimated interest after tax."""
     today = today or timezone.localdate()
-    rates = timeline(investment)
-    live = list(investment.movements.filter(reversed_at__isnull=True).order_by("occurred_on", "pk"))
+    live = _live_of(accounts)
+    rates = paid_timeline(accounts, live)
     if not rates or not live:
         return None
-    since = last_check(investment, today, live)
-    changes = {}
-    balance = ZERO
+    since = since or _joint_since(accounts, live, today)
+    fund = accounts[0].fund
+    tax_rate = accounts[0].tax_rate
+    changes, balance = {}, ZERO
     for m in live:
-        if m.occurred_on <= since:
+        on = counts_from(m, fund)
+        if on <= since:
             balance += SIGN[m.kind] * m.amount
         else:
-            changes[m.occurred_on] = changes.get(m.occurred_on, ZERO) + SIGN[m.kind] * m.amount
-    keep = 1 - investment.tax_rate / 100
-    gross = credited = month_gross = ZERO
+            changes[on] = changes.get(on, ZERO) + SIGN[m.kind] * m.amount
+    gross = tax = credited = rate_days = ZERO
     day = since
     while day < today:
         day += timedelta(days=1)
         balance += changes.get(day, ZERO)
         if balance + credited > 0:
-            month_gross += (balance + credited) * _rate_for(rates, day) / 100 / 365
-        if day.day == calendar.monthrange(day.year, day.month)[1]:
-            # Interest is added at the end of the month, after tax, and earns interest itself from then on.
-            gross += month_gross
-            credited += month_gross * keep
-            month_gross = ZERO
-    gross += month_gross
-    gross = gross.quantize(CENT)
-    net = (gross * keep).quantize(CENT)
+            rate_days += (balance + credited) * _rate_for(rates, day)
+        if _month_end(day):
+            month_gross, month_tax = _month_interest(rate_days, tax_rate)
+            gross, tax, credited, rate_days = gross + month_gross, tax + month_tax, credited + month_gross - month_tax, ZERO
+    month_gross, month_tax = _month_interest(rate_days, tax_rate)
+    gross, tax = gross + month_gross, tax + month_tax
+    held = sum((value(a) for a in accounts), ZERO)
     return {"since": since, "days": (today - since).days, "rate": _rate_for(rates, today), "gross": gross,
-            "tax": gross - net, "net": net, "value": (value(investment) + net).quantize(CENT)}
+            "tax": tax, "net": gross - tax, "value": (held + gross - tax).quantize(CENT)}
+
+
+def estimate(investment, today=None):
+    """Interest estimated to have built up in one account since it was last checked against a statement, or None
+    without a rate (see estimate_for)."""
+    return estimate_for([investment], today=today)
 
 
 def day_by_day(investment, today=None):
@@ -148,47 +275,68 @@ def day_by_day(investment, today=None):
     invested is the money in the fund from you (put in less taken out) and moved what went in (or out, below zero) that
     day; interest is what the day added after tax, and value the total after it. A day a statement was recorded starts
     again from the statement's figure (statement is True; interest is then the interest or fees the statement showed),
-    so from the last statement on it is exactly the estimate and today's value is the estimated value.
+    so from the last statement on it is exactly the estimate and today's value is the estimated value. Money earns from
+    the day the fund counts it (counts_from), at the rate the fund pays.
     """
     today = today or timezone.localdate()
-    rates = timeline(investment)
-    live = [m for m in investment.movements.filter(reversed_at__isnull=True).order_by("occurred_on", "pk") if m.occurred_on <= today]
+    every = _live_of([investment])
+    rates = paid_timeline([investment], every)
+    live = [m for m in every if m.occurred_on <= today]
     if not rates or not live:
         return []
     checks = {m.occurred_on for m in live if m.kind in {InvestmentMovement.INTEREST, InvestmentMovement.FEE}}
     checks |= set(investment.rates.filter(statement_balance__isnull=False).values_list("recorded_on", flat=True))
-    recorded_on, moved_on = {}, {}
+    recorded_on, moved_on, earning_on = {}, {}, {}
     for m in live:
         recorded_on[m.occurred_on] = recorded_on.get(m.occurred_on, ZERO) + SIGN[m.kind] * m.amount
+        on = counts_from(m, investment.fund)
+        earning_on[on] = earning_on.get(on, ZERO) + SIGN[m.kind] * m.amount
         if m.kind in {InvestmentMovement.DEPOSIT, InvestmentMovement.WITHDRAWAL}:
             moved_on[m.occurred_on] = moved_on.get(m.occurred_on, ZERO) + SIGN[m.kind] * m.amount
-    keep = 1 - investment.tax_rate / 100
-    recorded = invested = worth = ZERO
+    tax_rate = investment.tax_rate
+    recorded = earning = invested = worth = ZERO
     rows = []
     day = live[0].occurred_on
     while day <= today:
         recorded += recorded_on.get(day, ZERO)
+        earning += earning_on.get(day, ZERO)
         moved = moved_on.get(day, ZERO)
         invested += moved
         rate = _rate_for(rates, day)
         before = worth
         if not rows or day in checks:
             # The first day, or a statement: the app's recorded figure, and the estimate starts again from the next day.
-            gross = credited = month_gross = ZERO
+            done = credited = rate_days = ZERO
             worth = recorded
         else:
-            if recorded + credited > 0:
-                month_gross += (recorded + credited) * rate / 100 / 365
-            # Rounded the way the estimate rounds, so each day's interest is exactly what the total rose by.
-            worth = recorded + (((gross + month_gross).quantize(CENT)) * keep).quantize(CENT)
-            if day.day == calendar.monthrange(day.year, day.month)[1]:
-                gross += month_gross
-                credited += month_gross * keep
-                month_gross = ZERO
+            if earning + credited > 0:
+                rate_days += (earning + credited) * rate
+            month_gross, month_tax = _month_interest(rate_days, tax_rate)
+            worth = recorded + done + month_gross - month_tax
+            if _month_end(day):
+                done, credited, rate_days = done + month_gross - month_tax, credited + month_gross - month_tax, ZERO
         rows.append({"date": day, "rate": rate, "invested": invested, "moved": moved, "interest": worth - before - moved,
                      "statement": day in checks, "interest_so_far": worth - invested, "value": worth})
         day += timedelta(days=1)
     return rows[::-1]
+
+
+def sides(accounts, start, end):
+    """(business money-days, own money-days) of the real account from start to end, each day's closing balance counted
+    from the day the fund counts each record; an account's side below zero counts as nothing."""
+    from .investments import _business
+    fund = accounts[0].fund if accounts else ""
+    dated = {a.pk: [(counts_from(m, fund), SIGN[m.kind] * m.amount, SIGN[m.kind] * _business(m)) for m in _live_of([a])] for a in accounts}
+    business = own = ZERO
+    day = start
+    while day <= end:
+        for rows in dated.values():
+            held = sum((amount for on, amount, _ in rows if on <= day), ZERO)
+            mine = sum((part for on, _, part in rows if on <= day), ZERO)
+            business += max(mine, ZERO)
+            own += max(held - mine, ZERO)
+        day += timedelta(days=1)
+    return business, own
 
 
 def statement_checks(investment):

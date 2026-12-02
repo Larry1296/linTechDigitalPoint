@@ -69,8 +69,9 @@ def test_interest_is_shared_again_between_business_and_own_from_the_funds_dates(
     from apps.accounting.models import Investment, InvestmentMovement
     owner, own = owned
     business = Investment.objects.create(name="CIC MMF BUSINESS ACCOUNT", fund="CIC_MMF_KES", holder=Investment.BUSINESS)
-    _move(own, "DEPOSIT", "30000", date(2026, 10, 31), "own-in")
-    _move(business, "DEPOSIT", "30000", date(2026, 11, 16), "business-in", whose="BUSINESS", business_amount=D("30000"))
+    # Dated as on the fund's statement: the fund had the money on these days.
+    _move(own, "DEPOSIT", "30000", date(2026, 10, 31), "own-in", fund_dated=True)
+    _move(business, "DEPOSIT", "30000", date(2026, 11, 16), "business-in", whose="BUSINESS", business_amount=D("30000"), fund_dated=True)
     _move(own, "INTEREST", "100", date(2026, 11, 30), "earlier-guess")
     fund_statement.recount_interest(investment=own, user=owner, balance=D("60300"), month_end=date(2026, 11, 30),
                                     read_on=date(2026, 12, 1), key="fund-stmt-2026-11:interest")
@@ -78,3 +79,37 @@ def test_interest_is_shared_again_between_business_and_own_from_the_funds_dates(
     # Own money was in all 30 days, the business's 15 (16-30 Nov): two thirds of the 300 to own, one third to the business.
     assert earned == {own.pk: D("200.00"), business.pk: D("100.00")}
     assert value(own) + value(business) == D("60300")
+
+
+# CIC's statement to 30 Nov 2026, October: (date, deposit + / withdrawal -), after a balance of 81,134.39 on 30 Sep.
+OCTOBER = [(1, "-8000"), (1, "-100"), (2, "-100"), (2, "-9000"), (8, "140000"), (8, "-9000"), (8, "-100"), (19, "1400"), (19, "-100"),
+           (19, "-5000"), (20, "-100"), (20, "-20000"), (21, "5500"), (22, "2000"), (23, "-100"), (23, "-1000"), (26, "-100"),
+           (26, "-15200"), (28, "1200"), (29, "1000")]
+
+
+def test_the_prediction_is_cics_own_interest_to_the_cent(owned):
+    """CIC paid 1,071.86 (tax 160.78, so 911.08) for October 2026 at 8.10% while its page said 8.12%: the app learns the
+    rate CIC pays from the interest recorded and works the month out as CIC does, to the cent."""
+    from django.utils import timezone
+    from apps.accounting.investment_interest import estimate_for, paid_gap
+    from apps.market.models import FundRateCheck
+    owner, own = owned
+    FundRateCheck.objects.create(fund="CIC_MMF_KES", status=FundRateCheck.APPLIED, annual_rate=D("8.12"), as_of=date(2026, 9, 1),
+                                 source_url="https://ke.cicinsurancegroup.com/investment/", checked_at=timezone.now())
+    _move(own, "DEPOSIT", "81134.39", date(2026, 9, 30), "opening", fund_dated=True)
+    for n, (day, amount) in enumerate(OCTOBER):
+        kind = "DEPOSIT" if not amount.startswith("-") else "WITHDRAWAL"
+        _move(own, kind, amount.lstrip("-"), date(2026, 10, day), f"oct-{n}", fund_dated=True)
+    _move(own, "INTEREST", "911.08", date(2026, 10, 31), "oct-interest")
+    assert paid_gap([own]) == D("-0.02")
+    october = estimate_for([own], today=date(2026, 10, 31), since=date(2026, 9, 30))
+    assert (october["rate"], october["gross"], october["tax"], october["net"]) == (D("8.10"), D("1071.86"), D("160.78"), D("911.08"))
+
+
+def test_cic_has_money_from_the_next_working_day():
+    from apps.accounting.investment_interest import next_working_day
+    assert next_working_day(date(2026, 11, 27)) == date(2026, 11, 30)  # Friday -> Monday
+    assert next_working_day(date(2026, 11, 28)) == date(2026, 11, 30)  # Saturday -> Monday
+    assert next_working_day(date(2026, 11, 30)) == date(2026, 12, 1)
+    assert next_working_day(date(2026, 12, 24)) == date(2026, 12, 28)  # Christmas Friday, Boxing Day Saturday
+    assert next_working_day(date(2027, 3, 25)) == date(2027, 3, 30)  # Good Friday and Easter Monday
