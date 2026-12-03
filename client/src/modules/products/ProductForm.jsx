@@ -177,7 +177,7 @@ export function ProductForm({ zones, onSaved, preferredShelf, onClose, defaults 
         <legend>How is it sold?</legend>
         <label className="checkRow"><input type="radio" name="sold_as" checked={!inPacks && !measure} onChange={() => { setMeasure(""); choosePacks(false); }} /> One at a time (e.g. a charger, a mouse)</label>
         <label className="checkRow"><input type="radio" name="sold_as" checked={inPacks} onChange={() => { setMeasure(""); choosePacks(true); }} /> In packs: several pieces for one price (e.g. paper 2 sheets for 5, cable clips 10 for 20)</label>
-        <label className="checkRow"><input type="radio" name="sold_as" checked={Boolean(measure)} onChange={() => { setMeasure("METRE"); choosePacks(false); }} /> By the metre, kilogram or litre: can be sold in parts (e.g. cable per metre, half a metre)</label>
+        <label className="checkRow"><input type="radio" name="sold_as" checked={Boolean(measure)} onChange={() => { setMeasure("METRE"); choosePacks(false); }} /> By the metre, kilogram or litre: can be sold in parts (e.g. cable per metre, half a metre; metre items can also be sold in feet)</label>
         {measure && <div className="packFields">
           <label>Sold by
             <select value={measure} onChange={(event) => setMeasure(event.target.value)}>

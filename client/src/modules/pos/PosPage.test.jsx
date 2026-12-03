@@ -199,6 +199,20 @@ it("sells part of a metre of an item sold by the metre, at its share of the pric
   expect(posted("/api/v1/commerce/pos/checkouts/")[0].items).toEqual([expect.objectContaining({ variant_id: 4, quantity: 0.5 })]);
 }, 20000);
 
+it("sells an item sold by the metre in feet, each foot at its share of the metre price", async () => {
+  render(<MemoryRouter><PosPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: /^Twin cable/ }));
+  review();
+  fireEvent.click(within(cart()).getByRole("button", { name: "ft" }));
+  expect(within(cart()).getByText(/a foot/)).toHaveTextContent("36.58 a foot");  // 120 a metre × 0.3048
+  fireEvent.change(within(cart()).getByLabelText("Quantity of Twin cable (ft)"), { target: { value: "10" } });
+  expect(within(cart()).getByRole("button", { name: /^Charge/ })).toHaveTextContent("365.76");  // 3.048 m
+  fireEvent.click(within(cart()).getByRole("button", { name: "One less Twin cable" }));
+  expect(within(cart()).getByLabelText("Quantity of Twin cable (ft)")).toHaveValue(9);
+  await charge();
+  expect(posted("/api/v1/commerce/pos/checkouts/")[0].items).toEqual([expect.objectContaining({ variant_id: 4, quantity: 2.743 })]);
+}, 20000);
+
 it("sells an item sold by the piece in whole numbers only", async () => {
   render(<MemoryRouter><PosPage /></MemoryRouter>);
   fireEvent.click(await screen.findByRole("button", { name: /^Charger/ }));

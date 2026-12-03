@@ -87,7 +87,13 @@ function Tile({ p, inCart, onAdd, onLess, user }) {
 
 // A line of the sale: quantity with − and +, the agreed price (customers bargain) and its total. An item sold by the
 // metre, kilogram or litre may be sold in parts (half a metre of cable): any amount above zero, to 3 decimal places.
-// Everything else goes in whole numbers. − and + move by one.
+// Everything else goes in whole numbers. − and + move by one. An item sold by the metre may also be sold in feet
+// (soldering wire): the line switches to ft, − and + move by a foot, and each foot is 0.3048 m at its share of the
+// metre price. Stock and the sale stay in metres (to 3 decimal places), so the total shown is what is charged.
+const FOOT = 0.3048;
+const feetOf = (metres) => Math.round((metres / FOOT) * 100) / 100;
+const metresOf = (feet) => Math.round(feet * FOOT * 1000) / 1000;
+
 function CartLine({ x, setLine, remove, canChangePrice, lineAmount }) {
   const limit = stockLimit(x.p);
   const floor = Number(x.p.minimum_price || 0);
@@ -97,11 +103,17 @@ function CartLine({ x, setLine, remove, canChangePrice, lineAmount }) {
   const given = (asking - price) * x.q;
   const bargain = canChangePrice || floor > 0;
   const parts = Boolean(x.p.sold_by && x.p.sold_by !== "PIECE");
-  const unit = { METRE: "m", KG: "kg", LITRE: "L" }[x.p.sold_by];
+  const byMetre = x.p.sold_by === "METRE";
+  const feet = byMetre && Boolean(x.ft);
+  const unit = feet ? "ft" : { METRE: "m", KG: "kg", LITRE: "L" }[x.p.sold_by];
+  const shown = feet ? feetOf(x.q) : x.q;
+  const toQ = (amount) => (feet ? metresOf(amount) : Math.round(amount * 1000) / 1000);
   const step = (by) => {
-    const next = Math.round((x.q + by) * 1000) / 1000;
+    const next = toQ(Math.round((shown + by) * 1000) / 1000);
     if (next > 0) setLine(x.p.id, { q: Math.min(limit, next), qText: undefined });
   };
+  const eachText = feet ? `ft × ${money(price * FOOT)} a foot (${money(price)} a metre)`
+    : unit ? `${unit} × ${money(price)} a ${{ m: "metre", kg: "kg", L: "litre" }[unit]}` : `× ${money(price)}`;
   return <article className="posLine">
     <div className="posLineHead">
       <b>{x.p.product_name}</b>
@@ -109,14 +121,14 @@ function CartLine({ x, setLine, remove, canChangePrice, lineAmount }) {
     </div>
     <div className="posLineRow">
       <div className="posStepper">
-        <button type="button" onClick={() => step(-1)} disabled={x.q <= 1} aria-label={`One less ${x.p.product_name}`}><Minus size={15} /></button>
+        <button type="button" onClick={() => step(-1)} disabled={shown <= 1} aria-label={`One less ${x.p.product_name}`}><Minus size={15} /></button>
         <input type="number" min={parts ? "0.001" : "1"} step={parts ? "any" : "1"} inputMode={parts ? "decimal" : "numeric"}
-          max={Number.isFinite(limit) ? limit : undefined} aria-label={`Quantity of ${x.p.product_name}${unit ? ` (${unit})` : ""}`}
+          max={Number.isFinite(limit) ? (feet ? feetOf(limit) : limit) : undefined} aria-label={`Quantity of ${x.p.product_name}${unit ? ` (${unit})` : ""}`}
           // The box may be emptied while typing a new number; the sale keeps the last valid quantity.
-          value={x.qText ?? x.q}
+          value={x.qText ?? shown}
           onChange={(e) => {
             const text = e.target.value;
-            const typed = Math.round(Number(text) * 1000) / 1000;
+            const typed = toQ(Number(text));
             // More than is in stock shows the stock limit straight away; a part of one only for items sold in parts.
             setLine(x.p.id, text.trim() === "" || !(typed > 0) || (!parts && !Number.isInteger(typed)) ? { qText: text }
               : typed > limit ? { qText: undefined, q: limit } : { qText: text, q: typed });
@@ -124,7 +136,11 @@ function CartLine({ x, setLine, remove, canChangePrice, lineAmount }) {
           onBlur={() => setLine(x.p.id, { qText: undefined })} />
         <button type="button" onClick={() => step(1)} disabled={x.q >= limit} aria-label={`One more ${x.p.product_name}`}><Plus size={15} /></button>
       </div>
-      <span className="posLineEach">{unit ? `${unit} × ${money(price)} a ${{ m: "metre", kg: "kg", L: "litre" }[unit]}` : `× ${money(price)}`}</span>
+      {byMetre && <div className="posUnitSwitch" role="group" aria-label={`Sell ${x.p.product_name} in`}>
+        <button type="button" aria-pressed={!feet} onClick={() => setLine(x.p.id, { ft: false, qText: undefined })}>m</button>
+        <button type="button" aria-pressed={feet} onClick={() => setLine(x.p.id, { ft: true, qText: undefined })}>ft</button>
+      </div>}
+      <span className="posLineEach">{eachText}</span>
       <strong className="posLineTotal">{money(lineAmount(x))}</strong>
     </div>
     {bargain && <div className="lineAdjust">
@@ -179,7 +195,7 @@ function ChargedLines({ cart, checkout, lineAmount }) {
   if (!cart.length) return <p className="muted">{checkout.items} {checkout.items === 1 ? "line" : "lines"} · total {money(checkout.total)}</p>;
   return <ul className="posSummary">
     {cart.map((x) => <li key={x.p.id}>
-      <span><b>{x.p.product_name}</b><small>{x.q} × {money(x.price ?? x.p.selling_price)}</small></span>
+      <span><b>{x.p.product_name}</b><small>{x.ft && x.p.sold_by === "METRE" ? `${feetOf(x.q)} ft (${x.q} m)` : x.q} × {money(x.price ?? x.p.selling_price)}</small></span>
       <strong>{money(lineAmount(x))}</strong>
     </li>)}
     <li className="posSummaryTotal"><span>Total</span><strong>{money(checkout.total)}</strong></li>

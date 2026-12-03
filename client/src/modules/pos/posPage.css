@@ -69,6 +69,10 @@
 .posLineHead b { flex: 1; font-size: 14px; line-height: 1.35; }
 .posLineRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .posLineEach { color: var(--muted); font-size: 13px; }
+.posUnitSwitch { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.posUnitSwitch button { min-height: 0; height: 32px; padding: 0 10px; border: 0; border-radius: 0; box-shadow: none; font-weight: 700;
+  color: var(--muted); background: transparent; cursor: pointer; }
+.posUnitSwitch button[aria-pressed="true"] { color: #fff; background: var(--primary); }
 .posLineTotal { margin-left: auto; font-variant-numeric: tabular-nums; }
 .posStepper { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
 .posStepper button {
