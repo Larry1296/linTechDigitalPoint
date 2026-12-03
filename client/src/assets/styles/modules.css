@@ -120,7 +120,7 @@ label:where(:has(> input[type="radio"])) {
     transform: rotate(360deg);
   }
 }
-/* Page loading: a thick deep-red heartbeat line, always in the centre of the screen, two beats a sweep (~75 a minute). */
+/* Page loading: a huge deep-red heart beating in the centre of the screen, lub-dub about 75 a minute. */
 .loadingScreen {
   position: fixed;
   inset: 0;
@@ -130,39 +130,25 @@ label:where(:has(> input[type="radio"])) {
   justify-content: center;
   pointer-events: none;
 }
-.heartbeat {
-  width: min(420px, 78vw);
-  height: 72px;
+.heart {
+  width: min(260px, 60vw);
+  height: auto;
   overflow: visible;
+  fill: #8b0000;
+  filter: drop-shadow(0 6px 18px rgba(139, 0, 0, 0.45));
+  transform-origin: 50% 55%;
+  animation: heartBeat 0.8s ease-in-out infinite;
 }
-.heartbeat path {
-  fill: none;
-  stroke-width: 7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-.heartbeatBase {
-  stroke: #8b0000;
-  opacity: 0.2;
-}
-.heartbeatTrace {
-  stroke: #8b0000;
-  stroke-dasharray: 26 100;
-  stroke-dashoffset: 26;
-  filter: drop-shadow(0 0 5px rgba(139, 0, 0, 0.55));
-  animation: heartbeatSweep 1.6s linear infinite;
-}
-@keyframes heartbeatSweep {
-  to {
-    stroke-dashoffset: -100;
-  }
+@keyframes heartBeat {
+  0%, 100% { transform: scale(1); }
+  15% { transform: scale(1.18); }
+  30% { transform: scale(1.02); }
+  45% { transform: scale(1.12); }
+  65% { transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .heartbeatTrace {
+  .heart {
     animation: none;
-    stroke-dasharray: none;
-    filter: none;
   }
 }
 .error,

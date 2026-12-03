@@ -1,10 +1,9 @@
-const BEAT = "M0 30 H28 Q33 23 38 30 H46 L50 35 L56 6 L62 52 L66 30 H76 Q85 19 94 30 H148 Q153 23 158 30 H166 L170 35 L176 6 L182 52 L186 30 H196 Q205 19 214 30 H240";
+const HEART = "M50 88 C22 68 4 50 4 30 C4 15 16 4 29 4 C38 4 46 9 50 17 C54 9 62 4 71 4 C84 4 96 15 96 30 C96 50 78 68 50 88 Z";
 
 export const Loading = () => (
   <div className="loadingScreen" role="status" aria-label="Loading">
-    <svg className="heartbeat" viewBox="0 0 240 60" preserveAspectRatio="none" aria-hidden="true">
-      <path className="heartbeatBase" d={BEAT} pathLength="100" />
-      <path className="heartbeatTrace" d={BEAT} pathLength="100" />
+    <svg className="heart" viewBox="0 0 100 92" aria-hidden="true">
+      <path d={HEART} />
     </svg>
   </div>
 );
