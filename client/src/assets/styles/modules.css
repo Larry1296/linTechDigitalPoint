@@ -120,7 +120,7 @@ label:where(:has(> input[type="radio"])) {
     transform: rotate(360deg);
   }
 }
-/* Page loading: a huge deep-red heart beating in the centre of the screen, lub-dub about 75 a minute. */
+/* Page loading: a deep-red heart beating in the centre of the screen, lub-dub about 75 a minute. */
 .loadingScreen {
   position: fixed;
   inset: 0;
@@ -131,11 +131,11 @@ label:where(:has(> input[type="radio"])) {
   pointer-events: none;
 }
 .heart {
-  width: min(260px, 60vw);
+  width: min(96px, 24vw);
   height: auto;
   overflow: visible;
   fill: #8b0000;
-  filter: drop-shadow(0 6px 18px rgba(139, 0, 0, 0.45));
+  filter: drop-shadow(0 3px 8px rgba(139, 0, 0, 0.4));
   transform-origin: 50% 55%;
   animation: heartBeat 0.8s ease-in-out infinite;
 }
