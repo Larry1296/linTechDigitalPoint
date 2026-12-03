@@ -64,7 +64,7 @@ export function ShelfDetails({ shelfId, onClose, onUpdated }) {
         <header className="shelfPanelHeader">
           <div>
             <span className="eyebrow">{place ? [place.area, place.rack].filter(Boolean).join(" · ") : "Shelf"}</span>
-            <h2>{title || "Loading…"}</h2>
+            <h2>{title || ""}</h2>
             {data && <small className="muted">{data.shelf.code}{data.shelf.physical_label ? ` · Label ${data.shelf.physical_label}` : ""}</small>}
           </div>
           <button type="button" className="shelfClose" onClick={onClose} aria-label="Close shelf details">×</button>

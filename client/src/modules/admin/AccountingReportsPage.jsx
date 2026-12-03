@@ -93,7 +93,7 @@ function AccountLedger({ code, params, money, onClose }) {
   useEffect(() => { api(`/api/v1/accounting/statements/accounts/${encodeURIComponent(code)}/?${params}`).then(setData).catch((e) => setError(e.message)); }, [code, params]);
   return <div className="shelfOverlay" role="presentation" onMouseDown={onClose}>
     <div className="shelfPanel" role="dialog" aria-modal="true" aria-label={`Account ${code}`} onMouseDown={(e) => e.stopPropagation()}>
-      <header className="shelfPanelHeader"><div><span className="eyebrow">General ledger · {code}</span><h2>{data?.name || "Loading…"}</h2></div>
+      <header className="shelfPanelHeader"><div><span className="eyebrow">General ledger · {code}</span><h2>{data?.name || ""}</h2></div>
         <button type="button" className="shelfClose" onClick={onClose} aria-label="Close account">×</button></header>
       {error ? <ErrorState message={error} /> : !data ? <Loading /> : <>
         <p className="muted">Opening balance {money(data.opening)} · {data.count} posting(s)</p>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, CircleAlert, Smartphone } from "lucide-react";
 import { api } from "../../core/api/client";
 import { FormError } from "../../components/forms/FormNotice";
+import { Loading } from "../../components/States";
 import { PromptStatus, usePrompt } from "../pos/MpesaPrompt";
 import "./mpesaSetup.css";
 import { TextBox } from "../../components/forms/TextBox";
@@ -33,7 +34,7 @@ export function MpesaPaymentsSetup({ intro = true }) {
   };
   useEffect(() => { api("/api/v1/commerce/mpesa-express/").then(load).catch((e) => setError(e.message)); }, []);
   const test = usePrompt(testing, () => api("/api/v1/commerce/mpesa-express/").then(load).catch(() => {}));
-  if (!setup) return error ? <FormError title="Could not load the M-Pesa payment settings." message={error} /> : <p className="muted">Loading…</p>;
+  if (!setup) return error ? <FormError title="Could not load the M-Pesa payment settings." message={error} /> : <Loading />;
   const set = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
   const till = form.kind === "TILL";
   const save = async (event) => {

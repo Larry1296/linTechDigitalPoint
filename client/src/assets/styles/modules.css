@@ -120,38 +120,43 @@ label:where(:has(> input[type="radio"])) {
     transform: rotate(360deg);
   }
 }
-/* Page loading: a heartbeat line sweeping across the middle, two beats a sweep (~75 a minute). */
+/* Page loading: a thick deep-red heartbeat line, always in the centre of the screen, two beats a sweep (~75 a minute). */
+.loadingScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
 .heartbeat {
-  width: min(420px, 78%);
-  height: 64px;
+  width: min(420px, 78vw);
+  height: 72px;
   overflow: visible;
 }
 .heartbeat path {
   fill: none;
-  stroke-width: 3;
+  stroke-width: 7;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
 .heartbeatBase {
-  stroke: var(--line);
-  opacity: 0.7;
+  stroke: #8b0000;
+  opacity: 0.2;
 }
 .heartbeatTrace {
-  stroke: var(--primary);
+  stroke: #8b0000;
   stroke-dasharray: 26 100;
   stroke-dashoffset: 26;
-  filter: drop-shadow(0 0 4px var(--primary));
+  filter: drop-shadow(0 0 5px rgba(139, 0, 0, 0.55));
   animation: heartbeatSweep 1.6s linear infinite;
 }
 @keyframes heartbeatSweep {
   to {
     stroke-dashoffset: -100;
   }
-}
-.heartbeatLabel {
-  font-size: 13px;
-  letter-spacing: 0.04em;
 }
 @media (prefers-reduced-motion: reduce) {
   .heartbeatTrace {

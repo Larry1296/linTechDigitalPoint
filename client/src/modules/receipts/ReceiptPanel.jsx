@@ -83,7 +83,7 @@ export function ReceiptPanel({ saleId, onClose }) {
       <header className="shelfPanelHeader">
         <div>
           <span className="eyebrow">Customer receipt</span>
-          <h2>{data ? data.receipt.number : "Loading…"}</h2>
+          <h2>{data ? data.receipt.number : ""}</h2>
         </div>
         <button type="button" className="shelfClose" onClick={onClose} aria-label="Close receipt">×</button>
       </header>

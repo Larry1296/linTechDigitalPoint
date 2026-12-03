@@ -18,7 +18,7 @@ export function ExplainProfitPanel({ itemId, onClose }) {
   return <div className="shelfOverlay" role="presentation" onMouseDown={onClose}>
     <div className="shelfPanel" role="dialog" aria-modal="true" aria-label="How this profit was worked out" onMouseDown={(e) => e.stopPropagation()}>
       <header className="shelfPanelHeader">
-        <div><span className="eyebrow">{data ? `${data.sale.number} · ${data.sale.date?.slice(0, 10)}` : "Sale line"}</span><h2>{line?.item || "Loading…"}</h2></div>
+        <div><span className="eyebrow">{data ? `${data.sale.number} · ${data.sale.date?.slice(0, 10)}` : "Sale line"}</span><h2>{line?.item || ""}</h2></div>
         <button type="button" className="shelfClose" onClick={onClose} aria-label="Close">×</button>
       </header>
       {error ? <ErrorState message={error} /> : !data ? <Loading /> : <>
