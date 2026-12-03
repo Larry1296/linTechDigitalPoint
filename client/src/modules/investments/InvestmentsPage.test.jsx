@@ -495,7 +495,8 @@ it("invests everything sold, cost of goods and profit, into the business's accou
   expect(within(form).queryByText(/My CIC/)).toBeNull();
   await act(async () => { fireEvent.submit(form); });
   const sent = JSON.parse(api.mock.calls.find(([path]) => path === "/api/v1/accounting/investments/sold/")[1].body);
-  expect(sent).toMatchObject({ business_fund: 3, profit: 0 });
+  expect(sent).toMatchObject({ business_fund: 3 });
+  expect(sent).not.toHaveProperty("profit");
 });
 
 it("tells the owner M-Pesa commission kept in the float is not invested, and invests it from the float", async () => {
@@ -517,7 +518,7 @@ it("tells the owner M-Pesa commission kept in the float is not invested, and inv
   fireEvent.change(within(form).getByLabelText("The commission leaves the agency"), { target: { value: "FLOAT" } });
   await act(async () => { fireEvent.submit(form); });
   const sent = JSON.parse(api.mock.calls.find(([path]) => path === "/api/v1/accounting/investments/sold/")[1].body);
-  expect(sent).toMatchObject({ business_fund: 3, profit: 0, commission_from: "FLOAT" });
+  expect(sent).toMatchObject({ business_fund: 3, commission_from: "FLOAT" });
 });
 
 it("splits the business's money in its investments into cost of goods and profit", async () => {

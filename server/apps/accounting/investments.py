@@ -1202,16 +1202,13 @@ def owner_moves_total():
 
 
 @transaction.atomic
-def invest_sold(*, business_fund, own_fund=None, user, key, occurred_on=None, profit=None, commission_from="CASH"):
-    """Everything sold and not invested yet goes in, in two parts (2026-11-28, owner: "the profit to go to my personal
-    account and the cost of sale to go to the business account"):
-    - the profit (``profit``, or all of it as split() works it out) is taken by the owner out of the drawer, till and
-      bank (Dr owner 3000 / Cr place, a DRAWING) and put into their own account ``own_fund`` as their own money, out of
-      the books from then on;
-    - the rest, what the goods had cost, goes into the business's account ``business_fund`` as the business's money,
-      like any business deposit, so it is there to buy the stock again.
-    Profit taken is not a cost: profit stays as it is, and the business's money goes down by it. Undoing the own deposit
-    puts the profit back in its places. Returns {"own": movement or None, "business": movement or None}.
+def invest_sold(*, business_fund, user, key, occurred_on=None, commission_from="CASH"):
+    """Everything sold and not invested yet goes into the business's account ``business_fund``, the cost of the goods
+    and the profit alike, as the business's money (2026-12-03, owner: "when investing all business money goes to
+    business account cost of goods and profit too, its me to decide whether to later transfer from business to personal
+    accounts"). The owner takes any of it for themselves afterwards with transfer() to their own account. Nothing is
+    ever taken out as profit here (the 2026-11-28 way sent the profit to the owner's own account; its old deposits,
+    sold:<key>:own, still undo as before). Returns {"own": movement or None, "business": movement or None}.
 
     Commission kept in the M-Pesa agency's float or drawer is profit sold too (2026-12-01): invested today, it comes
     out of the agency first (``commission_from``: CASH from its drawer, or FLOAT sent from the float) and goes in with
@@ -1220,39 +1217,22 @@ def invest_sold(*, business_fund, own_fund=None, user, key, occurred_on=None, pr
     done = {half: InvestmentMovement.objects.filter(idempotency_key=f"{SOLD}{key}:{half}").first() for half in ("own", "business")}
     if any(done.values()):
         return done
+    if not business_fund or business_fund.holder != Investment.BUSINESS or business_fund.removed_at:
+        raise ValidationError("Choose the business's account: everything sold goes there.")
     day = _day(occurred_on)
     at = _day_end(day)
     if day == timezone.localdate():
         from apps.mpesa.commission import take_out
         take_out(user=user, key=key, side=commission_from)
-    parts = split(at)
-    held = parts["held"]
+    held = split(at)["held"]
     if held <= 0:
         raise ValidationError("Nothing sold is waiting to be invested: the drawer, till and bank hold none of the business's money.")
-    take = parts["profit"] if profit in (None, "") else money(profit)
-    if take < 0 or take > held:
-        raise ValidationError(f"The profit taken can be from 0 up to {held:,.2f}, everything not invested yet.")
-    if not business_fund or business_fund.holder != Investment.BUSINESS or business_fund.removed_at:
-        raise ValidationError("Choose the business's account for what the goods cost.")
-    if take and (not own_fund or own_fund.holder != Investment.OWN or own_fund.removed_at):
-        raise ValidationError("Choose your own account for the profit. Add it first, marked as your own, if it is not here yet.")
-    from .services import post as post_cash
-    moment = _moment(day)
-    result = {"own": None, "business": None}
-    if take:
-        for m, u, v in _capped(_others(None, None, at), take):
-            post_cash(unit=u, method=m, amount=-v, kind="DRAWING", key=f"{TAKEN}{key}:{m}:{u}"[:180], user=user, occurred_at=moment,
-                      reference=f"Profit taken to your own account, {own_fund.name}, from {PLACE_WORDS[m]}"[:160], branch=resolve_branch())
-        result["own"] = move(investment=own_fund, user=user, kind=InvestmentMovement.DEPOSIT, amount=take, key=f"{SOLD}{key}:own",
-                             occurred_on=day, note="Profit from sales: what was sold less what the goods cost")
-    rest = held - take
-    if rest > 0:
-        left = [row for row in _others(None, None, at) if row[2] > 0]
-        place, unit = (left[0][0], left[0][1]) if left else ("CASH", None)
-        result["business"] = move(investment=business_fund, user=user, kind=InvestmentMovement.DEPOSIT, amount=rest, source=BUSINESS_MONEY,
-                                  place=place, unit=unit, key=f"{SOLD}{key}:business", occurred_on=day,
-                                  note="Cost of the goods sold: kept to buy the stock again")
-    return result
+    left = [row for row in _others(None, None, at) if row[2] > 0]
+    place, unit = (left[0][0], left[0][1]) if left else ("CASH", None)
+    business = move(investment=business_fund, user=user, kind=InvestmentMovement.DEPOSIT, amount=held, source=BUSINESS_MONEY,
+                    place=place, unit=unit, key=f"{SOLD}{key}:business", occurred_on=day,
+                    note="What was sold: the cost of the goods and the profit, all the business's money")
+    return {"own": None, "business": business}
 
 
 MOVE = "transfer:"  # transfer(): transfer:<key>:out from one account, transfer:<key>:in to the other

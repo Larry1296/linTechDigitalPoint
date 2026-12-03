@@ -22,7 +22,8 @@ const OWNER = "OWNER";
 const BUSINESS = "BUSINESS";
 // Your own money put into the business: it goes into the business's account and becomes the business's money.
 const CAPITAL = "CAPITAL";
-// Whose account an investment is: the business's (its cost of goods waits there) or the owner's own (the profit goes there).
+// Whose account an investment is: the business's (everything sold goes there, cost of goods and profit) or the owner's own
+// (only what the owner moves there or puts in from their pocket).
 const BUSINESS_ACCOUNT = "BUSINESS";
 const OWN_ACCOUNT = "OWN";
 const isOwn = (investment) => investment.holder === OWN_ACCOUNT;
@@ -709,7 +710,7 @@ function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel
     setError("");
     try {
       await api("/api/v1/accounting/investments/sold/", { method: "POST", body: JSON.stringify({ business_fund: Number(business),
-        profit: 0, occurred_on: day, commission_from: side, idempotency_key: crypto.randomUUID() }) });
+        occurred_on: day, commission_from: side, idempotency_key: crypto.randomUUID() }) });
       await onSaved();
     } catch (err) {
       setError(err.message);
@@ -878,8 +879,8 @@ function InvestmentCard({ investment, others = [], funds, places = [], preset, m
   const switchHolder = async () => {
     const own = !isOwn(investment);
     if (!(await confirmAction({ title: own ? `Make ${investment.name} your own account?` : `Make ${investment.name} the business's account?`,
-      text: own ? "The profit from sales can then go into it, and the interest it earns from now on is yours, not the business's profit."
-        : "The cost of goods sold can then go into it, and the interest it earns from now on is the business's profit.",
+      text: own ? "Only your own money goes into it: what you move there from the business's account, or put in yourself. The interest it earns from now on is yours, not the business's profit."
+        : "Everything sold can then go into it, cost of goods and profit, and the interest it earns from now on is the business's profit.",
       confirmButtonText: own ? "Make it my own" : "Make it the business's" }))) return;
     setError("");
     try {

@@ -391,9 +391,6 @@ class InvestmentHolderView(APIView):
 
 class SoldInput(serializers.Serializer):
     business_fund = serializers.IntegerField()
-    own_fund = serializers.IntegerField(required=False, allow_null=True)
-    # The profit taken to the owner's own account; left out, all of it as worked out.
-    profit = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0"), required=False, allow_null=True)
     occurred_on = serializers.DateField(required=False, allow_null=True)
     # Commission kept in the M-Pesa agency comes out of its drawer as cash, or is sent from its float.
     commission_from = serializers.ChoiceField(choices=["CASH", "FLOAT"], required=False, default="CASH")
@@ -401,8 +398,8 @@ class SoldInput(serializers.Serializer):
 
 
 class InvestSoldView(APIView):
-    """Everything sold and not invested yet goes in: the cost of the goods to the business's account, the profit to the
-    owner's own account."""
+    """Everything sold and not invested yet goes into the business's account, the cost of the goods and the profit alike;
+    the owner moves any of it to their own account later."""
     permission_classes = [HasLinTechPermission]
     permission_required = "accounting.add_investmentmovement"
 
@@ -411,10 +408,8 @@ class InvestSoldView(APIView):
         form.is_valid(raise_exception=True)
         d = form.validated_data
         business = get_object_or_404(Investment, pk=d["business_fund"])
-        own = Investment.objects.filter(pk=d.get("own_fund")).first() if d.get("own_fund") else None
-        result = invest_sold(business_fund=business, own_fund=own, user=request.user, key=d["idempotency_key"],
-                             occurred_on=d.get("occurred_on"), profit=d.get("profit"),
-                             commission_from=d.get("commission_from", "CASH"))
+        result = invest_sold(business_fund=business, user=request.user, key=d["idempotency_key"],
+                             occurred_on=d.get("occurred_on"), commission_from=d.get("commission_from", "CASH"))
         return Response({half: (m.amount if m else None) for half, m in result.items()}, status=201)
 
 
