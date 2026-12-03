@@ -160,3 +160,21 @@ it("closes an open private page the moment the workspace locks, so unlocking sho
   expect(screen.queryByText("M-Pesa records")).toBeNull();
   expect(screen.getByRole("heading", { name: "Enter your M-Pesa PIN" })).toBeInTheDocument();
 });
+
+it("closes quietly when the sign-in has run out, with no message", async () => {
+  api.mockImplementation(async () => { throw Object.assign(new Error("Your session expired. Enter your password to unlock."), { status: 401 }); });
+  page();
+  await act(async () => {});
+  expect(screen.queryByText(/session expired/i)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText("M-Pesa records")).toBeNull();
+});
+
+it("an open page closes when the sign-in runs out", async () => {
+  api.mockResolvedValue({ protected: status({ pages: pages({ unlocked: true }) }) });
+  page();
+  expect(await screen.findByText("M-Pesa records")).toBeInTheDocument();
+  await act(async () => { window.dispatchEvent(new Event("session-expired")); });
+  expect(screen.queryByText("M-Pesa records")).toBeNull();
+  expect(screen.queryByText(/session expired/i)).toBeNull();
+});

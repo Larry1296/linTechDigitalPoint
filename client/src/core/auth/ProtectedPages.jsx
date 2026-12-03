@@ -11,6 +11,12 @@ import { LockCountdown, WARNING_MS } from "./LockCountdown";
 const STATUS = "/api/v1/auth/protected/";
 // A private page left untouched this long locks again, so figures are not left on a screen customers can see.
 export const PRIVATE_IDLE_MS = 5 * 60 * 1000;
+// Every private page closed, as when the workspace locks.
+const closeAll = (current) => current && { ...current,
+  pages: Object.fromEntries(Object.entries(current.pages).map(([key, info]) => [key, { ...info, unlocked: false }])) };
+// The sign-in ran out or the workspace locked: the page just closes, with nothing said (2026-12-03, owner). Signing in
+// or unlocking again is handled by the app; the page checks itself once more after that.
+const sessionEnded = (err) => [401, 423].includes(err?.status);
 const pageOf = (pathname) => (pathname.startsWith("/admin/investments") ? "investments" : "mpesa");
 
 // The private pages (M-Pesa and investments) are the only pages that lock by themselves. Each opens only with a PIN,
@@ -21,22 +27,24 @@ export function ProtectedPages() {
   const page = pageOf(useLocation().pathname);
   const [state, setState] = useState(null);
   const [error, setError] = useState("");
-  const check = useCallback(() => api(STATUS).then((data) => setState(data.protected)).catch((err) => setError(err.message)), []);
+  const check = useCallback(() => api(STATUS).then((data) => { setError(""); setState(data.protected); })
+    .catch((err) => { if (sessionEnded(err)) setState(closeAll); else setError(err.message); }), []);
   const lockNow = useCallback(() => api("/api/v1/auth/protected/lock/", { method: "POST" }).then((data) => setState(data.protected)).catch(() => {}), []);
   useEffect(() => {
     void check();
     const relock = () => void check();
     // The workspace locking closes every private page at once, here as on the server, so unlocking the workspace shows
     // the page's PIN form, never a glimpse of the page: only its own PIN opens it again.
-    const closeAll = () => setState((current) => current && { ...current,
-      pages: Object.fromEntries(Object.entries(current.pages).map(([key, info]) => [key, { ...info, unlocked: false }])) });
+    const close = () => setState(closeAll);
     window.addEventListener("protected-locked", relock);
     window.addEventListener("session-unlocked", relock);
-    window.addEventListener("workspace-locked", closeAll);
+    window.addEventListener("workspace-locked", close);
+    window.addEventListener("session-expired", close);
     return () => {
       window.removeEventListener("protected-locked", relock);
       window.removeEventListener("session-unlocked", relock);
-      window.removeEventListener("workspace-locked", closeAll);
+      window.removeEventListener("workspace-locked", close);
+      window.removeEventListener("session-expired", close);
     };
   }, [check]);
   const open = Boolean(state?.pages[page]?.unlocked);

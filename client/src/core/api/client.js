@@ -70,7 +70,8 @@ let workspaceLocked = false;
 let sessionCheck;
 let expiryNotified = false;
 let csrfRequest;
-export const SESSION_EXPIRED_MESSAGE = "Your session expired. Enter your password to unlock.";
+import { SESSION_EXPIRED_MESSAGE } from "./messages";
+export { SESSION_EXPIRED_MESSAGE };
 export function setActiveOrganization(id) {
   activeOrganization = id == null ? undefined : String(id);
 }
