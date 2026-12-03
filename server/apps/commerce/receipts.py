@@ -95,7 +95,7 @@ def receipt_data(sale, organization, request=None):
         variant = item.variant
         items.append({"name": variant.product.name, "variant": variant.name, "sku": variant.sku,
                       "quantity": item.quantity, "unit_price": item.unit_price, "discount": item.discount,
-                      "total": item.quantity * item.unit_price - item.discount})
+                      "total": item.quantity * item.unit_price - item.discount, "sold_in": item.sold_in})
     payments = [{"method": METHODS.get(p.method, p.method.title()), "amount": p.amount, "reference": p.reference,
                  "status": p.status} for p in sale.payments.order_by("pk") if p.status in {"COMPLETED", "PENDING", "MANUAL_REVIEW"}]
     # After returns and price corrections (credit/debit notes) the customer is charged a different amount; the

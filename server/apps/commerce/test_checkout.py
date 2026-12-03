@@ -270,6 +270,31 @@ def test_part_of_a_metre_sells_at_its_share_of_price_cost_and_stock(shop):
     assert in_stock(shop) == D("9.500")
 
 
+def test_a_metre_item_sold_in_feet_keeps_metres_in_stock_and_shows_feet_on_the_receipt(shop):
+    """Soldering wire sold in feet: the sale and stock are in metres (10 ft = 3.048 m); the receipt says it was feet."""
+    from apps.commerce.receipts import receipt_data
+    with organization_context(shop.org):
+        ProductVariant.objects.filter(pk=shop.charger.pk).update(sold_by=ProductVariant.METRE)
+    response = shop.owner.post(CHECKOUTS, {"items": [{"variant_id": shop.charger.pk, "quantity": "3.048", "sold_in": "FT"}],
+                               "idempotency_key": uuid4().hex}, format="json")
+    assert response.status_code == 201, response.content
+    checkout = response.json()
+    assert pay(shop.owner, checkout, method="CASH", cash_given=checkout["total"]).status_code == 201
+    with organization_context(shop.org):
+        sale = Sale.objects.get()
+        item = sale.items.get()
+        assert (item.quantity, item.sold_in) == (D("3.048"), "FT")
+        assert receipt_data(sale, shop.org)["items"][0]["sold_in"] == "FT"
+    assert in_stock(shop) == D("6.952")
+
+
+def test_feet_are_ignored_for_an_item_not_sold_by_the_metre(shop):
+    checkout = charge(shop.owner, shop, quantity=1)
+    with organization_context(shop.org):
+        from apps.commerce.models import Checkout
+        assert Checkout.objects.get(pk=checkout["id"]).basket["lines"][0]["sold_in"] == ""
+
+
 def test_an_item_sold_by_the_piece_is_sold_in_whole_numbers(shop):
     response = shop.owner.post(CHECKOUTS, {"items": [{"variant_id": shop.charger.pk, "quantity": 0.5}], "idempotency_key": uuid4().hex}, format="json")
     assert response.status_code == 400 and "sold by the piece" in str(response.content)

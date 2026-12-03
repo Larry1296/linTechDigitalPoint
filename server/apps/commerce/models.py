@@ -60,6 +60,9 @@ class SaleItem(TenantModel):
     net_amount=models.DecimalField(max_digits=14,decimal_places=2,default=Decimal("0"))  # revenue excluding tax
     cost_pending=models.BooleanField(default=False)
     returned_quantity=models.DecimalField(max_digits=14,decimal_places=3,default=Decimal("0"))
+    # FT: an item sold by the metre that the till sold in feet (soldering wire). quantity stays in metres; receipts
+    # show the feet (1 ft = 0.3048 m).
+    sold_in=models.CharField(max_length=4,blank=True,default="")
     class Meta:
         base_manager_name = "objects"
         default_manager_name = "objects"

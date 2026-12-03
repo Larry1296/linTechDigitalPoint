@@ -109,3 +109,11 @@ it("loads a logo given under the web app's address from the API instead", () => 
   expect(receiptLogo("https://dukaflow.co.ke/api/v1/tenancy/public/logos/abc.png")).toBe("/api/v1/tenancy/public/logos/abc.png");
   expect(receiptLogo("https://cdn.example/logo.png")).toBe("https://cdn.example/logo.png");
 });
+
+it("shows a line sold in feet in feet, with the metres and the metre price", async () => {
+  const wire = { name: "Soldering wire", variant: "Standard", sku: "SW-1", quantity: "3.048", unit_price: "120.00", discount: "0.00", total: "365.76", sold_in: "FT" };
+  api.mockImplementation(async (path) => (path.endsWith("/receipt/") ? { sale_id: 7, receipt: { ...receipt, items: [wire] }, link: null } : undefined));
+  render(<ReceiptPanel saleId={7} onClose={vi.fn()} />);
+  const doc = await screen.findByRole("article", { name: "Receipt POS-42" });
+  expect(within(doc).getByText(/10 ft \(3\.048 m\) × KSh 120\.00 a metre/)).toBeInTheDocument();
+});

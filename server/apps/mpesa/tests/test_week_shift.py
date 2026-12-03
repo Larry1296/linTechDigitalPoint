@@ -71,17 +71,19 @@ def test_yesterdays_shift_left_open_must_be_closed_before_recording(day):
 
 @pytest.mark.django_db
 def test_the_owner_checks_the_money_any_time_and_a_difference_needs_a_reason(day):
-    owner, _, session = day
-    post_transaction(session=session, transaction_type="CUSTOMER_DEPOSIT", transaction_amount="5000", user=owner, idempotency_key="d-1")
-    with pytest.raises(ValidationError, match="-500.00 against the records"):
-        count(session=session, user=owner, actual_cash="25000", actual_float="24500")
-    checked = count(session=session, user=owner, actual_cash="25000", actual_float="24500", reason="Float sent to the shop till")
-    assert checked.due_at is None and checked.difference == Decimal("-500") and checked.expected_float == Decimal("25000")
-    assert AuditLog.objects.get(action="MPESA_MONEY_CHECK").after["difference"] == "-500.00"
-    # A 1,000 deposit not recorded: the total agrees, the split does not.
-    from apps.mpesa.week_shift import check_row
-    row = check_row(count(session=session, user=owner, actual_cash="26000", actual_float="24000"))
-    assert row["difference"] == 0 and row["split_off"] == Decimal("1000")
+    # Midday on the shift's own day: the shift is still open (run on a later day it would have ended at 11 pm).
+    with mock.patch("django.utils.timezone.now", return_value=at(TUESDAY, 12)):
+        owner, _, session = day
+        post_transaction(session=session, transaction_type="CUSTOMER_DEPOSIT", transaction_amount="5000", user=owner, idempotency_key="d-1")
+        with pytest.raises(ValidationError, match="-500.00 against the records"):
+            count(session=session, user=owner, actual_cash="25000", actual_float="24500")
+        checked = count(session=session, user=owner, actual_cash="25000", actual_float="24500", reason="Float sent to the shop till")
+        assert checked.due_at is None and checked.difference == Decimal("-500") and checked.expected_float == Decimal("25000")
+        assert AuditLog.objects.get(action="MPESA_MONEY_CHECK").after["difference"] == "-500.00"
+        # A 1,000 deposit not recorded: the total agrees, the split does not.
+        from apps.mpesa.week_shift import check_row
+        row = check_row(count(session=session, user=owner, actual_cash="26000", actual_float="24000"))
+        assert row["difference"] == 0 and row["split_off"] == Decimal("1000")
 
 
 @pytest.mark.django_db

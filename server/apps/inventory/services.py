@@ -445,7 +445,8 @@ def complete_sale(*,lines,channel,number,user=None,customer=None,discount=0,disc
         if agreed < 0:
             raise ValidationError("A selling price cannot be negative.")
         specs.append({"variant": variant, "qty": qty, "list": variant.selling_price, "price": agreed,
-                      "discount": cents(_d(line.get("discount") or 0)), "reason": (line.get("discount_reason") or "").strip()})
+                      "discount": cents(_d(line.get("discount") or 0)), "reason": (line.get("discount_reason") or "").strip(),
+                      "sold_in": "FT" if str(line.get("sold_in") or "").upper() == "FT" and variant.sold_by == "METRE" else ""})
     # A whole-sale discount is spread across lines by value so every line's profit is exact.
     shares = spread_discount([cents(spec["qty"] * spec["price"]) - spec["discount"] for spec in specs], _d(discount))
     for spec, share in zip(specs, shares):
@@ -459,7 +460,7 @@ def complete_sale(*,lines,channel,number,user=None,customer=None,discount=0,disc
         variant, qty = spec["variant"], spec["qty"]
         money_ = price_line(qty, spec["price"], spec["discount"], tax)
         item=SaleItem.objects.create(sale=sale,variant=variant,quantity=qty,list_price=spec["list"],unit_price=spec["price"],
-            discount=money_["discount"],discount_reason=spec["reason"],tax_amount=money_["tax"],net_amount=money_["net"])
+            discount=money_["discount"],discount_reason=spec["reason"],tax_amount=money_["tax"],net_amount=money_["net"],sold_in=spec["sold_in"])
         if variant.product.product_type=="SERVICE":
             item.cost=cents(qty*variant.service_cost)
         else:

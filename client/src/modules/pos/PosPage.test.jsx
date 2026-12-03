@@ -210,7 +210,7 @@ it("sells an item sold by the metre in feet, each foot at its share of the metre
   fireEvent.click(within(cart()).getByRole("button", { name: "One less Twin cable" }));
   expect(within(cart()).getByLabelText("Quantity of Twin cable (ft)")).toHaveValue(9);
   await charge();
-  expect(posted("/api/v1/commerce/pos/checkouts/")[0].items).toEqual([expect.objectContaining({ variant_id: 4, quantity: 2.743 })]);
+  expect(posted("/api/v1/commerce/pos/checkouts/")[0].items).toEqual([expect.objectContaining({ variant_id: 4, quantity: 2.743, sold_in: "FT" })]);
 }, 20000);
 
 it("sells an item sold by the piece in whole numbers only", async () => {

@@ -5,6 +5,11 @@ import { LogoImage } from "../../components/LogoImage";
 const money = (currency, value) =>
   `${currency === "KES" ? "KSh" : currency} ${Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const quantity = (value) => Number(value).toLocaleString("en-KE", { maximumFractionDigits: 3 });
+// A line sold in feet (soldering wire): its length in feet, and the metres that left stock at the metre price.
+const FOOT = 0.3048;
+const lineQuantity = (item, currency) => (item.sold_in === "FT"
+  ? `${Number((Number(item.quantity) / FOOT).toFixed(2)).toLocaleString("en-KE")} ft (${quantity(item.quantity)} m) × ${money(currency, item.unit_price)} a metre`
+  : `${quantity(item.quantity)} × ${money(currency, item.unit_price)}`);
 
 export function receiptWhen(value) {
   return new Date(value).toLocaleString("en-KE", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -53,7 +58,7 @@ export function ReceiptDocument({ receipt }) {
     <ul className="receiptItems">
       {receipt.items.map((item, index) => <li key={index}>
         <div><strong>{item.name}</strong>{item.variant && item.variant !== item.name && <span className="receiptVariant">{item.variant}</span>}
-          <small>{quantity(item.quantity)} × {money(currency, item.unit_price)}{Number(item.discount) > 0 ? ` · less ${money(currency, item.discount)}` : ""}</small></div>
+          <small>{lineQuantity(item, currency)}{Number(item.discount) > 0 ? ` · less ${money(currency, item.discount)}` : ""}</small></div>
         <span>{money(currency, item.total)}</span>
       </li>)}
     </ul>

@@ -76,7 +76,8 @@ def read_basket(user, organization, data):
         variant = ProductVariant.objects.select_related("product").filter(pk=raw.get("variant_id"), active=True, product__active=True).first()
         if not variant:
             raise ValidationError("Invalid product variant.")
-        line = {"variant": variant, "quantity": raw.get("quantity"), "discount_reason": str(raw.get("discount_reason") or "")[:160]}
+        line = {"variant": variant, "quantity": raw.get("quantity"), "discount_reason": str(raw.get("discount_reason") or "")[:160],
+                "sold_in": "FT" if str(raw.get("sold_in") or "").upper() == "FT" and variant.sold_by == "METRE" else ""}
         if raw.get("unit_price") not in (None, ""):
             line["unit_price"] = decimal.run_validation(raw.get("unit_price"))
         if raw.get("discount") not in (None, "", 0, "0"):
@@ -106,7 +107,7 @@ def read_basket(user, organization, data):
         # The price is frozen with the basket, so a catalogue change while the customer pays changes nothing.
         saved.append({"variant_id": line["variant"].pk, "quantity": str(_quantity(line["quantity"])),
                       "unit_price": str(line.get("unit_price", line["variant"].selling_price)),
-                      "discount": str(line.get("discount") or 0), "discount_reason": line["discount_reason"]})
+                      "discount": str(line.get("discount") or 0), "discount_reason": line["discount_reason"], "sold_in": line["sold_in"]})
     basket = {"lines": saved, "discount": str(discount), "discount_reason": str(data.get("discount_reason") or "")[:160],
               "allow_below_cost": bool(data.get("allow_below_cost")), "below_floor": below_floor}
     return basket, lines, customer, below_floor
@@ -115,8 +116,8 @@ def read_basket(user, organization, data):
 def _sale_lines(basket):
     variants = {v.pk: v for v in ProductVariant.objects.select_related("product").filter(pk__in=[line["variant_id"] for line in basket["lines"]])}
     return [{"variant": variants[line["variant_id"]], "quantity": Decimal(line["quantity"]), "unit_price": Decimal(line["unit_price"]),
-             **({"discount": Decimal(line["discount"])} if Decimal(line["discount"]) else {}), "discount_reason": line["discount_reason"]}
-            for line in basket["lines"]]
+             **({"discount": Decimal(line["discount"])} if Decimal(line["discount"]) else {}), "discount_reason": line["discount_reason"],
+             "sold_in": line.get("sold_in", "")} for line in basket["lines"]]
 
 
 def _sale(basket, *, number, user, customer, key, due_date=None):

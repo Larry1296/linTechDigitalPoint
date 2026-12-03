@@ -311,7 +311,8 @@ export function PosPage() {
     const lines = cart.map((x) => ({ variant_id: x.p.id, quantity: x.q,
       ...(x.price !== undefined && x.price !== "" && Number(x.price) !== Number(x.p.selling_price) ? { unit_price: x.price } : {}),
       ...(Number(x.discount || 0) ? { discount: x.discount } : {}),
-      ...(x.reason ? { discount_reason: x.reason } : {}) }));
+      ...(x.reason ? { discount_reason: x.reason } : {}),
+      ...(x.ft && x.p.sold_by === "METRE" ? { sold_in: "FT" } : {}) }));
     const terms = { discount: discount || 0, discount_reason: discountReason, ...(customerId ? { customer_id: customerId } : {}) };
     const signature = JSON.stringify({ terms, lines });
     if (saleRequest.current.signature !== signature) saleRequest.current = { signature, key: crypto.randomUUID() };
