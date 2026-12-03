@@ -5,7 +5,7 @@
   "description": "POS, stock, M-Pesa agency and customer credit for Kenyan businesses.",
   "lang": "en-KE",
   "dir": "ltr",
-  "start_url": "/admin",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
