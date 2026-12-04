@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("../../core/api/client", () => ({ api: vi.fn() }));
 vi.mock("../../core/ui/alerts", () => ({ confirmAction: vi.fn(async () => true) }));
-vi.mock("../receipts/ReceiptPanel", () => ({ ReceiptPanel: () => null }));
+vi.mock("../receipts/ReceiptPanel", () => ({ ReceiptPanel: ({ saleId }) => <div role="dialog" aria-label="Receipt">receipt {saleId}</div> }));
 const perms = vi.hoisted(() => ({ list: [] }));
 vi.mock("../../core/auth/AuthContext", () => ({ useAuth: () => ({ user: { permissions: perms.list } }) }));
 import { api } from "../../core/api/client";
@@ -160,6 +160,10 @@ it("charges one customer's visit, colour printing with design for 30 and three A
   await act(async () => { fireEvent.click(within(pay).getByRole("button", { name: /owed by the customer/ })); });
   expect(api.mock.calls.find(([path]) => path === "/api/v1/commerce/pos/checkouts/3/pay/")[1].body).toContain('"method":"OWED"');
   expect(await screen.findByText(/KSh 180 recorded on receipt CYB-1/)).toBeInTheDocument();
+  // As at the till, the receipt opens only when asked for.
+  expect(screen.queryByRole("dialog", { name: "Receipt" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /View & send receipt/ }));
+  expect(screen.getByRole("dialog", { name: "Receipt" })).toHaveTextContent("receipt 5");
 });
 
 it("lets the owner add a service from the dropdowns; it is then picked on that line, ready to record", async () => {

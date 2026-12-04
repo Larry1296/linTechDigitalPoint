@@ -181,7 +181,9 @@ export function RecordIncome({ services, groups = [], fixedService, onSaved, onS
   const [workerId, setWorkerId] = useState("");
   // The visit charged and waiting for the customer to pay; nothing is recorded until it is paid.
   const [checkout, setCheckout] = useOpenCyberCheckout(user, (row) => !row.job_id);
+  // The last visit paid: its receipt opens only when asked (View & send receipt), as at the till.
   const [receipt, setReceipt] = useState(null);
+  const [showReceipt, setShowReceipt] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
@@ -207,6 +209,8 @@ export function RecordIncome({ services, groups = [], fixedService, onSaved, onS
     setBusy(true);
     setError("");
     setDone("");
+    setReceipt(null);
+    setShowReceipt(false);
     try {
       // Amounts ticked to become the price from now on are saved first, so this sale and the next both use them.
       const kept = states.filter((state) => canChangePrice && state.keep);
@@ -259,7 +263,7 @@ export function RecordIncome({ services, groups = [], fixedService, onSaved, onS
       )}
     </div>
   );
-  const receiptPanel = receipt && <ReceiptPanel saleId={receipt} onClose={() => setReceipt(null)} />;
+  const receiptPanel = showReceipt && receipt && <ReceiptPanel saleId={receipt} onClose={() => setShowReceipt(false)} />;
   if (checkout) return (
     <section className="formCard incomeEntry" aria-label="Take payment">
       <h2>{title}: take payment</h2>
@@ -295,7 +299,9 @@ export function RecordIncome({ services, groups = [], fixedService, onSaved, onS
       <CustomerChooser user={user} customers={customers} setCustomers={setCustomers} value={customerId} onChange={setCustomerId} />
       <button disabled={busy || !ready}>{busy ? "Charging…" : ready ? `Charge ${money(total)}` : "Charge"}</button>
       <FormError title="Could not charge the income." message={error} />
-      {done && <FormSuccess message={done} />}
+      {done && <FormSuccess message={done}>
+        {receipt && <div className="actionRow"><button type="button" className="secondary" onClick={() => setShowReceipt(true)}>View &amp; send receipt</button></div>}
+      </FormSuccess>}
     </form>
     {managePanel}
     </>
