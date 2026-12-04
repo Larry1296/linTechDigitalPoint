@@ -19,14 +19,21 @@ const hours = (value) => {
 const monthOf = (day) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 const shortMonth = (day) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "short", year: "numeric" });
 
+// Running costs paid today (rent, electricity tokens) are one-off payments, already taken out of the business's money:
+// the headline and the pace are what today's selling earned, and the costs follow on their own line with the result
+// after them (owner 2026-12-04: a 200 electricity payment showed as "151 loss so far" and a loss pace for the day).
 function Today({ today, pace, money, mpesa }) {
   if (!pace || today?.profit == null) return null;
-  const made = Number(today.profit);
+  const costs = Number(today.expenses || 0);
+  const after = Number(today.profit);
+  const made = after + costs;
   const rate = pace.hours_open > 0 ? made / pace.hours_open : null;
   const atClose = rate != null ? made + rate * pace.hours_left : null;
   return <div className="profitToday">
     <h3>Today</h3>
-    <p className="profitTodayFigure"><strong>{profitText(made, money)}</strong> so far</p>
+    <p className="profitTodayFigure"><strong>{profitText(made, money)}</strong> from selling so far</p>
+    {costs > 0 && <p>Running costs paid today: <b>{money(costs)}</b>, already taken out of the business's money. After them, today stands
+      at <b>{profitText(after, money)}</b>; the sales of the coming days cover them.</p>}
     {pace.state === "before" && <p>Opens at {clock(pace.opens)}, {hours(pace.hours_total)} open until {clock(pace.closes)}.</p>}
     {pace.state === "open" && <>
       <p>Open since {clock(pace.opens)}: <b>{hours(pace.hours_open)}</b> so far, <b>{hours(pace.hours_left)} left</b> until {clock(pace.closes)}.</p>

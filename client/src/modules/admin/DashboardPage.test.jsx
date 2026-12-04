@@ -123,3 +123,14 @@ it("shows today against the opening hours, the month's pace and every month with
   const rows = [...card.querySelectorAll("tbody tr")].map((row) => row.textContent);
   expect(rows).toEqual(["Oct 2026KES 100.00 profitKES 100.00 profit", "Nov 2026KES 500.00 profitKES 600.00 profit", "Dec 2026 (so far)KES 1,000.00 profitKES 1,600.00 profit"]);
 });
+
+it("puts today's selling first and a running cost paid today on its own line, never as a loss pace", async () => {
+  api.mockResolvedValue({ ...snapshot(), business_date: "2026-12-04", owner_summary: { since: "2026-10-01", all_time: { profit: "1600" }, money: null,
+    today: { profit: "-151.40", expenses: "200" }, pace: { opens: 9, closes: 22, state: "open", hours_open: 4, hours_left: 9, hours_total: 13 },
+    this_month: { month: "2026-12-01", profit: "1000" }, last_month: { month: "2026-11-01", profit: "500", complete: true }, months: [] } });
+  render(<DashboardPage />);
+  const card = (await screen.findByRole("heading", { name: "Profit and how the business is doing" })).closest("section");
+  expect(card).toHaveTextContent("KES 48.60 profit from selling so far");
+  expect(card).toHaveTextContent("Running costs paid today: KES 200.00, already taken out of the business's money. After them, today stands at KES 151.40 loss");
+  expect(card).toHaveTextContent("About KES 12.15 an hour. At this pace, about KES 157.95 profit by closing.");
+});
