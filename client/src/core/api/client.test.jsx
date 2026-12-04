@@ -280,3 +280,19 @@ it("sends a save again after unlocking when the session could not be renewed", a
   setWorkspaceLocked(false);
   await expect(saving).resolves.toEqual({ saved: true });
 });
+it("asks once more, quietly, when a load was refused mid lock/unlock but the sign-in is fine by the time it is checked", async () => {
+  resetCsrfToken();
+  setWorkspaceLocked(false);
+  let loads = 0;
+  vi.stubGlobal("fetch", vi.fn(async (path) => {
+    // The server already shows the session unlocked; this tab has not finished unlocking yet.
+    if (path.endsWith("/me/")) { setTimeout(() => setWorkspaceLocked(false), 0); return response(200, { authenticated: true, session: { locked: false } }); }
+    loads += 1;
+    if (loads > 1) return response(200, [{ id: 1 }]);
+    // The workspace locked while this load was on its way.
+    setWorkspaceLocked(true);
+    return response(401, { code: "token_expired", detail: "Sign in again or refresh your session." });
+  }));
+  await expect(api("/api/v1/accounting/expenses/")).resolves.toEqual([{ id: 1 }]);
+  expect(loads).toBe(2);
+});

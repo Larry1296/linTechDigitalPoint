@@ -230,6 +230,9 @@ async function request(path, options = {}, retried = false, coordinated = false)
         if (!retried && workspaceLocked) { await waitForUnlock(requestOptions.signal); return request(path, options, true); }
         throw new ApiError(state === "locked" ? 423 : response.status, SESSION_EXPIRED_MESSAGE);
       }
+      // Refused while the workspace was locking or unlocking (the token it carried was cleared or replaced on the way),
+      // yet the sign-in is fine now: send it once more with the current token instead of showing the refusal.
+      if (response.status === 401 && !retried) return request(path, options, true);
     }
     // M-Pesa and investments are private pages with a PIN: let the page ask for it.
     if (response.status === 403 && data.code === "protected_locked") window.dispatchEvent(new Event("protected-locked"));

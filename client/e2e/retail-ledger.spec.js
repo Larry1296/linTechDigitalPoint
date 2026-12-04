@@ -56,7 +56,7 @@ test('new business receives without shelves, sells, records rent, reconciles and
   await page.getByPlaceholder('Find item by name or barcode').fill('Test charger');
   await page.getByRole('listbox',{name:'Product suggestions'}).getByRole('option').first().click();
   await page.getByLabel('Quantity received').fill('1');
-  await page.getByLabel('Buying price for one').fill('400');
+  await page.getByLabel('Buying price',{exact:true}).fill('400');
   await page.getByLabel('Supplier',{exact:true}).fill('Charger supplier');
   // A first delivery is taken as bought with no supplier document (the page says so), so there is no invoice number to type.
   await page.getByRole('button',{name:'Receive stock',exact:true}).click();
