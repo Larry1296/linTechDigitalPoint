@@ -1,5 +1,5 @@
 // The business's money not invested yet: what its drawer, till and bank should hold, place by place. Shown on the
-// dashboard beside the business's money now, and on the Investments page beside the money in the investments.
+// dashboard beside the business money in hand, and on the Investments page beside the money in the investments.
 // Below zero means more was paid out of a place than the app saw come into it, such as money lent after everything
 // was put in an investment: it comes back up as that money is repaid or found.
 // ``split`` says what of it the goods sold had cost (to buy the stock again) and the profit on them, less running

@@ -55,7 +55,9 @@ test("shows in a simple sum how what was earned became the business's money now"
   expect(within(sum).getByText(/You paid suppliers KES 6,909.60 from your own pocket/)).toBeInTheDocument();
   expect(within(sum).getByRole("link", { name: "KES 500.00 in the drawer, till and bank: sold, not invested yet" })).toHaveAttribute("href", "/admin/money-check");
   expect(within(sum).getByRole("link", { name: "KES 25,234.08 in CIC" })).toHaveAttribute("href", "/admin/investments");
-  expect(screen.getByRole("link", { name: /The business's money now/ })).toHaveTextContent("KES 25,234.08 in CIC + KES 500.00 in the drawer, till and bank = KES 25,734.08");
+  // The card leads with the money in hand; the money in investments is the small line under it.
+  const card = screen.getByRole("link", { name: /Business money in hand/ });
+  expect(card).toHaveTextContent("Business money in handKES 500.00In the drawer, till and bank, not invested yetKES 25,234.08 invested in CIC");
 });
 
 test("says all of the business's money is in investments when the drawer, till and bank hold none", () => {
@@ -67,9 +69,9 @@ test("says all of the business's money is in investments when the drawer, till a
   expect(paid).toHaveTextContent("− Paid outKES 1,000.00 paid to suppliers · KES 200.00 running costs− KES 1,200.00");
   expect(within(sum).getByText(/nothing in the drawer, till or bank/)).toBeInTheDocument();
   // The dashboard shows the money the business holds at a glance, next to the total sold and earned.
-  const now = screen.getByRole("link", { name: /The business's money now/ });
-  expect(now).toHaveTextContent("The business's money nowKES 25,234.08All of it kept in investments");
-  expect(now).toHaveAttribute("href", "/admin/investments");
+  const now = screen.getByRole("link", { name: /Business money in hand/ });
+  expect(now).toHaveTextContent("Business money in handKES 0.00Nothing in hand: everything is investedKES 25,234.08 invested in CIC");
+  expect(now).toHaveAttribute("href", "/admin/money-check");
 });
 
 test("shows the money not invested yet beside the business's money, and says why when it is below zero", () => {
@@ -95,27 +97,16 @@ test("shows nothing is left to invest when every place is empty", () => {
   expect(tile).toHaveTextContent("Everything is invested");
 });
 
-test("shows the business's money now split into cost of goods and profit, with the interest in it", () => {
-  const bridge = { money_now: "34814.08", in_places: "80.00", in_investments: "34734.08", interest: "911.08", funds: ["CIC MMF"], lines: [],
-    money_split: { total: "34814.08", cost: "19930.02", profit: "14884.06", interest: "911.08" } };
-  render(<SoldSummary sold={{ ...sold, total: "30000.00" }} bridge={bridge} money={money} />);
-  const card = screen.getByRole("link", { name: /The business's money now/ });
-  expect(card).toHaveTextContent("Cost of goods KES 19,930.02 · buys the stock again");
-  expect(card).toHaveTextContent("Profit KES 14,884.06 · with KES 911.08 interest");
-});
-
-test("counts the M-Pesa agency's float and cash in the business's money now", () => {
+test("counts the M-Pesa agency's float and cash in today's shift in the money in hand", () => {
   const bridge = { lines: [{ key: "agency_money", amount: "25000" }], money_now: "27300", in_places: "2000", in_investments: "0",
     in_agency: "25300", agency: { cash: "5000", float: "20300", total: "25300", commission: "300", live: true }, funds: [], places: [] };
   render(<SoldSummary sold={{ groups: [{ key: "COMMISSION", name: "Commission", amount: "2300", lines: [{ code: "4010", amount: "2300" }] }], total: "2300" }}
     bridge={{ ...bridge, money_split: { total: "2000", cost: "1500", profit: "500", interest: "0" } }} money={(value) => `KES ${Number(value).toLocaleString()}`} />);
-  // The agency's float and cash are stock, like goods; its commission still in the float is profit.
-  const what = screen.getByLabelText("What the money is");
-  expect(what).toHaveTextContent("Stock KES 26,500 · keeps the business running");
-  expect(what).toHaveTextContent("KES 1,500 cost of goods (buys them again) + KES 25,000 M-Pesa float and cash");
-  expect(what).toHaveTextContent("+ Profit KES 800 · with KES 300 M-Pesa commission still in the agency, not invested yet");
-  expect(what).toHaveTextContent("= KES 27,300");
-  expect(screen.getByRole("link", { name: /The business's money now/ })).toHaveTextContent("KES 2,000 in the drawer, till and bank + KES 25,300 in the M-Pesa agency = KES 27,300");
+  // Money in hand: the drawer, till and bank, not invested yet, plus the agency's float and cash in today's shift.
+  const card = screen.getByRole("link", { name: /Business money in hand/ });
+  expect(within(card).getByText("KES 27,300")).toBeInTheDocument();
+  expect(card).toHaveTextContent("KES 2,000 not invested yet + KES 25,300 in today's M-Pesa shift = KES 27,300");
+  expect(card).not.toHaveTextContent("invested in");  // nothing in investments, so no small line
   expect(screen.getByText(/put in to run the M-Pesa agency/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /KES 25,300 in the M-Pesa agency: KES 20,300 float and KES 5,000 cash in today's shift, with KES 300 commission not invested yet/ }))
     .toHaveAttribute("href", "/admin/mpesa");
