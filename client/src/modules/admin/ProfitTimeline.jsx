@@ -31,7 +31,7 @@ function Today({ today, pace, money, mpesa }) {
   const atClose = rate != null ? made + rate * pace.hours_left : null;
   return <div className="profitToday">
     <h3>Today</h3>
-    <p className="profitTodayFigure"><strong>{profitText(made, money)}</strong> from selling so far</p>
+    <p className="profitTodayFigure"><strong className={Number(made) < 0 ? "loss" : "profitGreenToday"}>{profitText(made, money)}</strong> from selling so far</p>
     {costs > 0 && <p>Running costs paid today: <b>{money(costs)}</b>, already taken out of the business's money. After them, today stands
       at <b>{profitText(after, money)}</b>; the sales of the coming days cover them.</p>}
     {pace.state === "before" && <p>Opens at {clock(pace.opens)}, {hours(pace.hours_total)} open until {clock(pace.closes)}.</p>}
@@ -66,14 +66,14 @@ export function ProfitTimeline({ owner, units, businessDate, investing, money, m
     <div className="profitHead">
       <div>
         <span>{headIsLast ? `Last month, ${monthOf(head.month)}` : `This month, ${monthOf(head.month)} so far`}</span>
-        <strong className={Number(head.profit) < 0 ? "loss" : ""}>{profitText(head.profit, money)}</strong>
+        <strong className={Number(head.profit) < 0 ? "loss" : "profitGreenMonth"}>{profitText(head.profit, money)}</strong>
         {headIsLast && thisMonth?.month && <small>{monthOf(thisMonth.month)} has no profit yet{thisMonth.profit != null && Number(thisMonth.profit) < 0 ? ` (${profitText(thisMonth.profit, money)} so far)` : ""}, so last month's is shown until it does.</small>}
         {headIsLast && !lastMonth.complete && <small>Still waiting for its M-Pesa commission, paid by the 5th.</small>}
         {monthParts && monthParts(head) && <small>{monthParts(head)}</small>}
       </div>
       <div>
         <span>Profit added up since the start{owner.since ? `, ${new Date(`${owner.since}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : ""}</span>
-        <strong className={Number(ever.profit) < 0 ? "loss" : ""}>{profitText(ever.profit, money)}</strong>
+        <strong className={Number(ever.profit) < 0 ? "loss" : "profitGreenEver"}>{profitText(ever.profit, money)}</strong>
         <small>{[parts.map((unit) => `${unit.name} ${profitText(unit.all_time.profit, money)}`).join(" · "),
           (investing || Number(ever.interest || 0)) && `interest on investments ${money(ever.interest || 0)}`,
           Number(ever.owed_profit || 0) > 0 && `${money(ever.owed_profit)} more when customers pay`].filter(Boolean).join(" · ")}</small>
