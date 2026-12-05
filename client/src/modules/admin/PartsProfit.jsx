@@ -30,7 +30,7 @@ export function PartsProfit({ units, total, interest, investing = false, money }
         <td colSpan={owing ? 4 : 3}><small className="muted">From the statements, after fees{Number(interest || 0) ? "" : ": none recorded yet"}.</small></td>
         <td>{Number(interest || 0) ? profitText(interest, money) : money(0)}</td>
       </tr>}</tbody>
-      <tfoot><tr className="ownerSummaryTotal"><th scope="row" colSpan={owing ? 5 : 4}>Profit from every part together</th><td>{profitText(total, money)}</td></tr></tfoot>
+      <tfoot><tr className="ownerSummaryTotal"><th scope="row" colSpan={owing ? 5 : 4}>Profit from every part together</th><td className={Number(total) < 0 ? "loss" : "profitGreenEver"}>{profitText(total, money)}</td></tr></tfoot>
     </table></div>
   </section>;
 }

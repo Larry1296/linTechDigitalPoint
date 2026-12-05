@@ -3829,11 +3829,11 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
 .profitMore { justify-self: start; font-weight: 650; }
 /* The business's money in investments, under the money in hand on the dashboard card. */
 .soldTotal .soldInvested { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); color: var(--text); font-weight: 600; }
-/* Profit in three greens: since the start the strongest, this month less, today the least. Each step is less vivid,
+/* Profit in three greens, on the profit card and the profit tables' totals: since the start the strongest, a month less, today the least. Each step is less vivid,
    not lighter, so all three stay at 4.5:1 or more against the card in both themes. */
-.profitTimeline .profitGreenEver { color: #0f7a36; }
-.profitTimeline .profitGreenMonth { color: #3f7d55; }
-.profitTimeline .profitGreenToday { color: #56705e; }
-[data-theme="dark"] .profitTimeline .profitGreenEver { color: #3ee07a; }
-[data-theme="dark"] .profitTimeline .profitGreenMonth { color: #7fc79a; }
-[data-theme="dark"] .profitTimeline .profitGreenToday { color: #a9c4b2; }
+.profitGreenEver { color: #0f7a36; }
+.profitGreenMonth { color: #3f7d55; }
+.profitGreenToday { color: #56705e; }
+[data-theme="dark"] .profitGreenEver { color: #3ee07a; }
+[data-theme="dark"] .profitGreenMonth { color: #7fc79a; }
+[data-theme="dark"] .profitGreenToday { color: #a9c4b2; }

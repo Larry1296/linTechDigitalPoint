@@ -95,8 +95,8 @@ export function ProfitTimeline({ owner, units, businessDate, investing, money, m
           return <tr key={row.month}>
             <th scope="row">{shortMonth(row.month)}{row.month === thisMonth?.month ? " (so far)" : ""}</th>
             <td><span className="profitMonthBar"><span className={value < 0 ? "loss" : ""} style={{ width: `${100 * Math.abs(value) / biggest}%` }} /></span>
-              <span className={value < 0 ? "loss" : ""}>{profitText(value, money)}</span></td>
-            <td>{profitText(row.total, money)}</td>
+              <span className={value < 0 ? "loss" : "profitGreenMonth"}>{profitText(value, money)}</span></td>
+            <td className={Number(row.total) < 0 ? "loss" : "profitGreenEver"}>{profitText(row.total, money)}</td>
           </tr>;
         })}</tbody>
       </table>
