@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { profitText } from "./plainMoney";
 
 // The business's performance on one card (owner 2026-12-02). The headline is this month's profit; until this month
@@ -74,9 +75,11 @@ export function ProfitTimeline({ owner, units, businessDate, investing, money, m
       <div>
         <span>Profit added up since the start{owner.since ? `, ${new Date(`${owner.since}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : ""}</span>
         <strong className={Number(ever.profit) < 0 ? "loss" : "profitGreenEver"}>{profitText(ever.profit, money)}</strong>
-        <small>{[parts.map((unit) => `${unit.name} ${profitText(unit.all_time.profit, money)}`).join(" · "),
-          (investing || Number(ever.interest || 0)) && `interest on investments ${money(ever.interest || 0)}`,
-          Number(ever.owed_profit || 0) > 0 && `${money(ever.owed_profit)} more when customers pay`].filter(Boolean).join(" · ")}</small>
+        {/* Each part's profit since the start in the same green as the figure above (red at a loss). */}
+        <small>{[...parts.map((unit) => <>{unit.name} <b className={Number(unit.all_time.profit) < 0 ? "loss" : "profitGreenEver"}>{profitText(unit.all_time.profit, money)}</b></>),
+          (investing || Number(ever.interest || 0)) && <>interest on investments <b className={Number(ever.interest || 0) < 0 ? "loss" : "profitGreenEver"}>{money(ever.interest || 0)}</b></>,
+          Number(ever.owed_profit || 0) > 0 && `${money(ever.owed_profit)} more when customers pay`].filter(Boolean)
+          .map((part, at) => <Fragment key={at}>{at ? " · " : ""}{part}</Fragment>)}</small>
       </div>
     </div>
     <dl className="profitStats">
