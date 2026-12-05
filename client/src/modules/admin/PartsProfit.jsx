@@ -23,12 +23,12 @@ export function PartsProfit({ units, total, interest, investing = false, money }
         <td>{Number(unit.all_time.cogs) ? money(unit.all_time.cogs) : "—"}</td>
         <td>{money(unit.all_time.expenses)}</td>
         {owing && <td>{Number(unit.all_time.owed_profit || 0) ? `− ${money(unit.all_time.owed_profit)}` : "—"}</td>}
-        <td>{profitText(unit.all_time.profit, money)}</td>
+        <td className={Number(unit.all_time.profit) < 0 ? "loss" : "profitGreenEver"}>{profitText(unit.all_time.profit, money)}</td>
       </tr>)}
       {(investing || Number(interest || 0) !== 0) && <tr className={Number(interest) < 0 ? "loss" : undefined}>
         <th scope="row"><a href="/admin/investments">Interest on investments</a></th>
         <td colSpan={owing ? 4 : 3}><small className="muted">From the statements, after fees{Number(interest || 0) ? "" : ": none recorded yet"}.</small></td>
-        <td>{Number(interest || 0) ? profitText(interest, money) : money(0)}</td>
+        <td className={Number(interest) < 0 ? "loss" : "profitGreenEver"}>{Number(interest || 0) ? profitText(interest, money) : money(0)}</td>
       </tr>}</tbody>
       <tfoot><tr className="ownerSummaryTotal"><th scope="row" colSpan={owing ? 5 : 4}>Profit from every part together</th><td className={Number(total) < 0 ? "loss" : "profitGreenEver"}>{profitText(total, money)}</td></tr></tfoot>
     </table></div>

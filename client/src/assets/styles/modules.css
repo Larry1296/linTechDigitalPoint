@@ -3837,3 +3837,6 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
 [data-theme="dark"] .profitGreenEver { color: #3ee07a; }
 [data-theme="dark"] .profitGreenMonth { color: #7fc79a; }
 [data-theme="dark"] .profitGreenToday { color: #a9c4b2; }
+/* A part (or the total) at a loss since the start shows in red, its profit in green otherwise. */
+.partsProfit td.loss { color: var(--danger, #b42318); font-weight: 700; }
+[data-theme="dark"] .partsProfit td.loss { color: #fca5a5; }
