@@ -55,6 +55,9 @@ test('new business receives without shelves, sells, records rent, reconciles and
   await page.goto('/admin/quick-receive');
   await page.getByPlaceholder('Find item by name or barcode').fill('Test charger');
   await page.getByRole('listbox',{name:'Product suggestions'}).getByRole('option').first().click();
+  // Picking the item loads its last delivery and redraws the form as "This exact product"; typing before that could be
+  // lost or land in the old form, so wait for it.
+  await expect(page.getByRole('button',{name:/This exact product/})).toBeVisible();
   await page.getByLabel('Quantity received').fill('1');
   await page.getByLabel('Buying price',{exact:true}).fill('400');
   await page.getByLabel('Supplier',{exact:true}).fill('Charger supplier');
