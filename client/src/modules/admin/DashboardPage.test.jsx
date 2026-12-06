@@ -124,6 +124,30 @@ it("shows today against the opening hours, the month's pace and every month with
   expect(rows).toEqual(["Oct 2026KES 100.00 profitKES 100.00 profit", "Nov 2026KES 500.00 profitKES 600.00 profit", "Dec 2026 (so far)KES 1,000.00 profitKES 1,600.00 profit"]);
 });
 
+it("opens a month record by record: each item sold with its price, cost and profit, and each payment and cost", async () => {
+  const month = { month: "2026-11-01", profit: "1290", sold: "1620", adds_up: true, sections: [
+    { key: "goods", title: "Goods sold", note: "Each item.", total: "420", sold_for: "900", cost: "480", items: [{ name: "Charger", quantity: "3", sold_for: "900", cost: "480", profit: "420",
+      sales: [{ date: "2026-11-03", sale: "S-1", quantity: "2", price: "300", sold_for: "600", cost: "320", profit: "280" }] }] },
+    { key: "commission", title: "M-Pesa commission", note: "Paid.", total: "700", lines: [{ date: "2026-11-30", about: "Safaricom commission for November 2026", part: "M-Pesa", amount: "700" }] },
+    { key: "interest", title: "Interest on investments", note: "Earned.", total: "250", lines: [{ date: "2026-11-15", about: "Interest earned on CIC MMF", part: null, amount: "250" }] },
+    { key: "expenses", title: "Running costs", note: "Costs.", total: "-100", lines: [{ date: "2026-11-02", about: "Rent: Stall rent", part: "Shop", amount: "-100" }] }] };
+  api.mockImplementation((path) => Promise.resolve(path.includes("/dashboard/month/") ? month : { ...snapshot(), business_date: "2026-12-10",
+    owner_summary: { since: "2026-10-01", all_time: { profit: "1290" }, money: null, today: { profit: "0" },
+      this_month: { month: "2026-12-01", profit: "0" }, last_month: { month: "2026-11-01", profit: "1290", complete: true },
+      months: [{ month: "2026-11-01", profit: "1290", total: "1290" }, { month: "2026-12-01", profit: "0", total: "1290" }] } }));
+  render(<DashboardPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Nov 2026" }));
+  const panel = (await screen.findByRole("heading", { name: "What made November 2026's profit" })).closest("section");
+  await waitFor(() => expect(panel).toHaveTextContent("Profit for November 2026 = KES 1,290.00 profit"));
+  expect(api).toHaveBeenCalledWith("/api/v1/inventory/dashboard/month/?month=2026-11");
+  expect(panel).toHaveTextContent("Charger3KES 900.00KES 480.00+ KES 420.00");
+  expect(panel).toHaveTextContent("Safaricom commission for November 2026+ KES 700.00");
+  expect(panel).toHaveTextContent("Interest earned on CIC MMF+ KES 250.00");
+  expect(panel).toHaveTextContent("Rent: Stall rent (Shop)− KES 100.00");
+  fireEvent.click(screen.getByRole("button", { name: "Charger" }));
+  expect(panel).toHaveTextContent("Nov 3 · S-12 × KES 300.00KES 600.00KES 320.00+ KES 280.00");
+});
+
 it("puts today's selling first and a running cost paid today on its own line, never as a loss pace", async () => {
   api.mockResolvedValue({ ...snapshot(), business_date: "2026-12-04", owner_summary: { since: "2026-10-01", all_time: { profit: "1600" }, money: null,
     today: { profit: "-151.40", expenses: "200" }, pace: { opens: 9, closes: 22, state: "open", hours_open: 4, hours_left: 9, hours_total: 13 },

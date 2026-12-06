@@ -1,4 +1,5 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
+import { MonthBreakdown } from "./MonthBreakdown";
 import { profitText } from "./plainMoney";
 
 // The business's performance on one card (owner 2026-12-02). The headline is this month's profit; until this month
@@ -48,6 +49,8 @@ function Today({ today, pace, money, mpesa }) {
 }
 
 export function ProfitTimeline({ owner, units, businessDate, investing, money, mpesa, monthParts }) {
+  // The month opened record by record (MonthBreakdown), from the headline or a row of the month-by-month table.
+  const [opened, setOpened] = useState(null);
   const ever = owner?.all_time;
   if (ever?.profit == null) return null;
   const thisMonth = owner.this_month;
@@ -71,6 +74,7 @@ export function ProfitTimeline({ owner, units, businessDate, investing, money, m
         {headIsLast && thisMonth?.month && <small>{monthOf(thisMonth.month)} has no profit yet{thisMonth.profit != null && Number(thisMonth.profit) < 0 ? ` (${profitText(thisMonth.profit, money)} so far)` : ""}, so last month's is shown until it does.</small>}
         {headIsLast && !lastMonth.complete && <small>Still waiting for its M-Pesa commission, paid by the 5th.</small>}
         {monthParts && monthParts(head) && <small>{monthParts(head)}</small>}
+        <button type="button" className="linkButton profitWhy" onClick={() => setOpened(head.month)}>See each sale, service and payment behind it</button>
       </div>
       <div>
         <span>Profit added up since the start{owner.since ? `, ${new Date(`${owner.since}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : ""}</span>
@@ -91,12 +95,14 @@ export function ProfitTimeline({ owner, units, businessDate, investing, money, m
     <Today today={owner.today} pace={owner.pace} money={money} mpesa={mpesa} />
     {months.length > 0 && <div className="profitMonths">
       <h3>Month by month</h3>
+      <p className="muted">Tap a month to see what made its profit, sale by sale.</p>
       <table>
         <thead><tr><th scope="col">Month</th><th scope="col">Profit</th><th scope="col">Added up</th></tr></thead>
         <tbody>{months.map((row) => {
           const value = Number(row.profit);
           return <tr key={row.month}>
-            <th scope="row">{shortMonth(row.month)}{row.month === thisMonth?.month ? " (so far)" : ""}</th>
+            <th scope="row"><button type="button" className="linkButton" aria-expanded={opened === row.month}
+              onClick={() => setOpened(opened === row.month ? null : row.month)}>{shortMonth(row.month)}{row.month === thisMonth?.month ? " (so far)" : ""}</button></th>
             <td><span className="profitMonthBar"><span className={value < 0 ? "loss" : ""} style={{ width: `${100 * Math.abs(value) / biggest}%` }} /></span>
               <span className={value < 0 ? "loss" : "profitGreenMonth"}>{profitText(value, money)}</span></td>
             <td className={Number(row.total) < 0 ? "loss" : "profitGreenEver"}>{profitText(row.total, money)}</td>
@@ -104,6 +110,7 @@ export function ProfitTimeline({ owner, units, businessDate, investing, money, m
         })}</tbody>
       </table>
     </div>}
+    {opened && <MonthBreakdown month={opened} money={money} onClose={() => setOpened(null)} />}
     <a className="profitMore" href="/admin/reports">Full reports</a>
   </section>;
 }

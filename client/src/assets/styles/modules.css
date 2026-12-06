@@ -3840,3 +3840,33 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
 /* A part (or the total) at a loss since the start shows in red, its profit in green otherwise. */
 .partsProfit td.loss { color: var(--danger, #b42318); font-weight: 700; }
 [data-theme="dark"] .partsProfit td.loss { color: #fca5a5; }
+/* One month's profit record by record (MonthBreakdown): the sum, then every item, service, payment and cost. */
+.profitWhy { justify-self: start; font-size: 13px; }
+.profitMonths th .linkButton { font-weight: 650; text-align: left; }
+.monthBreakdown { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; scroll-margin-top: 80px; }
+.monthBreakdownHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.monthBreakdownHead h3 { margin: 0; }
+.monthBreakdown .loss { color: var(--danger, #b42318); }
+.monthSum { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
+.monthSum li { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.monthSum .monthSumTotal { border-bottom: 0; border-top: 2px solid var(--line); padding-top: 8px; font-weight: 700; }
+.monthSection { display: grid; gap: 6px; }
+.monthSection h4 { margin: 6px 0 0; display: flex; justify-content: space-between; gap: 10px; font-size: 15px; }
+.monthSection > p { margin: 0; font-size: 13px; }
+.monthItems { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+.monthItems th, .monthItems td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+.monthItems th:first-child, .monthItems td:first-child { text-align: left; }
+.monthItems thead th { color: var(--muted); font-size: 12.5px; font-weight: 650; }
+.monthItems tfoot th, .monthItems tfoot td { font-weight: 700; border-bottom: 0; }
+.monthItems .monthSale td { color: var(--muted); font-size: 13px; background: var(--bg); }
+.monthItems .monthSale td:first-child { padding-left: 20px; }
+.monthLines { margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.monthLines li { display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; align-items: start; }
+.monthLineDate { color: var(--muted); font-size: 13px; }
+.monthLines small { color: var(--muted); }
+.monthPhones { display: block; margin-top: 2px; }
+@media (max-width: 640px) {
+  .monthItems { font-size: 13px; }
+  .monthItems th, .monthItems td { padding: 5px 4px; }
+}
+.profitWhy, .profitMonths th .linkButton, .monthItems .linkButton { padding: 0; color: var(--primary, #1f6feb); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

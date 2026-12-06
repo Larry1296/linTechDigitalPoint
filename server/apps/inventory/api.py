@@ -259,6 +259,25 @@ def part_books(request, key):
                           money_visible=has_business_permission(request.user, "accounting.view_moneycheck")))
 
 
+@api_view(["GET"])
+@permission_classes([IsInternalStaff])
+def month_profit(request):
+    """One month's profit record by record (month_breakdown.py), for the profit card's months. Owner's view, like the
+    dashboard: an employee has no business profit."""
+    from datetime import date
+    from apps.tenancy.permissions import is_employee
+    from .dashboard import visible_units_for
+    from .month_breakdown import month_breakdown
+    if is_employee(request.user) or not has_business_permission(request.user, "accounting.view_profit"):
+        return Response({"detail": "The business's profit is the owner's to see.", "code": "owner_only"}, status=403)
+    try:
+        month = date.fromisoformat(f"{str(request.query_params.get('month', ''))[:7]}-01")
+    except ValueError:
+        return Response({"detail": "Choose a month as YYYY-MM."}, status=400)
+    units = [unit for unit in visible_units_for(request.user, request.organization) if unit in ("SHOP", "CYBER", "MPESA", "MKOPA")]
+    return Response(month_breakdown(month, units=units))
+
+
 @api_view(["POST"])
 @permission_classes([HasLinTechPermission])
 def receipt_return(request, pk):

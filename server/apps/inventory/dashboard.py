@@ -44,7 +44,7 @@ def pnl_rows(start, end):
     """[{date, unit, field, amount}] for revenue, cogs and expenses posted between start and end."""
     from apps.accounting.models import Expense, JournalLine
     lines = list(JournalLine.objects.filter(entry__posting_date__range=(start, end), account__kind__in=['REVENUE', 'COGS', 'EXPENSE'])
-                 .values('account__code', 'account__name', 'account__kind', 'entry__source_key', 'entry__posting_date')
+                 .values('account__code', 'account__name', 'account__kind', 'entry__source_key', 'entry__posting_date', 'entry__description')
                  .annotate(d=Sum('debit'), c=Sum('credit')))
     expense_ids, cash_ids = set(), set()
     for line in lines:
@@ -74,7 +74,8 @@ def pnl_rows(start, end):
                     # A cost shared between the parts: each part carries its share (a cancellation takes it back the same way).
                     for part, amount in shared(line['d'] - line['c'], shares).items():
                         rows.append({'date': line['entry__posting_date'], 'unit': part, 'field': 'expenses', 'amount': amount,
-                                     'account': line['account__name'], 'code': code})
+                                     'account': line['account__name'], 'code': code,
+                                     'source': line['entry__source_key'], 'about': line['entry__description']})
                     continue
             elif prefix == 'cash':
                 unit = cash_units.get(number)
@@ -85,10 +86,12 @@ def pnl_rows(start, end):
             field = 'stock_corrections' if code == '6100' else 'expenses'
             unit, field, amount = unit or 'SHOP', field, line['d'] - line['c']
         rows.append({'date': line['entry__posting_date'], 'unit': unit, 'field': field, 'amount': amount,
-                     'account': line['account__name'], 'code': code})
+                     'account': line['account__name'], 'code': code,
+                     'source': line['entry__source_key'], 'about': line['entry__description']})
     # A sale's profit counts as it is paid: the profit in what customers still owe is taken off until they pay.
     from apps.accounting.credit_profit import owed_profit_rows
-    rows += [{**row, 'field': 'owed_profit', 'account': 'Profit still owed by customers', 'code': ''} for row in owed_profit_rows(start, end)]
+    rows += [{**row, 'field': 'owed_profit', 'account': 'Profit still owed by customers', 'code': '', 'source': f"owed:{row['sale']}",
+              'about': f"Sale {row['sale']}"} for row in owed_profit_rows(start, end)]
     return rows
 
 
