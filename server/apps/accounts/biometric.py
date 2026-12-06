@@ -151,8 +151,12 @@ def biometric_finish(request):
     if request.data.get('windows_hello') and str(verified.aaguid).lower() in BROWSER_KEY_STORES:
         # On Windows the key belongs in Windows Hello: one saved in the browser's password manager makes the browser
         # ask its own questions before the fingerprint, every time.
-        return Response({'detail': "That key was saved in the browser's password manager, which asks extra questions every time. "
-                         'Turn it on again and, when asked where to save it, choose Windows Hello (this device).',
+        return Response({'detail': 'Chrome saved the key in Google Password Manager, not in Windows Hello, so it was not turned on '
+                         '(Google Password Manager would ask for its own PIN every time). To use Windows Hello: '
+                         '1. Press Turn on again and type your password. '
+                         "2. When Chrome asks to save a passkey in Google Password Manager, don't press Continue: press "
+                         '"Save another way" (or "Use a different device"). '
+                         '3. Choose "Windows Hello" (or "This device"), then use your fingerprint, face or Windows PIN.',
                          'code': 'browser_key_store'}, status=400)
     credential_id = bytes_to_base64url(verified.credential_id)
     if BiometricKey.objects.filter(credential_id=credential_id).exists():
