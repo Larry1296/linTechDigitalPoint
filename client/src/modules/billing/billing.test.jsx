@@ -237,6 +237,26 @@ it("offers deleting a business that is still on only when it is not paying", asy
   expect(within(detail).getByText(/This business is not paying/)).toBeInTheDocument();
 });
 
+it("deletes a business that is not paying straight from the list, and offers no delete for a paying one", async () => {
+  useAuth.mockReturnValue({ user: { platform_admin: true } });
+  const list = { ...overview, businesses: [{ ...overview.businesses[0], deletable: true },
+    { ...overview.businesses[0], id: 2, name: "Paying Shop", deletable: false }] };
+  api.mockImplementation(async (path, options = {}) => {
+    if (path === "/api/v1/tenancy/platform-admin/overview/") return list;
+    if (path === "/api/v1/tenancy/platform-admin/businesses/1/" && options.method === "DELETE") return { deleted: "Fresh Cuts", records: 9 };
+    return {};
+  });
+  askForm.mockResolvedValue({ confirm_name: "Fresh Cuts", password: "Sign-in-1" });
+  render(<MemoryRouter><PlatformAdminPage /></MemoryRouter>);
+  await screen.findByRole("button", { name: "Fresh Cuts" });
+  expect(screen.queryByRole("button", { name: "Delete Paying Shop" })).not.toBeInTheDocument();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete Fresh Cuts" })); });
+  await waitFor(() => expect(showSuccess).toHaveBeenCalledWith("Business deleted", expect.any(String)));
+  const [, options] = api.mock.calls.find(([path, o]) => path === "/api/v1/tenancy/platform-admin/businesses/1/" && o?.method === "DELETE");
+  expect(JSON.parse(options.body)).toEqual({ confirm_name: "Fresh Cuts", password: "Sign-in-1" });
+  expect(api.mock.calls.filter(([path]) => path === "/api/v1/tenancy/platform-admin/overview/").length).toBeGreaterThan(1);
+});
+
 it("keeps the platform page away from everyone else", () => {
   useAuth.mockReturnValue({ user: { platform_admin: false } });
   render(<MemoryRouter><PlatformAdminPage /></MemoryRouter>);

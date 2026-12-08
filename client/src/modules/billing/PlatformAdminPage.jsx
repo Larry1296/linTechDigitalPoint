@@ -76,7 +76,7 @@ export function PlatformAdminPage() {
 
     <Paged rows={rows} size={20} reset={rows.length} noun="businesses">{(pageRows) => <div className="platformTableWrap">
       <table className="platformTable">
-        <thead><tr><th>Business</th><th>Owner</th><th>Plan</th><th>Status</th><th>Ends</th><th>Paid in total</th><th>Joined</th></tr></thead>
+        <thead><tr><th>Business</th><th>Owner</th><th>Plan</th><th>Status</th><th>Ends</th><th>Paid in total</th><th>Joined</th><th><span className="srOnly">Delete</span></th></tr></thead>
         <tbody>{pageRows.map((row) => {
           const view = statusOf(row.subscription);
           return <tr key={row.id} className={selected === row.id ? "selected" : undefined}>
@@ -87,6 +87,8 @@ export function PlatformAdminPage() {
             <td>{row.subscription.complimentary ? "Never" : dateText(row.subscription.ends_at)}{!row.subscription.ended && row.subscription.days_left != null && <small>{row.subscription.days_left} days left</small>}</td>
             <td>{money(row.total_paid)}{row.last_paid_at && <small>last {dateText(row.last_paid_at)}</small>}</td>
             <td>{dateText(row.created_at)}</td>
+            <td>{(row.deletable ?? !row.active) && <button type="button" className="danger small" aria-label={`Delete ${row.name}`}
+              onClick={async () => { if (await deleteBusiness(row)) { if (selected === row.id) setSelected(null); void load(); } }}>Delete</button>}</td>
           </tr>;
         })}</tbody>
       </table>
@@ -114,6 +116,25 @@ export function PlatformAdminPage() {
 
     <BusinessKinds />
   </section>;
+}
+
+// Deleting a business for good, from the list or its details: the name and the administrator's sign-in password typed again.
+// True once it is gone.
+async function deleteBusiness(row) {
+  const values = await askForm({ title: `Delete ${row.name} for good?`, confirmButtonText: "Delete for good",
+    text: "Every product, sale, expense, journal and staff link in this business is removed and cannot be brought back. People keep their sign-in accounts. Type the business name and your sign-in password to confirm.",
+    fields: [{ name: "confirm_name", label: "Business name", required: true, placeholder: row.name },
+      { name: "password", label: "Your sign-in password", type: "password", required: true }] });
+  if (!values) return false;
+  if (values.confirm_name !== row.name.trim()) { await showError("The name does not match", `Type ${row.name} exactly as shown.`); return false; }
+  try {
+    await api(`/api/v1/tenancy/platform-admin/businesses/${row.id}/`, { method: "DELETE", body: JSON.stringify(values) });
+    await showSuccess("Business deleted", `${row.name} and all its records were removed.`);
+    return true;
+  } catch (e) {
+    await showError("Could not delete the business", e.message);
+    return false;
+  }
 }
 
 const SOURCE = { business: "its own price", kind: "the price for its kind", standard: "the standard price" };
@@ -150,21 +171,9 @@ function BusinessDetail({ id, plans, kinds, onChanged, onClose, onDeleted }) {
     }
   };
   const remove = async () => {
-    const values = await askForm({ title: `Delete ${row.name} for good?`, confirmButtonText: "Delete for good",
-      text: "Every product, sale, expense, journal and staff link in this business is removed and cannot be brought back. People keep their sign-in accounts. Type the business name and your sign-in password to confirm.",
-      fields: [{ name: "confirm_name", label: "Business name", required: true, placeholder: row.name },
-        { name: "password", label: "Your sign-in password", type: "password", required: true }] });
-    if (!values) return;
-    if (values.confirm_name !== row.name.trim()) { await showError("The name does not match", `Type ${row.name} exactly as shown.`); return; }
     setBusy(true);
-    try {
-      await api(path, { method: "DELETE", body: JSON.stringify(values) });
-      await showSuccess("Business deleted", `${row.name} and all its records were removed.`);
-      onDeleted();
-    } catch (e) {
-      await showError("Could not delete the business", e.message);
-      setBusy(false);
-    }
+    if (await deleteBusiness(row)) onDeleted();
+    else setBusy(false);
   };
   const submit = (handler) => (event) => { event.preventDefault(); void handler(Object.fromEntries(new FormData(event.currentTarget))); };
   const view = statusOf(row.subscription);

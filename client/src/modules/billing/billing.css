@@ -70,6 +70,8 @@
 .platformTable tr.selected { background:var(--primary2); }
 .platformTable button.linkButton { padding:0; margin:0; }
 .platformTable small { display:block; color:var(--muted); }
+.platformTable .srOnly { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.platformTable button.small { padding:4px 10px; font-size:13px; white-space:nowrap; }
 .platformDetail { display:grid; gap:14px; padding:18px; border:1.5px solid var(--primary); border-radius:16px; background:var(--surface); }
 .platformDetail header { display:flex; justify-content:space-between; gap:12px; align-items:start; flex-wrap:wrap; }
 .platformDetail form { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap:10px; align-items:end; }
