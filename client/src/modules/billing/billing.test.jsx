@@ -216,6 +216,27 @@ it("deletes a switched-off business only with its name and the administrator's s
   expect(JSON.parse(options.body)).toEqual({ confirm_name: "Fresh Cuts", password: "Sign-in-1" });
 });
 
+it("offers deleting a business that is still on only when it is not paying", async () => {
+  useAuth.mockReturnValue({ user: { platform_admin: true } });
+  let deletable = false;
+  api.mockImplementation(async (path) => {
+    if (path === "/api/v1/tenancy/platform-admin/overview/") return overview;
+    if (path === "/api/v1/tenancy/platform-admin/businesses/1/") return { ...overview.businesses[0], active: true, deletable, members: 1, payments: [] };
+    return {};
+  });
+  const { unmount } = render(<MemoryRouter><PlatformAdminPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Fresh Cuts" }));
+  let detail = await screen.findByRole("article", { name: "Fresh Cuts subscription" });
+  expect(within(detail).queryByRole("button", { name: "Delete business for good" })).not.toBeInTheDocument();
+  unmount();
+  deletable = true;
+  render(<MemoryRouter><PlatformAdminPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Fresh Cuts" }));
+  detail = await screen.findByRole("article", { name: "Fresh Cuts subscription" });
+  expect(within(detail).getByRole("button", { name: "Delete business for good" })).toBeInTheDocument();
+  expect(within(detail).getByText(/This business is not paying/)).toBeInTheDocument();
+});
+
 it("keeps the platform page away from everyone else", () => {
   useAuth.mockReturnValue({ user: { platform_admin: false } });
   render(<MemoryRouter><PlatformAdminPage /></MemoryRouter>);

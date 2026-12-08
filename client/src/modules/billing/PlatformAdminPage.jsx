@@ -242,14 +242,16 @@ function BusinessDetail({ id, plans, kinds, onChanged, onClose, onDeleted }) {
     </form>
 
     <h3>Switch off or delete the business</h3>
-    <p className="muted">{row.active
-      ? "Switching off stops everyone in the business from opening it, straight away. Nothing is deleted and you can switch it back on at any time."
-      : "The business is switched off: its people cannot open it. Switch it back on to restore access, or delete it for good."}</p>
+    <p className="muted">{!row.active
+      ? "The business is switched off: its people cannot open it. Switch it back on to restore access, or delete it for good."
+      : row.deletable
+        ? "This business is not paying: it has never paid, or its subscription has ended. You can switch it off, which deletes nothing and can be undone, or delete it for good."
+        : "Switching off stops everyone in the business from opening it, straight away. Nothing is deleted and you can switch it back on at any time. A paying business must be switched off before it can be deleted."}</p>
     <div className="platformDanger">
       <button type="button" className={row.active ? "danger" : undefined} disabled={busy} onClick={() => void change(row.active ? "Switch this business off?" : "Switch this business back on?", "PATCH",
         { active: !row.active }, row.active ? "The business is switched off. Its people can no longer open it." : "The business is back on. Its people can open it again.")}>
         {row.active ? "Switch off business" : "Switch business back on"}</button>
-      {!row.active && <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>Delete business for good</button>}
+      {(row.deletable ?? !row.active) && <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>Delete business for good</button>}
     </div>
 
     <h3>Payments</h3>

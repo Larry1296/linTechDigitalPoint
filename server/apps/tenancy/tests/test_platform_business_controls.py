@@ -1,6 +1,9 @@
-"""The platform administrator switches a business off and on, and deletes a switched-off business for good."""
+"""The platform administrator switches a business off and on, and deletes for good a business that is switched off or not paying."""
+from datetime import timedelta
+
 import pytest
 from django.contrib.auth.models import User
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounting.models import ExpenseCategory, JournalEntry
@@ -11,7 +14,7 @@ from apps.inventory.adjustments import adjust_stock
 from apps.inventory.models import Movement, StockAdjustment
 from apps.inventory.services import complete_sale
 from apps.tenancy.context import organization_context
-from apps.tenancy.models import Membership, Organization, OrganizationSubscription
+from apps.tenancy.models import Membership, Organization, OrganizationSubscription, SubscriptionPayment, SubscriptionPlan
 from apps.tenancy.tests.test_isolation import businesses  # noqa: F401
 
 pytestmark = pytest.mark.django_db
@@ -53,10 +56,58 @@ def test_only_the_platform_admin_can_switch_off_or_delete(businesses):
     assert Organization.objects.get(pk=b["org"].pk).active
 
 
-def test_deleting_needs_the_business_switched_off_and_its_name_typed(businesses):
+def paying(org, days_left=20):
+    plan, _ = SubscriptionPlan.objects.get_or_create(code="BASIC", defaults={"name": "Basic", "price": 500})
+    SubscriptionPayment.objects.create(organization=org, plan=plan, amount=500, status="PAID", paid_at=timezone.now())
+    OrganizationSubscription.objects.filter(organization=org).update(plan=plan, status="ACTIVE", ends_at=timezone.now() + timedelta(days=days_left))
+
+
+def deletable(admin, org):
+    return admin.get(path(org)).json()["deletable"]
+
+
+def test_a_paying_business_must_be_switched_off_before_it_can_be_deleted(businesses):
     a, _ = businesses
     admin = platform_admin()
-    assert admin.delete(path(a["org"]), {"confirm_name": "Alpha"}, format="json").status_code == 400
+    paying(a["org"])
+    assert not deletable(admin, a["org"])
+    refused = admin.delete(path(a["org"]), {"confirm_name": "Alpha", "password": "Safe-pass-1848"}, format="json")
+    assert refused.status_code == 400 and "paying" in refused.json()["detail"]
+    admin.patch(path(a["org"]), {"active": False}, format="json")
+    assert deletable(admin, a["org"])
+    assert admin.delete(path(a["org"]), {"confirm_name": "Alpha", "password": "Safe-pass-1848"}, format="json").status_code == 200
+
+
+def test_a_business_that_never_paid_can_be_deleted_while_still_on(businesses):
+    a, _ = businesses
+    admin = platform_admin()
+    OrganizationSubscription.objects.filter(organization=a["org"]).update(status="TRIAL", ends_at=timezone.now() + timedelta(days=10))
+    assert deletable(admin, a["org"])
+    response = admin.delete(path(a["org"]), {"confirm_name": "Alpha", "password": "Safe-pass-1848"}, format="json")
+    assert response.status_code == 200, response.content
+    assert not Organization.objects.filter(pk=a["org"].pk).exists()
+
+
+def test_a_business_whose_subscription_ended_can_be_deleted_while_still_on(businesses):
+    a, _ = businesses
+    admin = platform_admin()
+    paying(a["org"])
+    OrganizationSubscription.objects.filter(organization=a["org"]).update(ends_at=timezone.now() - timedelta(days=1))
+    assert deletable(admin, a["org"])
+    assert admin.delete(path(a["org"]), {"confirm_name": "Alpha", "password": "Safe-pass-1848"}, format="json").status_code == 200
+
+
+def test_a_free_business_must_be_switched_off_before_it_can_be_deleted(businesses):
+    a, _ = businesses
+    admin = platform_admin()
+    OrganizationSubscription.objects.filter(organization=a["org"]).update(complimentary=True)
+    assert not deletable(admin, a["org"])
+    assert admin.delete(path(a["org"]), {"confirm_name": "Alpha", "password": "Safe-pass-1848"}, format="json").status_code == 400
+
+
+def test_deleting_needs_the_business_name_typed(businesses):
+    a, _ = businesses
+    admin = platform_admin()
     admin.patch(path(a["org"]), {"active": False}, format="json")
     assert admin.delete(path(a["org"]), {"confirm_name": "alpha"}, format="json").status_code == 400
     assert Organization.objects.filter(pk=a["org"].pk).exists()

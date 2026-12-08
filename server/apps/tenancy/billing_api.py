@@ -212,7 +212,22 @@ def business_row(organization):
             "owner": _owner(organization), "subscription": view,
             "members": getattr(organization, "member_count", None) or 0,
             "total_paid": str(getattr(organization, "total_paid", None) or Decimal("0")),
-            "last_paid_at": getattr(organization, "last_paid_at", None)}
+            "last_paid_at": getattr(organization, "last_paid_at", None),
+            "paying": _paying(organization, view), "deletable": not organization.active or not _paying(organization, view)}
+
+
+def _paying(organization, view=None):
+    """Whether the business is a paying customer right now: free of charge, or paid and not yet ended. A business still
+    on its trial that never paid, or one whose subscription ended, is not, and the platform owner may delete it."""
+    view = view or billing.state(organization)
+    if view["complimentary"]:
+        return True
+    if view["ended"]:
+        return False
+    total = getattr(organization, "total_paid", None)
+    if total is None:
+        return SubscriptionPayment.objects.filter(organization=organization, status="PAID").exists()
+    return total > 0
 
 
 def _businesses():
@@ -320,7 +335,7 @@ def _priced(organization):
 def platform_business(request, pk):
     """GET the business's subscription and payments; PATCH to change plan, status, dates or switch the business off and on;
     POST to record a manual payment; DELETE (with the business name typed again and the administrator's protected pages
-    password) to remove a switched-off business for good."""
+    password) to remove for good a business that is switched off or not paying (never paid, or its subscription ended)."""
     denied = _platform_admin(request)
     if denied:
         return denied
@@ -392,8 +407,8 @@ def platform_business(request, pk):
 
 def _delete_business(request, organization):
     from .removal import delete_business
-    if organization.active:
-        return Response({"detail": "Switch the business off first. Only a switched-off business can be deleted."}, status=400)
+    if organization.active and _paying(organization):
+        return Response({"detail": "This business is paying for its subscription. Switch it off first if you really mean to delete it."}, status=400)
     if Membership.objects.filter(organization=organization, user=request.user).exists():
         return Response({"detail": "You work in this business, so you cannot delete it from here."}, status=400)
     if (request.data.get("confirm_name") or "").strip() != organization.name.strip():
