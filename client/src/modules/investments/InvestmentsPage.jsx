@@ -234,6 +234,94 @@ function AddMoneyChooser({ investments, onPick, onNew, onCancel }) {
   );
 }
 
+// Money put in (2026-12-09, owner: "when i am investing it asks me whether the business money is in the amount whether
+// to include it or not for all the accounts and clearly asks where i want to invest among the accounts"). First which
+// account it goes into, then, when the drawer, till or bank hold money sold and not invested yet, whether that money is
+// in the amount. Yes into the business's account: it is the business's money (more is your own put into the business).
+// Yes into your own account: you take it out of the business (profit stays as it is). No: all of it is your own money.
+function PutInForm({ investments, start, places = [], onNew, onSaved, onCancel }) {
+  const [target, setTarget] = useState(start != null ? String(start) : "");
+  const account = investments.find((i) => String(i.id) === target);
+  const own = account ? isOwn(account) : false;
+  const holding = places.filter((p) => Number(p.expected) > 0);
+  const waiting = holding.reduce((sum, p) => sum + Number(p.expected), 0);
+  const where = holding.map((p) => `${p.label.toLowerCase()} ${money(p.expected)}`).join(", ");
+  const [included, setIncluded] = useState(waiting > 0 ? "" : "NO");
+  const yes = included === "YES";
+  const [amount, setAmount] = useState("");
+  const extra = Math.max(Number(amount || 0) - (yes ? waiting : 0), 0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const include = (next) => {
+    setIncluded(next);
+    if (next === "YES" && Number(amount || 0) < waiting) setAmount(String(waiting));
+  };
+  // What the amount is, in a plain sum, once the account and the answer are known.
+  const sum = !account || !included || !(Number(amount) > 0) ? null
+    : yes ? <>{money(waiting)} the business's money{own ? ", taken by you" : ""}{extra > 0.004 && <> + {money(extra)} your own money</>} = <b>{money(amount)}</b>,
+        all {own ? "your own money" : "the business's money"} in {account.name}.
+        {" "}{own ? "The drawer, till and bank go to zero; the profit stays as it is, and the business has that much less money." : "The drawer, till and bank go to zero."}</>
+    : own ? <><b>{money(amount)}</b> of your own money in {account.name}: nothing in the business changes.
+        {waiting > 0 && ` The ${money(waiting)} stays not invested yet.`}</>
+    : <><b>{money(amount)}</b> of your own money put into the business, in {account.name}: it becomes the business's money.
+        {waiting > 0 && ` The ${money(waiting)} stays not invested yet.`}</>;
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!account) { setError("Choose the account the money goes into."); return; }
+    if (!included) { setError("Say whether the business's money is in this amount."); return; }
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    const title = `Put ${money(values.amount)} into ${account.name}?`;
+    const text = yes
+      ? `${money(waiting)} of it is the business's money (${where})${own ? ", taken by you into your own account" : ""}`
+        + (extra > 0.004 ? ` and ${money(extra)} is your own money${own ? "" : " put into the business"}.` : ".")
+      : own ? "All of it is your own money: nothing in the business changes." : "All of it is your own money, put into the business: it becomes the business's money.";
+    if (!(await confirmAction({ title, text, confirmButtonText: "Record money added" }))) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/v1/accounting/investments/${account.id}/move/`, { method: "POST",
+        body: JSON.stringify({ amount: values.amount, occurred_on: values.occurred_on, reference: values.reference, note: values.note, kind: "DEPOSIT",
+          source: own ? OWNER : CAPITAL, with_business: yes, idempotency_key: crypto.randomUUID() }) });
+      await onSaved();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <form className={`loanRepay investForm${start == null ? " formCard" : ""}`} onSubmit={(event) => void submit(event)} aria-label="Add money">
+      <fieldset disabled={busy} className="loanFields">
+        <fieldset className="investWhose">
+          <legend>Which account does it go into?</legend>
+          {investments.map((i) => (
+            <label key={i.id} className="investChoice">
+              <input type="radio" name="account" checked={target === String(i.id)} onChange={() => setTarget(String(i.id))} />
+              <span><b>{i.name}</b> · {isOwn(i) ? "your own account" : "the business's account"} · {money(i.estimate?.value ?? i.value)} now</span>
+            </label>))}
+          {onNew && <button type="button" className="linkButton" onClick={onNew}>A new account</button>}
+        </fieldset>
+        {waiting > 0 && <fieldset className="investWhose">
+          <legend>Is the business's money in this amount?</legend>
+          <p className="investHint">Sold and not invested yet: <b>{money(waiting)}</b> ({where}).</p>
+          <label><input type="radio" name="included" checked={yes} onChange={() => include("YES")} /> Yes, the {money(waiting)} is in it</label>
+          <label><input type="radio" name="included" checked={included === "NO"} onChange={() => include("NO")} /> No, it is all my own money</label>
+        </fieldset>}
+        <FormField label={`Amount (${businessCurrency()})`} name="amount" type="number" min={yes ? String(waiting) : "0.01"} step="0.01"
+          value={amount} onChange={(event) => setAmount(event.target.value)} required />
+        <FormField label="Date" name="occurred_on" type="date" max={today()} defaultValue={today()} required />
+        <FormField label="Reference" name="reference" maxLength={120} autoComplete="off" placeholder="Optional" />
+        <FormField label="Note" name="note" maxLength={500} autoComplete="off" placeholder="Optional" />
+        {sum && <p className="investHint">{sum}</p>}
+      </fieldset>
+      <div className="actionRow">
+        <button disabled={busy}>Record money added</button>
+        <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
+      </div>
+      <FormError title="Could not record it." message={error} />
+    </form>
+  );
+}
+
 // Money put in or taken out, and whose it is: the business's (from or back to one of its places) or the owner's own.
 function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) {
   const { user } = useAuth();
@@ -1001,9 +1089,11 @@ function InvestmentCard({ investment, others = [], funds, places = [], preset, m
         </details>
       )}
       {form === "MONTHLY" ? <MonthlyCheckForm investment={investment} month={month} onCancel={() => setForm(null)} onSaved={done} />
-        : form === "DEPOSIT" || form === "WITHDRAWAL"
-        ? <MoveForm key={preset?.nonce ?? form} investment={investment} kind={form}
-          preset={form === "DEPOSIT" ? preset : null} places={places} onCancel={() => setForm(null)} onSaved={done} />
+        : form === "DEPOSIT"
+        ? <PutInForm key={preset?.nonce ?? form} investments={[investment, ...others]} start={investment.id} places={places}
+          onCancel={() => setForm(null)} onSaved={done} />
+        : form === "WITHDRAWAL"
+        ? <MoveForm key={form} investment={investment} kind={form} places={places} onCancel={() => setForm(null)} onSaved={done} />
         : form === "STATEMENT"
           ? <StatementForm investment={investment} onCancel={() => setForm(null)} onSaved={done} />
         : form === "APP_BALANCE"
@@ -1119,9 +1209,12 @@ export function InvestmentsPage() {
         action={canMove ? <button type="button" onClick={() => setInvesting(true)}>Invest it</button> : <span />} />}
       {investing && <InvestSoldForm key={data.investments.map((i) => `${i.id}${i.holder}`).join()} split={split} commission={commission} investments={data.investments}
         onCancel={() => setInvesting(false)} onSaved={async () => { setInvesting(false); await load(); }} />}
-      {choosing && <AddMoneyChooser investments={data.investments} onCancel={() => setChoosing(false)}
-        onPick={(id) => { setChoosing(false); setPreset({ id, kind: "DEPOSIT", nonce: Date.now() }); }}
-        onNew={() => { setChoosing(false); setAdding("deposit"); }} />}
+      {choosing && (data.investments.length
+        ? <PutInForm investments={data.investments} places={data.business_places || []} onCancel={() => setChoosing(false)}
+          onNew={() => { setChoosing(false); setAdding("deposit"); }} onSaved={async () => { setChoosing(false); await load(); }} />
+        : <AddMoneyChooser investments={data.investments} onCancel={() => setChoosing(false)}
+          onPick={(id) => { setChoosing(false); setPreset({ id, kind: "DEPOSIT", nonce: Date.now() }); }}
+          onNew={() => { setChoosing(false); setAdding("deposit"); }} />)}
       {adding && <NewInvestmentForm funds={funds} kinds={data.kinds || []} thenAdd={adding === "deposit"} holder={adding === "own" ? OWN_ACCOUNT : BUSINESS_ACCOUNT}
         onCancel={() => setAdding(false)}
         onSaved={async (row) => {

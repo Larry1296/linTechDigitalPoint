@@ -1161,3 +1161,46 @@ def test_each_parts_money_shows_even_when_one_deposit_took_all_of_it(shop):
     assert _move(client, mmf, "DEPOSIT", "700", "CAPITAL", "pocket").status_code == 201
     parts = {p["unit"]: D(str(p["amount"])) for p in client.get("/api/v1/accounting/investments/").json()["business_breakdown"]["parts"]}
     assert parts["OWNER"] == D("700") and sum(parts.values()) == D("9048")
+
+
+def test_money_put_in_says_whether_the_businesss_money_is_in_it_whichever_account(shop):
+    """2026-12-09, owner: 1,100 went into their own account while the drawer held 540 not invested yet, and the 540 was
+    in the 1,100. Putting money in now says whether the business's money is in the amount, for every account: into the
+    owner's own account the owner takes it out of the places (profit unchanged), into the business's account it is the
+    business's money; the rest is the owner's own either way. Undoing puts the places back."""
+    client, org, owner, *_ = shop
+    business = _mmf(client)
+    own = _own(client)
+    with organization_context(org):
+        from apps.accounting.services import post
+        post(unit="SHOP", method="CASH", amount=D("540"), cogs=D("300"), kind="INCOME", reference="Sales", key="s1", user=owner)
+    profit = _books(org)[2]["net_profit_before_tax"]
+    # Less than what the places hold cannot include all of it.
+    short = _move(client, own, "DEPOSIT", "500", "OWNER", "short", with_business=True)
+    assert short.status_code == 400 and "at least 540.00" in str(short.json())
+    put = _move(client, own, "DEPOSIT", "1100", "OWNER", "mine", with_business=True)
+    assert put.status_code == 201, put.content
+    assert (D(str(put.json()["value"])), D(str(put.json()["shop_value"]))) == (D("1100"), D("0"))
+    assert "540.00 of it was the business's money" in put.json()["movements"][0]["note"]
+    assert _places(client)["CASH"] == 0
+    accounts, checks, pl = _books(org)
+    # The owner took the 540: not a cost, so the profit is unchanged; nothing of the business's is in investments.
+    assert accounts["3000"]["balance"] == D("540") and accounts.get("1400", {"balance": D("0")})["balance"] == 0
+    assert pl["net_profit_before_tax"] == profit and all(c["reconciled"] for c in checks if c["key"] in {"investments", "cash"})
+    # Undone: the 540 is back in the drawer.
+    with organization_context(org):
+        from apps.accounting.investments import undo
+        from apps.accounting.models import InvestmentMovement
+        undo(movement=InvestmentMovement.objects.get(idempotency_key="mine"), user=owner, reason="test")
+    assert _places(client)["CASH"] == D("540")
+    assert _books(org)[0].get("3000", {"balance": D("0")})["balance"] == 0
+    # Into the business's account it is the business's money, wherever it sits; the rest is the owner's put into the business.
+    put = _move(client, business, "DEPOSIT", "1100", "OWNER", "biz", with_business=True)
+    assert put.status_code == 201, put.content
+    assert (D(str(put.json()["value"])), D(str(put.json()["shop_value"]))) == (D("1100"), D("1100"))
+    assert _places(client)["CASH"] == 0
+    accounts, *_ = _books(org)
+    assert accounts["1400"]["balance"] == D("1100") and accounts["3000"]["balance"] == D("-560")
+    # Nothing waiting: with the business's money ticked it is all the owner's own put into the business.
+    again = _move(client, business, "DEPOSIT", "200", "OWNER", "biz-2", with_business=True)
+    assert again.status_code == 201 and D(str(again.json()["shop_value"])) == D("1300")

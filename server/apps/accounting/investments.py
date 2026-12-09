@@ -241,7 +241,7 @@ def own_value(investment):
 
 @transaction.atomic
 def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None, key, occurred_on=None, reference="", note="",
-         session_id=None, purchase=None, speed="", charge=None, alone=False):
+         session_id=None, purchase=None, speed="", charge=None, alone=False, with_business=False):
     """Money put in (DEPOSIT) or taken out (WITHDRAWAL). source BUSINESS: the business's money, from or back to ``place``
     (CASH, MPESA, BANK or OTHER), moved in the books between that place and Investments (1400). source OWNER: the
     owner's own money, which never reaches the books. A withdrawal may name the stock purchase it paid for.
@@ -251,7 +251,13 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
     owner's own cost, as the owner chose on 2026-11-02.
 
     The business's money put in takes all it holds that was not invested yet, from every place (see gather());
-    ``alone`` puts in from that place only, for several places put in at once, each one named."""
+    ``alone`` puts in from that place only, for several places put in at once, each one named.
+
+    ``with_business`` (money put in, 2026-12-09, owner: "when i am investing it asks me whether the business money is in
+    the amount"): the amount includes everything sold and not invested yet, from every place. Into the business's
+    account it is the business's money (more is the owner's own put into the business); into the owner's own account
+    the owner takes it out of the places first (a DRAWING, Dr 3000 / Cr place, profit unchanged) and the whole amount is
+    their own money there. Either way it is at least what the places hold."""
     from .ledger import cash_code
     from .money_check import _drawer
     lock_business()
@@ -263,6 +269,14 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
         raise ValidationError(f"{investment.name} was removed. Add it again to record money in it.")
     if kind not in {InvestmentMovement.DEPOSIT, InvestmentMovement.WITHDRAWAL}:
         raise ValidationError("Choose money put in or money taken out.")
+    taking = []  # with_business into the owner's own account: (method, unit, amount) the owner takes from each place
+    if with_business and kind == InvestmentMovement.DEPOSIT:
+        waiting = _others(None, None, _day_end(_day(occurred_on)))
+        if investment.holder == Investment.BUSINESS:
+            source = BUSINESS_MONEY if waiting else CAPITAL
+            place, unit = (waiting[0][0], waiting[0][1]) if waiting else (None, None)
+        else:
+            source, taking = OWNER, waiting
     source = str(source or OWNER).upper()
     capital = source == CAPITAL
     if capital:
@@ -306,6 +320,11 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
         # business with it (2026-11-29, owner: the business's account holds only the business's money), so all of it is
         # the business's from now on. ``mine`` is what came from the places.
         mine = held
+    if taking:
+        held = sum((v for *_, v in taking), Decimal("0"))
+        if amount < held:
+            raise ValidationError(f"The business held {held:,.2f} sold and not invested yet on {day:%-d %b %Y} ({_spread(taking)}). "
+                                  f"With the business's money in it, put in at least {held:,.2f}.")
     charge_business = False
     if not putting_in:
         holds = business_value(investment) if business else own_value(investment)
@@ -333,6 +352,17 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
                           user=user, occurred_at=_moment(day), branch=resolve_branch(), journal=False)
     own_part = amount - mine if business and putting_in else Decimal("0")
     note = str(note or "").strip()
+    if taking:
+        # The owner takes the business's money out of its places into their own account: not a cost, so profit stays
+        # as it is; the business's money goes down by it. Undoing the deposit puts it back (see undo()).
+        from .services import post as post_cash
+        for m, u, v in taking:
+            post_cash(unit=u, method=m, amount=-v, kind="DRAWING", key=f"{TAKEN}{key}:{m}:{u}"[:180], user=user, occurred_at=_moment(day),
+                      reference=f"Taken by you into your own account, {investment.name}, from {PLACE_WORDS[m]}"[:160], branch=resolve_branch())
+        took = sum((v for *_, v in taking), Decimal("0"))
+        rest = amount - took
+        note = (f"{note} · {took:,.2f} of it was the business's money ({_spread(taking)}), taken by you"
+                + (f"; {rest:,.2f} your own" if rest else "")).lstrip(" ·")
     if own_part:
         note = (f"{note} · your own money put into the business" if not mine else
                 f"{note} · {own_part:,.2f} of it is your own money put into the business").lstrip(" ·")
@@ -674,9 +704,11 @@ def undo(*, movement, user, reason):
         reverse_cash(entry=movement.entry, user=user, reason=reason, allow_investment=True)
     if movement.whose == BUSINESS_MONEY:
         ungather(movement.idempotency_key, user, reason)
-    if movement.idempotency_key.startswith(SOLD) and movement.idempotency_key.endswith(":own"):
-        # The profit taken to the owner's own account goes back to the places it was taken from.
-        base = movement.idempotency_key.removeprefix(SOLD).removesuffix(":own")
+    # The business's money the owner took into their own account goes back to the places it was taken from: profit
+    # taken with "Invest what was sold" (2026-11-28 way, sold:<key>:own) or put in with the business's money in it.
+    base = (movement.idempotency_key.removeprefix(SOLD).removesuffix(":own")
+            if movement.idempotency_key.startswith(SOLD) and movement.idempotency_key.endswith(":own") else movement.idempotency_key)
+    if movement.whose == OWNER and movement.kind == InvestmentMovement.DEPOSIT:
         for entry in CashEntry.objects.filter(source_key__startswith=f"{TAKEN}{base}:", kind="DRAWING", reversal_of__isnull=True):
             if not CashEntry.objects.filter(reversal_of=entry).exists():
                 reverse_cash(entry=entry, user=user, reason=reason, allow_investment=True)

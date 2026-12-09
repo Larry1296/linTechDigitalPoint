@@ -193,6 +193,8 @@ class MoveInput(serializers.Serializer):
     # Money taken out: STANDARD (to the bank, free) or INSTANT, with its charge (100 when not given).
     speed = serializers.ChoiceField(choices=["", "STANDARD", "INSTANT"], required=False, default="")
     charge = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0"), required=False, allow_null=True)
+    # Money put in: the amount includes everything sold and not invested yet (the business's money), whichever account.
+    with_business = serializers.BooleanField(required=False, default=False)
     idempotency_key = serializers.CharField(max_length=100)
 
 
@@ -208,7 +210,7 @@ class InvestmentMoveView(APIView):
         move(investment=investment, user=request.user, kind=d["kind"], amount=d["amount"], source=d["source"], place=d.get("place"),
              unit=d["unit"] or None, key=d["idempotency_key"],
              occurred_on=d.get("occurred_on"), reference=d["reference"], note=d["note"], session_id=d.get("session_id"),
-             speed=d["speed"], charge=d.get("charge"))
+             speed=d["speed"], charge=d.get("charge"), with_business=d["with_business"])
         return Response(investment_row(Investment.objects.get(pk=pk)), status=201)
 
 
