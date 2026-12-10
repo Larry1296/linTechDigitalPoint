@@ -531,7 +531,7 @@ def correct_transaction(*, original, user, key, reason, amount, customer_phone=N
 
 
 @transaction.atomic
-def reconcile_session(*, session, user, actual_cash, actual_float, reason="", notes="", cash_count=None):
+def reconcile_session(*, session, user, actual_cash, actual_float, reason="", notes="", cash_count=None, commission_balance=None):
     session = MpesaSession.objects.select_for_update().get(pk=session.pk)
     if session.status != MpesaSession.OPEN:
         raise ValidationError("This M-Pesa session is already closed.")
@@ -542,6 +542,14 @@ def reconcile_session(*, session, user, actual_cash, actual_float, reason="", no
     actual_float = Decimal(str(actual_float))
     if actual_cash < 0 or actual_float < 0:
         raise ValidationError("Actual cash and float cannot be negative.")
+    # The shift closes with its commission balance too, read off the agent line, next to what the app expected it to be.
+    # An employee reads it blind, like the cash: they never see what was expected, and the owner sees any difference.
+    reading = parse_reading(commission_balance)
+    expected_commission = commission_variance = None
+    if reading is not None:
+        from .commission_learning import balance_now
+        expected_commission = balance_now(session.outlet_id)["value"]
+        commission_variance = None if expected_commission is None else reading - expected_commission
     cash_variance, float_variance = actual_cash - expected_cash, actual_float - expected_float
     if (cash_variance or float_variance) and not reason.strip() and is_employee(user):
         # A blind count: the employee never sees what was expected, so the owner sees the difference and follows it up.
@@ -553,13 +561,19 @@ def reconcile_session(*, session, user, actual_cash, actual_float, reason="", no
         expected_float=expected_float, actual_float=actual_float, float_variance=float_variance,
         reason=reason, operator=user, reviewed_by=user if is_business_manager(user) else None, notes=notes, cash_count=count,
     )
+    if reading is not None:
+        session.closing_commission_expected = expected_commission
+        session.closing_commission_balance = reading
     session.status = MpesaSession.CLOSED
     session.closing_cash_actual = actual_cash
     session.closing_float_actual = actual_float
     session.closed_at = timezone.now()
     session.closed_by = user
-    session.save(update_fields=["status", "closing_cash_actual", "closing_float_actual", "closed_at", "closed_by", "updated_at"])
-    audit("MPESA_RECONCILIATION", reconciliation, user, after={"cash_variance": str(cash_variance), "float_variance": str(float_variance)})
+    session.save(update_fields=["status", "closing_cash_actual", "closing_float_actual", "closed_at", "closed_by", "updated_at",
+                                "closing_commission_balance", "closing_commission_expected"])
+    audit("MPESA_RECONCILIATION", reconciliation, user, after={"cash_variance": str(cash_variance), "float_variance": str(float_variance),
+                                                               "commission_balance": None if reading is None else str(reading),
+                                                               "commission_variance": None if commission_variance is None else str(commission_variance)})
     return reconciliation
 
 

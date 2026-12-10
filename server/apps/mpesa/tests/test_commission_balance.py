@@ -381,3 +381,34 @@ def test_the_agency_analysis_counts_working_days_hours_sizes_and_commission(shif
         assert sum(row["count"] for row in data["hours"]) == 4
         assert data["unknown"] == 1  # the deposit: deposits not learned yet
         assert {row["kind"]: Decimal(str(row["amount"])) for row in data["commission_by_kind"]}["withdrawals"] == Decimal("36")
+
+
+def test_a_shift_closes_with_its_commission_balance_next_to_what_was_expected(shift):
+    """Every shift opens and closes with cash, float and commission; the closing reading is the next start."""
+    from apps.mpesa.api import money_in_operation
+    from apps.mpesa.services import reconcile_session
+    operator, session = shift
+    record(shift, "CUSTOMER_WITHDRAWAL", "1000", "c1", "100")
+    record(shift, "CUSTOMER_WITHDRAWAL", "1500", "c2", "118")
+    record(shift, "CUSTOMER_WITHDRAWAL", "1500", "c2b", "136")  # 1,500 earned 18 twice: learned
+    record(shift, "CUSTOMER_WITHDRAWAL", "1500", "c3")  # unread: worked out as 18, so 154 is expected at the close
+    with pytest.raises(ValidationError, match="below zero"):
+        reconcile_session(session=session, user=operator, actual_cash="44500", actual_float="55500", commission_balance="-1")
+    reconcile_session(session=session, user=operator, actual_cash="44500", actual_float="55500", commission_balance="160")
+    session.refresh_from_db()
+    assert (session.closing_commission_balance, session.closing_commission_expected) == (Decimal("160.00"), Decimal("154.00"))
+    assert money_in_operation(session.outlet)["commission_balance"] == Decimal("160.00")  # the next shift opens from it
+
+
+def test_the_dashboard_lists_each_recent_shifts_commission_newest_first(shift):
+    from apps.mpesa.commission_learning import per_shift
+    from apps.mpesa.services import reconcile_session
+    operator, first = shift
+    record(shift, "CUSTOMER_WITHDRAWAL", "1000", "p1", "100")
+    record(shift, "CUSTOMER_WITHDRAWAL", "1500", "p2", "118")
+    reconcile_session(session=first, user=operator, actual_cash="47500", actual_float="52500", commission_balance="118")
+    second = open_session(outlet=first.outlet, operator=operator, opening_cash="47500", opening_float="52500", commission_balance="118")
+    record((operator, second), "CUSTOMER_WITHDRAWAL", "2000", "p3", "140")
+    rows = per_shift()
+    assert [(row["id"], row["open"], row["earned"]) for row in rows] == [(second.pk, True, Decimal("22.00")), (first.pk, False, Decimal("18.00"))]
+    assert rows[1]["unknown"] == 1  # the first withdrawal had nothing before it to measure from

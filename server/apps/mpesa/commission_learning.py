@@ -68,7 +68,8 @@ def _history(outlet_ids=None):
             continue  # replaced by its correction, which stands in its place
         row.done_at, row.standing = done_at(row), row.pk not in reversed_ids
         outlets[row.outlet_id].append(row)
-    for session in openings.only("pk", "outlet_id", "opened_at", "opening_commission_balance", "commission_readings"):
+    for session in openings.only("pk", "outlet_id", "opened_at", "closed_at", "opening_commission_balance", "commission_readings",
+                                 "closing_commission_balance"):
         outlets[session.outlet_id] += [_Reading(session, at, balance) for at, balance in session.balance_readings()]
     for rows in outlets.values():
         rows.sort(key=lambda r: (r.done_at, 0 if getattr(r, "start", False) else 1, r.pk or 0))
@@ -409,6 +410,24 @@ def for_shift(session):
     results = earned(outlets, measured, rates)
     rows = [r for r in outlets.get(session.outlet_id, []) if r.standing and r.session_id == session.pk]
     return summary(rows, results)
+
+
+def per_shift(limit=7):
+    """The commission each of the latest shifts earned, newest first (the open shift first, still counting), for the
+    business dashboard: [{"id", "outlet", "opened_at", "closed_at", "open", "earned", "measured", "learned", "unknown"}]."""
+    from .models import MpesaSession
+    shifts = list(MpesaSession.objects.select_related("outlet").order_by("-opened_at", "-pk")[:limit])
+    if not shifts:
+        return []
+    outlets, measured, rates = learn({s.outlet_id for s in shifts})
+    results = earned(outlets, measured, rates)
+    by_shift = defaultdict(list)
+    for rows in outlets.values():
+        for row in rows:
+            if getattr(row, "standing", False) and getattr(row, "session_id", None):
+                by_shift[row.session_id].append(row)
+    return [{"id": s.pk, "outlet": s.outlet.display_name, "opened_at": s.opened_at, "closed_at": s.closed_at,
+             "open": s.status == MpesaSession.OPEN, **summary(by_shift[s.pk], results)} for s in shifts]
 
 
 def for_month(start, end):

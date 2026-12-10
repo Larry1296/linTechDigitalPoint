@@ -52,6 +52,10 @@ class MpesaSession(TimeStamped):
     # Readings taken while the shift ran, apart from any transaction: [{"at": ISO moment, "balance": "1250.50", "by": user id}].
     # Each is a fresh starting point, like the opening one.
     commission_readings = models.JSONField(default=list, blank=True)
+    # The commission balance read off the agent line when the shift closed, and what the app expected it to be then
+    # (the last reading plus what the shift's transactions earned, less any paid out). Optional, like the opening one.
+    closing_commission_balance = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    closing_commission_expected = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     # A shift that counts the whole business's money (combined.py): the business's own cash in the drawer and money on
     # the agent line when it opened. The count was these plus opening_cash and opening_float, which are the agency's part.
     business_cash_at_open = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
@@ -64,7 +68,10 @@ class MpesaSession(TimeStamped):
         """Every commission balance read in this shift apart from its transactions, oldest first: [(moment, balance)]."""
         from datetime import datetime
         readings = [] if self.opening_commission_balance is None else [(self.opened_at, self.opening_commission_balance)]
-        return readings + [(datetime.fromisoformat(r["at"]), Decimal(r["balance"])) for r in self.commission_readings]
+        readings += [(datetime.fromisoformat(r["at"]), Decimal(r["balance"])) for r in self.commission_readings]
+        if self.closing_commission_balance is not None and self.closed_at:
+            readings.append((self.closed_at, self.closing_commission_balance))
+        return readings
 
     class Meta:
         constraints = [

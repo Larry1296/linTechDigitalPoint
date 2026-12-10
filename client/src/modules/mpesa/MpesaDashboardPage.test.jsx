@@ -179,6 +179,33 @@ it("counts and shows only the agency's own money, even with one drawer", async (
   expect(screen.getByText(/Float: entered vs expected/).nextSibling).toHaveTextContent("KSh 18,000 vs KSh 18,000");
 });
 
+it("shows the shift's opening cash, float and commission, closes with all three, and each transaction's commission", async () => {
+  api.getMpesaDashboard.mockResolvedValue({ ...dashboard, session: { id: 5, outlet: 1, opening_cash: "10000", opening_float: "20000", opening_commission_balance: "1200" },
+    cash: "12000.00", float: "18000.00", in_operation: { total: 30000, opening: 30000 },
+    commission_shift: { earned: "36", measured: 1, learned: 1, unknown: 0 }, commission_balance_now: { value: "1236" } });
+  api.getMpesaOutlets.mockResolvedValue([outlet(1, "Main till", { cash: "12000.00", float: "18000.00", total: "30000.00", updated_on: "2026-09-26", due: false })]);
+  api.getMpesaTransactions.mockResolvedValue([
+    { id: 1, session: 5, transaction_type: "CUSTOMER_WITHDRAWAL", amount: "2000", cash_delta: "-2000", float_delta: "2000", internal_reference: "MP-1",
+      occurred_at: new Date().toISOString(), commission_earned: "18.00", commission_source: "measured" },
+    { id: 2, session: 5, transaction_type: "CUSTOMER_WITHDRAWAL", amount: "1500", cash_delta: "-1500", float_delta: "1500", internal_reference: "MP-2",
+      occurred_at: new Date().toISOString(), commission_earned: "18.00", commission_source: "learned" },
+  ]);
+  api.reconcileMpesaSession.mockResolvedValue({});
+  render(<MpesaDashboardPage />);
+  expect(await screen.findByText(/Opened with cash/)).toHaveTextContent("Opened with cash KSh 10,000, float KSh 20,000 and commission balance KSh 1,200.");
+  const ledger = screen.getByRole("heading", { name: "Agency transactions this shift" }).parentElement;
+  expect(within(ledger).getByText("Commission")).toBeInTheDocument();
+  expect(within(ledger).getByText("≈ 18")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Close & reconcile shift/ }));
+  fireEvent.change(screen.getByLabelText("Float on the line"), { target: { value: "18000" } });
+  fireEvent.change(screen.getByLabelText("Commission balance (KSh)"), { target: { value: "1240" } });
+  expect(screen.getByText(/Commission: read vs expected/).nextSibling).toHaveTextContent("KSh 1,240 vs KSh 1,236 (+4)");
+  expect(screen.getByText(/Commission earned this shift/).nextSibling).toHaveTextContent("KSh 36");
+  fireEvent.change(screen.getByLabelText("Reason for the difference"), { target: { value: "cash not counted in this test" } });
+  fireEvent.click(screen.getByRole("button", { name: "Close shift" }));
+  await waitFor(() => expect(api.reconcileMpesaSession).toHaveBeenCalledWith(5, expect.objectContaining({ actual_float: "18000", commission_balance: "1240" })));
+});
+
 it("shows the worked-out commission balance in the top figures, added up over the outlets", async () => {
   api.getMpesaOutlets.mockResolvedValue([
     outlet(1, "Main till", { cash: "3000.00", float: "7000.00", total: "10000.00", updated_on: "2026-10-16", due: false, commission_balance: "1250.50" }),
@@ -206,8 +233,10 @@ it("shows an employee the shift to record on, never the agency's money or commis
   expect(screen.queryByText(/counted vs expected/)).toBeNull();
   expect(screen.getByText(/the business owner checks your count/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Float on the line"), { target: { value: "7000" } });
+  fireEvent.change(screen.getByLabelText("Commission balance (KSh)"), { target: { value: "1250" } });
+  expect(screen.queryByText(/read vs expected/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Close shift" }));
-  await waitFor(() => expect(api.reconcileMpesaSession).toHaveBeenCalledWith(8, expect.objectContaining({ actual_float: "7000", reason: "" })));
+  await waitFor(() => expect(api.reconcileMpesaSession).toHaveBeenCalledWith(8, expect.objectContaining({ actual_float: "7000", reason: "", commission_balance: "1250" })));
 });
 
 it("never offers an employee the opening form: the owner opens the business's one shift", async () => {

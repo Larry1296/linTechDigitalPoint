@@ -52,7 +52,7 @@ def _sees_money(serializer):
 # What an employee sees of a shift: never its money, the commission or what was expected.
 SHIFT_MONEY = ("current_cash", "current_float", "opening_cash", "opening_float", "carried_cash", "carried_float", "closing_cash_actual",
                "closing_float_actual", "closing_cash_expected", "closing_float_expected", "opening_commission_balance", "commission_readings",
-               "opening_cash_count", "opening_difference_reason")
+               "closing_commission_balance", "closing_commission_expected", "opening_cash_count", "opening_difference_reason")
 
 
 class OutletSerializer(serializers.ModelSerializer):
@@ -201,7 +201,8 @@ class SessionViewSet(viewsets.ReadOnlyModelViewSet):
     def reconcile(self, request, pk=None):
         if not has_business_permission(request.user, "mpesa.add_mpesareconciliation"):
             return Response({"detail": "M-Pesa reconciliation permission required."}, status=403)
-        result = reconcile_session(session=self.get_object(), user=request.user, actual_cash=request.data.get("actual_cash"), actual_float=request.data.get("actual_float"), reason=request.data.get("reason", ""), notes=request.data.get("notes", ""), cash_count=request.data.get("cash_count"))
+        result = reconcile_session(session=self.get_object(), user=request.user, actual_cash=request.data.get("actual_cash"), actual_float=request.data.get("actual_float"), reason=request.data.get("reason", ""), notes=request.data.get("notes", ""), cash_count=request.data.get("cash_count"),
+                                   commission_balance=request.data.get("commission_balance"))
         if is_employee(request.user):
             return Response({"id": result.pk, "session": result.session_id, "closed": True}, status=201)
         return Response(ReconciliationSerializer(result).data, status=201)
@@ -230,6 +231,8 @@ class SessionViewSet(viewsets.ReadOnlyModelViewSet):
                           "opened_at": s.opened_at, "closed_at": s.closed_at, "records": s.records,
                           "opening_cash": s.opening_cash, "opening_float": s.opening_float,
                           "closing_cash": s.closing_cash_actual, "closing_float": s.closing_float_actual,
+                          "opening_commission": s.opening_commission_balance, "closing_commission": s.closing_commission_balance,
+                          "closing_commission_expected": s.closing_commission_expected,
                           "cash_variance": getattr(getattr(s, "reconciliation", None), "cash_variance", None),
                           "float_variance": getattr(getattr(s, "reconciliation", None), "float_variance", None)} for s in rows])
 
@@ -487,7 +490,7 @@ def dashboard(request):
     # stays put; cash brought in (rebalance), manager adjustments and airtime paid to another number change it.
     # Only the agency's own money, even with one drawer: the shop's and cyber's money is on their own pages.
     in_operation = {"total": cash + electronic_float, "opening": (session.opening_cash + session.opening_float) if session else 0}
-    from .commission_learning import for_shift, forecast
+    from .commission_learning import balance_now, for_shift, forecast
     from .services import agency_sources, owed_rows
     if is_employee(request.user):
         # An employee records the shift's customer transactions; the agency's money, its commission, topping up the
@@ -495,7 +498,7 @@ def dashboard(request):
         return Response({"employee": True,
                          "session": SessionSerializer(session, context={"request": request}).data if session else None,
                          "transaction_count": entries.count()})
-    return Response({"sources": agency_sources(), "owed_to_parts": owed_rows(), "commission_shift": for_shift(session) if session else None, "commission_month": forecast(), "in_operation": in_operation, "session": SessionSerializer(session).data if session else None, "cash": cash, "float": electronic_float, "deposits": deposits, "withdrawals": withdrawals, "airtime": airtime, "transaction_count": entries.count(), "commission": commission, "principal_revenue": 0, "transaction_volume": deposits + withdrawals})
+    return Response({"sources": agency_sources(), "owed_to_parts": owed_rows(), "commission_shift": for_shift(session) if session else None, "commission_balance_now": balance_now(session.outlet_id) if session else None, "commission_month": forecast(), "in_operation": in_operation, "session": SessionSerializer(session).data if session else None, "cash": cash, "float": electronic_float, "deposits": deposits, "withdrawals": withdrawals, "airtime": airtime, "transaction_count": entries.count(), "commission": commission, "principal_revenue": 0, "transaction_volume": deposits + withdrawals})
 
 
 def _can_report(request):

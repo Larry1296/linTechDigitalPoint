@@ -2794,6 +2794,9 @@ h3.productGroup, h4.productGroup, h5.productGroup { font-size: 15px; color: var(
 .table.ledgerTable.agencyLedger > div { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 12.5rem; align-items: center; }
 .agencyLedger > div > :nth-child(n+3):nth-child(-n+5) { text-align: right; font-variant-numeric: tabular-nums; }
 .agencyLedger > div > :last-child { text-align: right; }
+/* The owner's ledger also shows what each transaction earned in commission. */
+.table.ledgerTable.agencyLedger.withCommission > div { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) 12.5rem; }
+.agencyLedger.withCommission > div > :nth-child(6) { text-align: right; font-variant-numeric: tabular-nums; }
 .agencyActions { flex-wrap: nowrap; }
 .agencyActions > button { min-height: 36px; padding: 4px 12px; margin: 0 !important; white-space: nowrap; }
 .stockItemSearch { display: grid; gap: 4px; }

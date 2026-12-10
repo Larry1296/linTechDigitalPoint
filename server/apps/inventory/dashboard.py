@@ -267,6 +267,10 @@ def dashboard_snapshot(request):
                              'deposits': (transactions.filter(transaction_type='CUSTOMER_DEPOSIT').aggregate(v=Sum('amount'))['v'] or ZERO) if allowed else None,
                              'withdrawals': (transactions.filter(transaction_type='CUSTOMER_WITHDRAWAL').aggregate(v=Sum('amount'))['v'] or ZERO) if allowed else None,
                              'airtime': (transactions.filter(transaction_type='AIRTIME_SALE').aggregate(v=Sum('amount'))['v'] or ZERO) if allowed else None}
+            # What each of the latest shifts earned in commission (the open one still counting): commission is profit.
+            if allowed and profit_visible:
+                from apps.mpesa.commission_learning import per_shift
+                data['mpesa_shifts'] = per_shift()
     if not visible_units:
         data['today'] = {key: None for key in data['today']}
         data['today']['restricted'] = True

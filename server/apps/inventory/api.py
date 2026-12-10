@@ -166,7 +166,9 @@ def _undo_detail(log, sales):
     if log.action == "MPESA_TRANSACTION_CORRECTED":
         return f"{before.get('reference', '')}: {before.get('amount', '')} changed to {after.get('amount', '')}"
     if log.action == "MPESA_RECONCILIATION":
-        return f"cash {after.get('cash_variance')}, float {after.get('float_variance')} against what was expected"
+        commission = after.get("commission_variance")
+        commission = f", commission balance {commission}" if commission not in (None, "0.00") else ""
+        return f"cash {after.get('cash_variance')}, float {after.get('float_variance')}{commission} against what was expected"
     if log.action == "MPESA_MONEY_CHECK":
         return f"money in operation {after.get('difference')} against the records (cash {after.get('cash_variance')}, float {after.get('float_variance')})"
     if log.object_type == "Sale":
@@ -191,7 +193,8 @@ def staff_undos(request):
     staff = Membership.objects.filter(organization=request.organization).exclude(role="OWNER").values_list("user_id", flat=True)
     logs = list(AuditLog.objects.filter(action__in=STAFF_UNDOS, user_id__in=list(staff), created_at__gte=timezone.now() - timedelta(days=30))
                 .exclude(Q(action="MPESA_TRANSACTION_REVERSED") & Q(after__reason__startswith="Corrected:"))  # shown as the correction
-                .exclude(action="MPESA_RECONCILIATION", after__cash_variance="0.00", after__float_variance="0.00")
+                .exclude(Q(action="MPESA_RECONCILIATION", after__cash_variance="0.00", after__float_variance="0.00")
+                         & (Q(after__commission_variance__isnull=True) | Q(after__commission_variance=None) | Q(after__commission_variance="0.00")))
                 .exclude(action="MPESA_MONEY_CHECK", after__cash_variance="0.00", after__float_variance="0.00")
                 .select_related("user").order_by("-created_at")[:50])
     sales = dict(Sale.objects.filter(pk__in=[int(log.object_id) for log in logs if log.object_type == "Sale" and log.object_id.isdigit()]).values_list("pk", "number"))

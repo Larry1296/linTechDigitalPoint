@@ -22,6 +22,7 @@ import {
 } from "./api";
 import { MpesaDepositForm } from "./MpesaDepositForm";
 import { CustomerTransactionList } from "./CustomerTransactionList";
+import { earnedLabel } from "./commissionBalance";
 import { CorrectTransaction } from "./CorrectTransaction";
 import { MonthlyReport } from "./MonthlyReport";
 import { PastShifts } from "./PastShifts";
@@ -171,15 +172,20 @@ function OutletCards({ outlets, canChange, canDelete, canRead, onChanged, employ
 }
 
 // Closing: count the drawer, enter the float from the M-Pesa line, and compare the full amount with the opening.
-// An employee counts blind: they enter what they count, never what was expected; the owner sees any difference.
+// An employee counts blind: they enter what they count and the commission balance they read, never what was expected;
+// the owner sees any difference.
 function CloseShift({ dashboard, onClose, onCancel }) {
   const employee = Boolean(dashboard.employee);
   const [count, setCount] = useState(emptyCount);
   const [float, setFloat] = useState("");
+  const [commission, setCommission] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const cash = countTotal(count);
+  // The commission balance the app expects on the agent line now: the last reading plus what this shift earned.
+  const expectedCommission = dashboard.commission_balance_now?.value;
+  const commissionVariance = commission === "" || expectedCommission == null ? 0 : Number(commission) - Number(expectedCommission);
   const expectedCash = Number(dashboard.cash);
   const expectedFloat = Number(dashboard.float);
   const cashVariance = cash - expectedCash;
@@ -192,7 +198,7 @@ function CloseShift({ dashboard, onClose, onCancel }) {
     setBusy(true);
     setError("");
     try {
-      await onClose({ actual_cash: cash.toFixed(2), actual_float: float, cash_count: countPayload(count), reason });
+      await onClose({ actual_cash: cash.toFixed(2), actual_float: float, cash_count: countPayload(count), reason, commission_balance: commission });
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -205,9 +211,16 @@ function CloseShift({ dashboard, onClose, onCancel }) {
         <CashCounter count={count} onChange={setCount} legend="Count the agency's own cash" />
         <FormField label="Float on the line" name="actual_float" type="number" min="0" step="0.01" required
           value={float} onChange={(event) => setFloat(event.target.value)} />
+        {/* Everyone closes with the commission balance; an employee reads it blind, like the cash. */}
+        <FormField label={`Commission balance (${businessCurrency()})`} name="commission_balance" type="number" inputMode="decimal"
+          min="0" step="0.01" required placeholder="As shown on the agent line" value={commission} onChange={(event) => setCommission(event.target.value)} />
         {employee ? <p className="muted">Count carefully: the business owner checks your count against the shift's records.</p> : <dl className="reportPosition">
           <div><dt>Cash: counted vs expected</dt><dd>{amount(cash)} vs {amount(expectedCash)}{Math.abs(cashVariance) >= 0.005 && ` (${cashVariance > 0 ? "+" : ""}${cashVariance.toLocaleString()})`}</dd></div>
           <div><dt>Float: entered vs expected</dt><dd>{amount(float)} vs {amount(expectedFloat)}{float !== "" && Math.abs(floatVariance) >= 0.005 && ` (${floatVariance > 0 ? "+" : ""}${floatVariance.toLocaleString()})`}</dd></div>
+          <div><dt>Commission: read vs expected</dt><dd>{commission === "" ? "—" : amount(commission)} vs {expectedCommission == null ? "not known yet" : amount(expectedCommission)}
+            {Math.abs(commissionVariance) >= 0.005 && ` (${commissionVariance > 0 ? "+" : ""}${Number(commissionVariance.toFixed(2)).toLocaleString()})`}</dd></div>
+          {dashboard.commission_shift && <div><dt>Commission earned this shift</dt><dd>{amount(dashboard.commission_shift.earned)}
+            {dashboard.commission_shift.unknown > 0 && ` · ${dashboard.commission_shift.unknown} not worked out yet`}</dd></div>}
           <div><dt>Money in operation now vs at opening</dt><dd><strong>{amount(total)}</strong> vs {amount(opening)} ({total - opening >= 0 ? "+" : ""}{(total - opening).toLocaleString()})</dd></div>
         </dl>}
         {variance && <FormField label="Reason for the difference" name="reason" required value={reason}
@@ -597,6 +610,8 @@ export function MpesaDashboardPage() {
             </div>
           )}
           {week.state === "running" && <p className="muted">Shift opened {when(dashboard.session.opened_at)}. Close it by 11 pm {week.label === "today" ? "tonight" : `on ${week.label}`} with the count.</p>}
+          {!employee && <p className="muted shiftOpening">Opened with cash <b>{amount(dashboard.session.opening_cash)}</b>, float <b>{amount(dashboard.session.opening_float)}</b> and
+            commission balance <b>{dashboard.session.opening_commission_balance == null ? "not read" : amount(dashboard.session.opening_commission_balance)}</b>.</p>}
           <div className="deskActions">
             {/* Topping up the float and bringing in cash move the business's money: the owner records them. */}
             {!employee && <>
@@ -658,13 +673,14 @@ export function MpesaDashboardPage() {
           <Empty>{dashboard.session ? "No transactions in this shift yet." : "No shift open. Open a shift to start recording."}</Empty>
         ) : (
           <Paged rows={shiftTransactions} size={20} noun="transactions">{(pageRows) => (
-          <div className="table ledgerTable agencyLedger">
+          <div className={`table ledgerTable agencyLedger${employee ? "" : " withCommission"}`}>
             <div>
               <b>Reference</b>
               <b>Type</b>
               <b>Amount</b>
               <b>Cash effect</b>
               <b>Float effect</b>
+              {!employee && <b>Commission</b>}
               <b>Action</b>
             </div>
             {pageRows.map((entry) => (
@@ -676,6 +692,7 @@ export function MpesaDashboardPage() {
                 <span>{businessCurrency()} {figure(entry.amount)}</span>
                 <span>{signedFigure(entry.cash_delta)}</span>
                 <span>{signedFigure(entry.float_delta)}</span>
+                {!employee && <span title={entry.commission_source === "learned" ? "Worked out by the app from earlier readings" : undefined}>{earnedLabel(entry)}</span>}
                 <span className="agencyActions">
                   {user?.permissions?.includes("mpesa.reverse_mpesa_transaction") && <CorrectTransaction entry={entry} onDone={load} employee={employee} />}
                   {/* Money moved to or from an investment is undone on the Investments page, which fixes both sides. */}

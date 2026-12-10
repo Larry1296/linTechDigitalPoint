@@ -77,11 +77,15 @@ export function PastShifts() {
       )}
       {shift && (
         <p className="muted pastShiftSummary">
-          Opened with cash {businessCurrency()} {figure(shift.opening_cash)} and float {businessCurrency()} {figure(shift.opening_float)}.
+          Opened with cash {businessCurrency()} {figure(shift.opening_cash)}, float {businessCurrency()} {figure(shift.opening_float)} and
+          commission balance {shift.opening_commission == null ? "not read" : `${businessCurrency()} ${figure(shift.opening_commission)}`}.
           Closed with cash {businessCurrency()} {figure(shift.closing_cash)} and float {businessCurrency()} {figure(shift.closing_float)}
           {Number(shift.cash_variance) || Number(shift.float_variance)
             ? ` (cash ${signed(shift.cash_variance)}, float ${signed(shift.float_variance)} against what was expected).`
             : ", as expected."}
+          {" "}Commission balance at closing: {shift.closing_commission == null ? "not read." : `${businessCurrency()} ${figure(shift.closing_commission)}`}
+          {shift.closing_commission == null ? "" : shift.closing_commission_expected != null && Math.abs(Number(shift.closing_commission) - Number(shift.closing_commission_expected)) >= 0.005
+            ? ` (the app expected ${businessCurrency()} ${figure(shift.closing_commission_expected)}).` : "."}
           {shift.month_forecast && ` When it closed, ${shift.month_forecast.label}'s commission was heading for ${businessCurrency()} ${figure(shift.month_forecast.forecast)} (${businessCurrency()} ${figure(shift.month_forecast.so_far)} so far, ${shift.month_forecast.days_left} ${shift.month_forecast.days_left === 1 ? "working day" : "working days"} left).`}
         </p>
       )}

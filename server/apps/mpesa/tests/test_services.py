@@ -250,12 +250,12 @@ def test_monthly_report_is_offered_once_a_month_ends_and_downloads_a_pdf(db):
     client.force_login(owner)
     with organization_context(org):
         outlet = MpesaOutlet.objects.create(store=Store.objects.create(name="Report shop"), display_name="Main till", agent_reference="123456", store_number="654321")
-        session = open_session(outlet=outlet, operator=owner, opening_cash="1000", opening_float="5000")
+        session = open_session(outlet=outlet, operator=owner, opening_cash="1000", opening_float="5000", commission_balance="100")
         deposit, _ = post_transaction(session=session, transaction_type="CUSTOMER_DEPOSIT", transaction_amount="500", user=owner, idempotency_key="d1",
-                                      customer_phone="0712345678", customer_id_number="12345678")
+                                      customer_phone="0712345678", customer_id_number="12345678", commission_balance="105")
         wrong, _ = post_transaction(session=session, transaction_type="CUSTOMER_WITHDRAWAL", transaction_amount="200", user=owner, idempotency_key="w1")
         reverse_transaction(original=wrong, user=owner, idempotency_key="r1", reason="Customer cancelled")
-        reconcile_session(session=session, user=owner, actual_cash="1500", actual_float="4500")
+        reconcile_session(session=session, user=owner, actual_cash="1500", actual_float="4500", commission_balance="105")
         # Move the shift into last month.
         last_month = (timezone.localdate().replace(day=1) - datetime.timedelta(days=1)).replace(day=10)
         moved = timezone.make_aware(datetime.datetime.combine(last_month, datetime.time(9)))
@@ -266,10 +266,20 @@ def test_monthly_report_is_offered_once_a_month_ends_and_downloads_a_pdf(db):
         assert data["totals"]["CUSTOMER_DEPOSIT"]["net"] == Decimal("500") and data["totals"]["CUSTOMER_WITHDRAWAL"] == {
             "label": "Withdrawal", "count": 1, "reversed": 1, "net": Decimal("0")}
         assert (data["first_opening"], data["last_closing"], data["reversals"]) == (Decimal("6000"), Decimal("6000"), 1)
+        from apps.mpesa.monthly_report import _earned, render_pdf
+        assert _earned(data, deposit) == "5.00" and _earned(data, wrong) == "—"  # what each transaction earned; a reversed one none
+        assert (data["sessions"][0].opening_commission_balance, data["sessions"][0].closing_commission_balance) == (Decimal("100"), Decimal("105"))
+        from reportlab import rl_config
+        compression, rl_config.pageCompression = rl_config.pageCompression, 0
+        try:
+            text = render_pdf(data, org).decode("latin-1")
+        finally:
+            rl_config.pageCompression = compression
+        assert "Shifts: opening and closing" in text and "Commission" in text and "Report shop" in text
     assert client.get("/api/v1/mpesa/reports/months/").json()[0]["month"] == month
     response = client.get(f"/api/v1/mpesa/reports/monthly/?month={month}")
     assert response.status_code == 200 and response["Content-Type"] == "application/pdf"
-    assert response.content.startswith(b"%PDF") and f"mpesa-report-{month}.pdf" in response["Content-Disposition"]
+    assert response.content.startswith(b"%PDF") and f"report-mpesa-report-{month}.pdf" in response["Content-Disposition"]
     assert client.get(f"/api/v1/mpesa/reports/monthly/?month={timezone.localdate():%Y-%m}").status_code == 400  # month not over
     with organization_context(org):
         assert AuditLog.objects.filter(action="MPESA_MONTHLY_REPORT", object_id=month).exists()

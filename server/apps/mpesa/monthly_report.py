@@ -65,7 +65,12 @@ def month_data(value):
         totals[key] = {"label": TYPE_LABELS[key], "count": len(rows), "reversed": len(rows) - len(live),
                        "net": sum((t.amount for t in live), ZERO)}
     closed = [s for s in sessions if s.status == MpesaSession.CLOSED]
+    # What each deposit, withdrawal and airtime sale earned: measured from its reading or learned by the app.
+    from .commission_learning import earned, learn
+    earning = {t.outlet_id for t in transactions if t.transaction_type in ("CUSTOMER_DEPOSIT", "CUSTOMER_WITHDRAWAL", "AIRTIME_SALE")}
+    commissions = earned(*learn(earning)) if earning else {}
     return {
+        "commissions": commissions,
         "month": value, "label": f"{calendar.month_name[start.month]} {start.year}", "start": start, "end": end,
         "outlets": list(MpesaOutlet.objects.filter(pk__in={s.outlet_id for s in sessions} | {t.outlet_id for t in transactions})
                         .order_by("display_name")),
@@ -81,6 +86,14 @@ def month_data(value):
 
 def _money(value):
     return "—" if value is None else f"{value:,.2f}"
+
+
+def _earned(data, t):
+    """The commission one transaction earned: measured, "~" when the app worked it out from its rates, "—" when unknown."""
+    value, source = data.get("commissions", {}).get(t.pk, (None, None))
+    if value is None or t.pk in data["reversed_ids"]:
+        return "—"
+    return f"~ {value:,.2f}" if source == "learned" else f"{value:,.2f}"
 
 
 def _signed(value):
@@ -177,6 +190,8 @@ def render_pdf(data, organization):
                      ["Airtime sold", totals["AIRTIME_SALE"]["count"] - totals["AIRTIME_SALE"]["reversed"], _money(totals["AIRTIME_SALE"]["net"])],
                      ["Float top-ups", totals["FLOAT_TOPUP"]["count"] - totals["FLOAT_TOPUP"]["reversed"], _money(totals["FLOAT_TOPUP"]["net"])],
                      ["Days with activity", len(set(by_day) | set(shifts_by_day)), ""]], [60, 25, 35], numeric=(1, 2))]
+    story.append(Paragraph("Commission is what each transaction earned: read off the agent line, or worked out by the app from "
+                           "Safaricom's rates (marked ~).", small))
     if data["reversals"]:
         story.append(Paragraph("Reversed transactions are listed on their day, marked \"Reversed\", and left out of the totals.", small))
     if data["open_sessions"]:
@@ -186,34 +201,45 @@ def render_pdf(data, organization):
     for day in sorted(set(by_day) | set(shifts_by_day)):
         rows = by_day.get(day, [])
         story += [CondPageBreak(60 * mm), Paragraph(f"{day:%A %d %B %Y}", day_heading)]
-        shift_rows = [["Shift", "Outlet", "Opening cash", "Opening float", "Opening total", "Closing cash", "Closing float", "Closing total"]]
+        # Every shift opens and closes with its cash, float and commission balance (cash and float are the money in operation).
+        shift_rows = [["Shift", "Outlet", "Opening", "", "", "", "Closing", "", "", ""],
+                      ["", "", "Cash", "Float", "Commission", "Cash + float", "Cash", "Float", "Commission", "Cash + float"]]
         for s in shifts_by_day.get(day, []):
             closed = s.closing_cash_actual is not None
             shift_rows.append([f"{_time(s.opened_at)}–{_time(s.closed_at) if s.closed_at else 'open'}", s.outlet.display_name,
-                               _money(s.opening_cash), _money(s.opening_float), _money(s.opening_cash + s.opening_float),
-                               _money(s.closing_cash_actual), _money(s.closing_float_actual),
+                               _money(s.opening_cash), _money(s.opening_float), _money(s.opening_commission_balance),
+                               _money(s.opening_cash + s.opening_float),
+                               _money(s.closing_cash_actual), _money(s.closing_float_actual), _money(s.closing_commission_balance),
                                _money(s.closing_cash_actual + s.closing_float_actual) if closed else "—"])
-        if len(shift_rows) > 1:
-            story += [section("Money in operation", table(shift_rows, [20, 28, 21, 21, 21, 21, 21, 21], numeric=(2, 3, 4, 5, 6, 7)))]
+        if len(shift_rows) > 2:
+            shifts = Table(shift_rows, colWidths=[w * mm for w in [17, 25, 17, 17, 18, 18, 17, 17, 18, 18]], repeatRows=2, hAlign="LEFT")
+            shifts.setStyle(TableStyle([
+                ("FONT", (0, 0), (-1, -1), "Helvetica", 7.5), ("FONT", (0, 0), (-1, 1), "Helvetica-Bold", 7.5),
+                ("BACKGROUND", (0, 0), (-1, 1), colors.HexColor("#eef2f8")),
+                ("SPAN", (0, 0), (0, 1)), ("SPAN", (1, 0), (1, 1)), ("SPAN", (2, 0), (5, 0)), ("SPAN", (6, 0), (9, 0)),
+                ("ALIGN", (2, 0), (-1, 0), "CENTER"), ("ALIGN", (2, 1), (-1, -1), "RIGHT"),
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#c8d0dc")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 2.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5)]))
+            story += [section("Shifts: opening and closing", shifts)]
         deposits = [t for t in rows if t.transaction_type == "CUSTOMER_DEPOSIT"]
         withdrawals = [t for t in rows if t.transaction_type == "CUSTOMER_WITHDRAWAL"]
         airtime = [t for t in rows if t.transaction_type == "AIRTIME_SALE"]
         topups = [t for t in rows if t.transaction_type == "FLOAT_TOPUP"]
         others = [t for t in rows if t.transaction_type not in {"CUSTOMER_DEPOSIT", "CUSTOMER_WITHDRAWAL", "AIRTIME_SALE", "FLOAT_TOPUP"}]
         story += [section(f"Deposits ({len(deposits)}) — total {_money(total(deposits))}",
-                  table([["Time", "M-Pesa number", "ID number", "Amount", "Note"]] +
-                        [[_time(t.occurred_at), _phone(t.customer_phone), t.customer_id_number, _money(t.amount),
-                          note(t)] for t in deposits], [16, 36, 32, 28, 46], numeric=(3,))
+                  table([["Time", "M-Pesa number", "ID number", "Amount", "Commission", "Note"]] +
+                        [[_time(t.occurred_at), _phone(t.customer_phone), t.customer_id_number, _money(t.amount), _earned(data, t),
+                          note(t)] for t in deposits], [16, 32, 28, 26, 22, 58], numeric=(3, 4))
                   if deposits else Paragraph("None.", small))]
         story += [section(f"Withdrawals ({len(withdrawals)}) — total {_money(total(withdrawals))}",
-                  table([["Time", "Amount", "Note"]] +
-                        [[_time(t.occurred_at), _money(t.amount), note(t)] for t in withdrawals],
-                        [16, 26, 60], numeric=(1,)) if withdrawals else Paragraph("None.", small))]
+                  table([["Time", "Amount", "Commission", "Note"]] +
+                        [[_time(t.occurred_at), _money(t.amount), _earned(data, t), note(t)] for t in withdrawals],
+                        [16, 26, 22, 60], numeric=(1, 2)) if withdrawals else Paragraph("None.", small))]
         if airtime:
             story += [section(f"Airtime sold ({len(airtime)}) — total {_money(total(airtime))}",
-                      table([["Time", "Sent to", "Amount", "Paid by", "Transaction ID", "Note"]] +
-                            [[_time(t.occurred_at), _phone(t.customer_phone), _money(t.amount), PAID_BY.get(t.paid_by, ""),
-                              t.provider_reference or "", note(t)] for t in airtime], [16, 30, 24, 30, 30, 24], numeric=(2,)))]
+                      table([["Time", "Sent to", "Amount", "Commission", "Paid by", "Transaction ID", "Note"]] +
+                            [[_time(t.occurred_at), _phone(t.customer_phone), _money(t.amount), _earned(data, t), PAID_BY.get(t.paid_by, ""),
+                              t.provider_reference or "", note(t)] for t in airtime], [16, 28, 22, 22, 28, 30, 36], numeric=(2, 3)))]
         story += [section(f"Float top-ups ({len(topups)}) — total {_money(total(topups))}",
                   table([["Time", "Amount", "Money from", "Reference", "Note"]] +
                         [[_time(t.occurred_at), _money(t.amount), TOPUP_SOURCE.get(t.paid_by or "DRAWER", ""), t.provider_reference or "", note(t)]

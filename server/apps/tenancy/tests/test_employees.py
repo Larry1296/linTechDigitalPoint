@@ -106,7 +106,7 @@ def test_on_the_agent_desk_an_employee_records_and_counts_blind_without_seeing_m
     # The owner opens the shift; the employee cannot open one.
     assert jane.get('/api/v1/mpesa/dashboard/').json()['session'] is None
     assert jane.post('/api/v1/mpesa/sessions/', {'outlet': rows[0]['id'], 'opening_cash': '5000', 'opening_float': '20000'}, format='json').status_code == 403
-    opened = boss.post('/api/v1/mpesa/sessions/', {'outlet': rows[0]['id'], 'opening_cash': '5000', 'opening_float': '20000'}, format='json')
+    opened = boss.post('/api/v1/mpesa/sessions/', {'outlet': rows[0]['id'], 'opening_cash': '5000', 'opening_float': '20000', 'commission_balance': '1000'}, format='json')
     assert opened.status_code == 201, opened.content
     shift = opened.json()['id']
     # One shift for the whole business: no second one, even on another outlet.
@@ -141,8 +141,10 @@ def test_on_the_agent_desk_an_employee_records_and_counts_blind_without_seeing_m
                  f"/api/v1/mpesa/transactions/commission-advice/?session={shift}&type=CUSTOMER_DEPOSIT&amount=500"]:
         assert jane.get(path).status_code == 403, path
     # They close it on its last day with a blind count; the owner sees any difference with what was expected.
-    closed = jane.post(f"/api/v1/mpesa/sessions/{shift}/reconcile/", {'actual_cash': '5400', 'actual_float': '19500'}, format='json')
+    # The commission balance too, read blind off the agent line.
+    closed = jane.post(f"/api/v1/mpesa/sessions/{shift}/reconcile/", {'actual_cash': '5400', 'actual_float': '19500', 'commission_balance': '1005'}, format='json')
     assert closed.status_code == 201 and closed.json()['closed'] is True and 'cash_variance' not in closed.json()
+    assert not any('commission' in key for key in closed.json())
     from apps.tenancy.context import organization_context
     with organization_context(Organization.objects.get()):
         record = MpesaReconciliation.objects.get()
@@ -151,6 +153,11 @@ def test_on_the_agent_desk_an_employee_records_and_counts_blind_without_seeing_m
     # The blind count's difference is in the owner's list too, with the note for them to check.
     newest = boss.get('/api/v1/inventory/dashboard/staff-undos/').json()[0]
     assert newest['what'] == 'Closed an M-Pesa shift with a different count' and 'for the owner to check' in newest['reason']
+    assert 'commission balance 5.00' in newest['detail']
+    from apps.mpesa.models import MpesaSession
+    with organization_context(Organization.objects.get()):
+        closed_shift = MpesaSession.objects.get(pk=shift)
+    assert (closed_shift.closing_commission_balance, closed_shift.closing_commission_expected) == (1005, 1000)
 
 
 def test_the_owner_can_give_an_employee_investments_too(boss):
