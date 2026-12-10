@@ -32,6 +32,7 @@ def organization_data(organization):
     subscription_view = {**subscription_view, "upgrade_to": {"code": upgrade.code, "name": upgrade.name} if upgrade else None}
     return {"id": organization.pk, "name": organization.name, "slug": organization.slug,
             "logo_url": public_logo_path(organization), "logo_dark_url": public_logo_path(organization, "logo_dark"),
+            "phone": organization.phone, "email": organization.email, "address": organization.address,
             "currency": organization.currency, "country": organization.country, "timezone": organization.timezone,
             "business_model": organization.business_model, "sector": organization.sector, "business_type": organization.business_type,
             "description": organization.description, "enabled_modules": sorted(effective_modules(organization)), "money_mode": money_mode(organization),

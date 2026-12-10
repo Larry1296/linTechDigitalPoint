@@ -165,11 +165,12 @@ def list_pdf(organization):
         canvas.saveState()
         canvas.setFont("Helvetica", 8)
         canvas.setFillColor(colors.grey)
+        canvas.drawString(16 * mm, 9 * mm, f"{organization.name} · To buy")
         canvas.drawRightString(A4[0] - 16 * mm, 9 * mm, f"Page {doc.page}")
         canvas.restoreState()
 
-    story = [Paragraph("To buy", styles["Title"].clone("t", alignment=0, spaceAfter=2)),
-             Paragraph(f"{escape(organization.name)} · Made {made:%a %d %b %Y, %I:%M %p}".replace(" 0", " "), small), Spacer(0, 6 * mm)]
+    from .letterhead import pdf_heading
+    story = pdf_heading(organization, "To buy", f"Made {made:%a %d %b %Y, %I:%M %p}".replace(" 0", " "), width=A4[0] - 32 * mm)
     if not items:
         story.append(Paragraph("Nothing left to buy.", cell))
     else:
@@ -206,5 +207,6 @@ class ToBuyPdfView(APIView):
         from django.http import HttpResponse
         from django.utils import timezone
         response = HttpResponse(list_pdf(request.organization), content_type="application/pdf")
-        response["Content-Disposition"] = f'attachment; filename="to-buy-{timezone.localdate():%Y-%m-%d}.pdf"'
+        from .letterhead import file_name
+        response["Content-Disposition"] = f'attachment; filename="{file_name(request.organization, f"to-buy-{timezone.localdate():%Y-%m-%d}.pdf")}"'
         return response

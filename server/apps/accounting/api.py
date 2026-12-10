@@ -343,6 +343,9 @@ class ExportView(APIView):
         entries, _ = filtered_entries(request.query_params)
         output = StringIO()
         writer = csv.writer(output)
+        from django.utils import timezone
+        from apps.core.letterhead import csv_heading, file_name
+        writer.writerows(csv_heading(request.organization, 'Business cashbook', timezone.localtime()))
         writer.writerow(['Date', 'Reference', 'Business unit', 'Kind', 'Amount', 'Account'])
         def safe_text(value):
             value = str(value)
@@ -351,5 +354,5 @@ class ExportView(APIView):
             writer.writerow([entry.occurred_at.isoformat(), safe_text(entry.reference), entry.business_unit,
                              entry.kind, entry.amount, safe_text(entry.account.name)])
         response = HttpResponse(output.getvalue(), content_type='text/csv; charset=utf-8')
-        response['Content-Disposition'] = 'attachment; filename="business-cashbook.csv"'
+        response['Content-Disposition'] = f'attachment; filename="{file_name(request.organization, "business-cashbook.csv")}"'
         return response

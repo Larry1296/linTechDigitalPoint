@@ -542,8 +542,10 @@ class ProductViewSet(SecuredModelViewSet):
         from .import_template import build_template
         if not has_business_permission(request.user, "catalog.add_product"):
             return Response({"detail": "Product creation permission required."}, status=403)
-        response = HttpResponse(build_template(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        response["Content-Disposition"] = 'attachment; filename="products-template.xlsx"'
+        from apps.core.letterhead import file_name
+        response = HttpResponse(build_template(organization=request.organization),
+                                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        response["Content-Disposition"] = f'attachment; filename="{file_name(request.organization, "products-template.xlsx")}"'
         return response
 
     @action(detail=False, methods=["post"], url_path="import")

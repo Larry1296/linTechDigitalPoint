@@ -3870,3 +3870,14 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
   .monthItems th, .monthItems td { padding: 5px 4px; }
 }
 .profitWhy, .profitMonths th .linkButton, .monthItems .linkButton { padding: 0; color: var(--primary, #1f6feb); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* The business's heading on printed pages (see PrintLetterhead): logo, name and contacts, then a rule. */
+.printLetterhead { display: none; }
+@media print {
+  .printLetterhead { display: flex !important; align-items: center; gap: 5mm; margin: 0 0 5mm; padding: 0 0 3mm; border-bottom: 1.2pt solid #10213d; color: #10213d; break-inside: avoid; }
+  .printLetterhead .printLetterheadLogo { max-height: 18mm; max-width: 45mm; width: auto !important; object-fit: contain; }
+  .printLetterhead div { display: grid; gap: 1mm; }
+  .printLetterhead strong { font-size: 16pt; line-height: 1.15; }
+  .printLetterhead span { font-size: 9pt; color: #5b6b82; }
+  .printLetterhead em { font-size: 9pt; font-style: normal; color: #5b6b82; }
+}

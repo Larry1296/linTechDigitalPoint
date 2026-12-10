@@ -8,6 +8,7 @@ import { api } from "../../core/api/client";
 import { useAuth } from "../../core/auth/AuthContext";
 import { useCart } from "../../core/cart/CartContext";
 import { Empty, ErrorState, Loading } from "../../components/States";
+import { PrintLetterhead } from "../../components/PrintLetterhead";
 export function AccountPage() {
   const { user } = useAuth();
   const { cart } = useCart();
@@ -115,6 +116,7 @@ export function OrderDetailPage() {
   if (!row) return <Loading />;
   return (
     <>
+      <PrintLetterhead title="Order" />
       <span className="eyebrow">Order</span>
       <h1>{row.number}</h1>
       <div className="statusRow">

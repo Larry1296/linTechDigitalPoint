@@ -99,5 +99,5 @@ def test_the_list_downloads_as_a_pdf_of_what_is_still_to_buy():
     client.post("/api/v1/to-buy/", {"name": "Printing paper", "count": "2", "unit": "reams"}, format="json")
     response = client.get("/api/v1/to-buy/pdf/")
     assert response.status_code == 200 and response["Content-Type"] == "application/pdf"
-    assert response["Content-Disposition"].startswith('attachment; filename="to-buy-')
+    assert response["Content-Disposition"].startswith(f'attachment; filename="{org.slug}-to-buy-')
     assert response.content.startswith(b"%PDF")

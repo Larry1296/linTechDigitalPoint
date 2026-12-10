@@ -537,7 +537,8 @@ def monthly_report(request):
     AuditLog.objects.create(action="MPESA_MONTHLY_REPORT", object_type="MpesaReport", object_id=month, user=request.user,
                             after={"month": month})
     response = HttpResponse(pdf, content_type="application/pdf")
-    response["Content-Disposition"] = f'attachment; filename="mpesa-report-{month}.pdf"'
+    from apps.core.letterhead import file_name
+    response["Content-Disposition"] = f'attachment; filename="{file_name(request.organization, f"mpesa-report-{month}.pdf")}"'
     return response
 
 

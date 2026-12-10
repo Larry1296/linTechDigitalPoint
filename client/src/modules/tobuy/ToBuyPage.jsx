@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api, apiBlob } from "../../core/api/client";
 import { useAuth } from "../../core/auth/AuthContext";
-import { businessCurrency, businessTimeZone } from "../../core/organization/presentation";
+import { businessCurrency, businessFileName, businessTimeZone } from "../../core/organization/presentation";
+import { PrintLetterhead } from "../../components/PrintLetterhead";
 import { Empty, ErrorState, Loading } from "../../components/States";
 import { FormError } from "../../components/forms/FormNotice";
 import { useLiveRefresh } from "../../core/data/liveRefresh";
@@ -271,7 +272,7 @@ export function ToBuyPage() {
     setSaving(true); setProblem("");
     try {
       const url = URL.createObjectURL(await apiBlob("/api/v1/to-buy/pdf/"));
-      const link = Object.assign(document.createElement("a"), { href: url, download: `to-buy-${new Date().toISOString().slice(0, 10)}.pdf` });
+      const link = Object.assign(document.createElement("a"), { href: url, download: businessFileName(`to-buy-${new Date().toISOString().slice(0, 10)}.pdf`) });
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) { setProblem(err.message); }
@@ -318,6 +319,7 @@ export function ToBuyPage() {
   const columns = <div className="toBuyColumns" aria-hidden="true"><span>Item</span><span>How many</span><span>Price each</span><span>Total</span><span /></div>;
   return (
     <div className="toBuyPage">
+      <PrintLetterhead />
       <header className="toBuyHead">
         <div>
           <h1>To buy</h1>

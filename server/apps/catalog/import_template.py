@@ -103,8 +103,9 @@ def business_lists():
     }
 
 
-def build_template(lists=None, sample=False):
-    """The .xlsx template. lists defaults to this business's; sample=True also fills the Products sheet with SAMPLE_ROWS."""
+def build_template(lists=None, sample=False, organization=None):
+    """The .xlsx template. lists defaults to this business's; sample=True also fills the Products sheet with SAMPLE_ROWS.
+    With organization, the file carries that business's logo, name and contacts (row 1 of Products stays the headings)."""
     lists = lists if lists is not None else business_lists()
     headings = [h for h in COLUMNS if h != "preferred_shelf" or lists.get("uses_shelves", True)]
     samples = [[row[COLUMNS.index(h)] for h in headings] for row in SAMPLE_ROWS]
@@ -229,6 +230,9 @@ def build_template(lists=None, sample=False):
                  value="Example only: this sheet is not imported. Fill the 'Products' sheet.").font = Font(italic=True, color="B91C1C")
     example.freeze_panes = "B2"
 
+    if organization is not None:
+        from apps.core.letterhead import xlsx_brand
+        xlsx_brand(book, organization, "Products import template", heading_sheet=guide)
     buffer = io.BytesIO()
     book.save(buffer)
     return buffer.getvalue()

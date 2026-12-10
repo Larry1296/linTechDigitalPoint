@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ProductImport, errorReport } from "./ProductImport";
 import { api } from "../../core/api/client";
+import { setBusinessPresentation } from "../../core/organization/presentation";
 vi.mock("../../core/api/client", () => ({ api: vi.fn() }));
 afterEach(() => vi.resetAllMocks());
 
@@ -53,10 +54,13 @@ it("shows errors by row and column, offers a report and no import", async () => 
   expect(screen.queryByText("Charger")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Download error report" })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument());
+  setBusinessPresentation({ name: "Lin Mart", slug: "lin-mart", phone: "0712 345678" });
   expect(errorReport({ rows: bad, summary: { file_errors: [] } }).split("\r\n")).toEqual([
+    '"Lin Mart"', '"0712 345678"', '"Products import: errors to fix"', "",
     '"row","column","sku","name","error"',
     '"3","opening_unit_cost","CAB","Cable","is required for opening stock of 5: enter the buying cost of one unit."',
   ]);
+  setBusinessPresentation(null);
 });
 
 it("asks for a rack for unracked categories and sends only the chosen racks", async () => {

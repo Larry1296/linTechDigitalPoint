@@ -9,3 +9,14 @@ export function businessToday(now = new Date()) { return new Intl.DateTimeFormat
 export function businessNow(now = new Date()) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: businessTimeZone(), year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now).replace(" ", "T");
 }
+export function businessName() { return organization?.name || ""; }
+// A downloaded file's name starts with the business's own, so it is clear whose it is: lin-mart-products-template.xlsx.
+export function businessFileName(name) {
+  const prefix = String(organization?.slug || organization?.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return prefix ? `${prefix}-${name}` : name;
+}
+// The business's name and contacts as the first lines of a CSV it downloads.
+export function businessCsvHeading(title) {
+  const contacts = [organization?.phone, organization?.email, String(organization?.address || "").split(/\s+/).filter(Boolean).join(" ")].filter(Boolean);
+  return [organization?.name, contacts.join(" · "), title].filter(Boolean).map((line) => [line]).concat([[]]);
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FormError } from "../../components/forms/FormNotice";
 import { downloadMpesaReport, getMpesaReportMonths } from "./api";
+import { businessFileName } from "../../core/organization/presentation";
 
 function save(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -28,7 +29,7 @@ export function MonthlyReport() {
     setBusy(month);
     setError("");
     try {
-      save(await downloadMpesaReport(month), `mpesa-report-${month}.pdf`);
+      save(await downloadMpesaReport(month), businessFileName(`mpesa-report-${month}.pdf`));
     } catch (err) {
       setError(err.message);
     } finally {

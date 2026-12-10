@@ -1,4 +1,5 @@
 import { businessCurrency, businessNow } from "../../core/organization/presentation";
+import { PrintLetterhead } from "../../components/PrintLetterhead";
 import { DisplayImageInput } from "../products/components/DisplayImageInput";
 import { ProductSkuField } from "../products/components/ProductSkuField";
 import { CategoryOptions, UnrackedHint, categoryFamily, categoryUsable, rackHolds } from "../products/categories";
@@ -259,6 +260,7 @@ export function ReceivePage() {
   if (success)
     return (
       <section className="successCard">
+        <PrintLetterhead title="Stock received" />
         <span className="eyebrow">Receipt completed</span>
         <h1>{success.receipt_number}</h1>
         <p>

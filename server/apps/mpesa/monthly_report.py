@@ -166,9 +166,9 @@ def render_pdf(data, organization):
         shifts_by_day[timezone.localtime(s.opened_at).date()].append(s)
 
     outlets = ", ".join(f"{o.display_name} (agent {o.agent_reference or '—'}, store {o.store_number or '—'})" for o in data["outlets"])
-    story = [Paragraph(title, styles["Title"]),
-             Paragraph(f"{organization.name}{' · ' + outlets if outlets else ''} · amounts in {organization.currency}", small),
-             Spacer(0, 3 * mm)]
+    from apps.core.letterhead import pdf_heading
+    story = pdf_heading(organization, title, f"{outlets + ' · ' if outlets else ''}amounts in {organization.currency}",
+                        width=A4[0] - 28 * mm)
     totals = data["totals"]
     story += [Paragraph("Month in total", part_heading),
               table([["", "Number", "Amount"],

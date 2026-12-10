@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, apiBlob } from "../../core/api/client";
-import { businessCurrency } from "../../core/organization/presentation";
+import { businessCsvHeading, businessCurrency, businessFileName } from "../../core/organization/presentation";
 import { FormError, FormInfo, FormSuccess } from "../../components/forms/FormNotice";
 
 const count = (value) => Number(value || 0).toLocaleString();
@@ -10,7 +10,7 @@ const ACTIONS = { create: "New", skip: "Already in system" };
 
 // The Excel template comes from the server so its dropdowns list this business's categories, brands and shelves.
 export async function downloadTemplate() {
-  save(await apiBlob("/api/v1/catalog/products/import-template/"), "products-template.xlsx");
+  save(await apiBlob("/api/v1/catalog/products/import-template/"), businessFileName("products-template.xlsx"));
 }
 
 function save(blob, name) {
@@ -24,7 +24,7 @@ const csvCell = (value) => `"${String(value ?? "").replaceAll('"', '""')}"`;
 
 /** One line per problem: row, column, SKU, product and the message, ready to fix in Excel. */
 export function errorReport(result) {
-  const lines = [["row", "column", "sku", "name", "error"]];
+  const lines = [...businessCsvHeading("Products import: errors to fix"), ["row", "column", "sku", "name", "error"]];
   for (const message of result.summary.file_errors || []) lines.push(["", "", "", "", message]);
   for (const row of result.rows) {
     for (const error of row.errors) lines.push([row.row, error.column || "", row.sku, row.name, error.message]);
