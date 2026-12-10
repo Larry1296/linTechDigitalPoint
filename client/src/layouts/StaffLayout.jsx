@@ -1,5 +1,7 @@
 import { useTranslation, setLanguage } from "../core/i18n";
-import { BackLink } from "../components/navigation/BackLink";
+import { BackLink, parentPage } from "../components/navigation/BackLink";
+import { AppTabBar, appTabs, tabFor } from "../components/navigation/AppTabBar";
+import { useScrolledTitle } from "../core/ui/useScrolledTitle";
 import { ThemePicker } from "../components/ThemePicker";
 import "./workspace.css";
 import { useMediaQuery } from "../core/ui/useMediaQuery";
@@ -21,8 +23,8 @@ import {
   Tags,
   BadgeCheck,
   LockKeyhole,
-  Menu,
   X,
+  ChevronLeft,
   CreditCard,
   ShieldCheck,
   Sparkles,
@@ -151,7 +153,25 @@ export function StaffLayout() {
   const topbarRef = useRef(null);
   const sidebarRef = useRef(null);
   const menuButtonRef = useRef(null);
+  const mainRef = useRef(null);
+  const pageRef = useRef(null);
   useKeyboardShortcuts();
+  // Phones and tablets get the installed app's shell: a bar with Back and the page's name, tabs along the bottom, More
+  // for the full menu, and no website footer. The body class lets pages lift what sits at the bottom above the tabs.
+  useEffect(() => {
+    if (!compact) return undefined;
+    document.body.classList.add("appShell");
+    return () => document.body.classList.remove("appShell");
+  }, [compact]);
+  const { title: scrolledTitle, hidden: headingHidden } = useScrolledTitle(mainRef, pathname, compact);
+  // Each new page slides in a little, as a phone app's pages do.
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!compact || !page) return;
+    page.classList.remove("appPageIn");
+    void page.offsetWidth;
+    page.classList.add("appPageIn");
+  }, [pathname, compact]);
   useEffect(() => {
     const bar = topbarRef.current;
     if (!bar || typeof ResizeObserver === "undefined") return undefined;
@@ -174,6 +194,10 @@ export function StaffLayout() {
     menuButtonRef.current?.focus();
   }
   const organization = user.organization;
+  const tabs = appTabs(user);
+  const currentTab = tabFor(tabs, pathname);
+  // A tab's own page is a top of the app: no Back. Products, Product lookup and Categories bring their own Back.
+  const appBack = compact && !(currentTab && currentTab.to === pathname) && !["/admin/products", "/admin/product-lookup", "/admin/categories"].includes(pathname) ? parentPage(pathname) : null;
   const moduleFor = {"/admin/quick-receive":"inventory", "/admin/opening-stock":"inventory", "/admin/expenses":"expenses","/admin/product-lookup":"inventory", "/admin/pos":"pos", "/admin/products":"inventory", "/admin/products/barcodes":"inventory", "/admin/receive":"inventory", "/admin/receipts":"inventory", "/admin/adjust-stock":"inventory", "/admin/stock-check":"inventory", "/admin/categories":"inventory", "/admin/brands":"inventory", "/admin/shelf-management":"locations", "/admin/cyber":"services", "/admin/cyber/income":"services", "/admin/cyber/workers":"services", "/admin/mpesa":"mpesa", "/admin/mpesa/commission":"mpesa", "/admin/mkopa":"mkopa", "/admin/investments":"investments", "/admin/reports":"reports", "/admin/chama":"chama", "/admin/rooms":"rooms", "/admin/rooms/guests":"rooms", "/admin/rooms/setup":"rooms", "/admin/menu":"menu", "/admin/kitchen":"menu"};
   // The services part is named for this business: "Cyber Services" only for a cyber, else the name its owner gave it.
   const servicesPart = organization.parts?.find((part) => part.key === "CYBER")?.name;
@@ -189,13 +213,14 @@ export function StaffLayout() {
   return (
     <>
       <header ref={topbarRef} className="workspaceTopbar" aria-label="Business topbar">
-        {compact && <button ref={menuButtonRef} className="workspaceMenu" type="button" aria-label={drawerOpen ? "Close dashboard menu" : "Open dashboard menu"}
-          title={drawerOpen ? "Hide menu" : "Show menu"} aria-expanded={drawerOpen} aria-controls="business-sidebar" onClick={() => setOpenOn(drawerOpen ? null : pathname)}>
-          {drawerOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
-        </button>}
-        <Link className="workspaceBrand" to="/admin/dashboard">
-          <BusinessBrand organization={organization} compact />
-        </Link>
+        {appBack && <button type="button" className="appBarBack" aria-label="Back" onClick={() => navigate(appBack)}><ChevronLeft size={26} aria-hidden="true" /></button>}
+        {compact && pathname !== "/admin/dashboard"
+          // The business at the top of a page; the page's name once its own heading has scrolled away.
+          ? <div className={`appBarTitle${headingHidden && scrolledTitle ? " scrolled" : ""}`}>
+            <Link className="workspaceBrand" to="/admin/dashboard" tabIndex={headingHidden && scrolledTitle ? -1 : undefined}><BusinessBrand organization={organization} compact /></Link>
+            <p aria-hidden="true">{scrolledTitle}</p>
+          </div>
+          : <Link className="workspaceBrand" to="/admin/dashboard"><BusinessBrand organization={organization} compact /></Link>}
         {/* Phones and tablets keep only what the page needs: the menu, the business and the lock. */}
         {compact ? lockButton : <>
           {switchers}
@@ -241,15 +266,15 @@ export function StaffLayout() {
             <SidebarAccount />
           </div>
         </aside>
-        <main inert={drawerOpen ? true : undefined}>
-          {!(["/admin/products", "/admin/product-lookup", "/admin/categories"].includes(pathname)) && <BackLink />}
+        <main ref={mainRef} inert={drawerOpen ? true : undefined}>
+          {!compact && !(["/admin/products", "/admin/product-lookup", "/admin/categories"].includes(pathname)) && <BackLink />}
           <SubscriptionBanner organization={organization} canManage={["OWNER", "ADMIN"].includes(user.roles?.[0])} />
-          <div className="pageBody"><Outlet /></div>
+          <div ref={pageRef} className="pageBody"><Outlet /></div>
         </main>
       </div>
       {/* The assistant answers about the business's records and money, which are the owner's: not an employee's. */}
       {organization && user?.roles?.[0] !== "EMPLOYEE" && <BusinessAssistant key={organization.id} organization={organization} />}
-      <AppFooter />
+      {compact ? <AppTabBar ref={menuButtonRef} tabs={tabs} menuOpen={drawerOpen} onMore={() => setOpenOn(drawerOpen ? null : pathname)} onNavigate={() => setOpenOn(null)} /> : <AppFooter />}
     </>
   );
 }

@@ -90,3 +90,69 @@
 .sidebarPreferences .theme { width: 100%; margin: 0; gap: 8px; color: var(--chrome-muted); }
 .sidebarPreferences .theme select { flex: 1 1 auto; min-width: 0; }
 @media print { .workspaceTopbar { display:none; } }
+
+/* ── The installed app on phones and tablets (StaffLayout adds body.appShell below 1024px) ──
+   A short bar with Back and the page's name, the page, and tabs along the bottom; no website footer. */
+:root { --app-tabbar-height: 64px; }
+.appBarBack, .appBarTitle, .appTabBar { display: none; }
+@media (max-width: 1023px) {
+  .workspaceTopbar { padding-top: calc(8px + env(safe-area-inset-top)); -webkit-user-select: none; user-select: none; }
+  .appBarBack {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 44px; width: 44px; height: 44px; min-height: 44px;
+    margin: 0 0 0 -6px; padding: 0; border: 0; border-radius: 999px; align-self: center; background: transparent; color: var(--chrome-text); box-shadow: none;
+  }
+  .appBarBack:active { background: color-mix(in srgb, var(--chrome-text) 14%, transparent); }
+  .appBarTitle { display: grid; flex: 1 1 auto; min-width: 0; align-items: center; }
+  .appBarTitle > * { grid-area: 1 / 1; min-width: 0; transition: opacity 180ms ease, transform 180ms ease; }
+  .appBarTitle > p {
+    margin: 0; overflow: hidden; color: var(--chrome-text); font-size: 18px; font-weight: 750; line-height: 1.25;
+    text-overflow: ellipsis; white-space: nowrap; opacity: 0; transform: translateY(6px); pointer-events: none;
+  }
+  .appBarTitle.scrolled > p { opacity: 1; transform: none; }
+  .appBarTitle.scrolled > .workspaceBrand { opacity: 0; transform: translateY(-6px); pointer-events: none; }
+
+  .appTabBar {
+    position: fixed; inset: auto 0 0 0; z-index: 28; display: flex; align-items: stretch;
+    min-height: var(--app-tabbar-height); padding: 4px 4px env(safe-area-inset-bottom);
+    background: var(--chrome); border-top: 1px solid var(--chrome-line); box-shadow: 0 -6px 24px rgb(2 18 45 / 18%);
+    -webkit-user-select: none; user-select: none;
+  }
+  .appTab {
+    display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 56px;
+    margin: 0; padding: 6px 2px; border: 0; border-radius: 14px; background: transparent; box-shadow: none;
+    color: var(--chrome-muted); font: inherit; font-size: 11.5px; font-weight: 650; line-height: 1.1; text-decoration: none; cursor: pointer;
+  }
+  .appTab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .appTab svg { padding: 3px 14px; box-sizing: content-box; border-radius: 999px; transition: background-color 150ms ease; }
+  .appTab.active { color: var(--chrome-text); }
+  .appTab.active svg { color: #60a5fa; background: color-mix(in srgb, #3b82f6 22%, transparent); }
+  .appTab:hover { background: transparent; color: var(--chrome-text); }
+  .appTab:active svg { background: color-mix(in srgb, var(--chrome-text) 14%, transparent); }
+
+  /* The page ends above the tabs; nothing that sits at the bottom of a page is covered by them. */
+  body.appShell .admin > main { padding-bottom: calc(var(--app-tabbar-height) + env(safe-area-inset-bottom) + 24px); }
+  body.appShell .helpChat { bottom: calc(var(--app-tabbar-height) + env(safe-area-inset-bottom) + 12px); }
+  body.appShell .posSaleBar { bottom: calc(var(--app-tabbar-height) + env(safe-area-inset-bottom) + 10px); }
+  body.appShell .helpChatPanel { max-height: calc(100dvh - var(--workspace-topbar-height) - var(--app-tabbar-height) - 96px); }
+
+  /* The full menu (More) opens above the tabs. */
+  .workspaceTopbar ~ .admin > aside { padding-top: env(safe-area-inset-top); }
+
+  /* Touch: no grey flash on tap, a pressed look instead, and fields big enough that the phone does not zoom into them. */
+  body.appShell { -webkit-tap-highlight-color: transparent; }
+  body.appShell .admin main :is(button, a, summary):active { opacity: 0.72; }
+  body.appShell .admin main :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) { font-size: max(16px, 1em); }
+
+  /* Pages open with a short slide, like a phone app's. */
+  .pageBody.appPageIn { animation: appPageIn 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+}
+@keyframes appPageIn { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .pageBody.appPageIn { animation: none; }
+  .appBarTitle > * { transition: none; }
+}
+/* Installed (opened from the home screen): the app does not bounce or reload when pulled past its ends. */
+@media (display-mode: standalone) and (max-width: 1023px) {
+  html, body { overscroll-behavior-y: none; }
+}
+@media print { .appTabBar { display: none !important; } }

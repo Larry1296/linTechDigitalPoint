@@ -34,21 +34,39 @@ it("keeps the sidebar always open beside the page on a large screen, with no men
   expect(screen.getByRole("complementary")).toBeInTheDocument();
 });
 
-it("on phones and tablets keeps the sidebar hidden until the menu button opens it, and choosing a link hides it again", async () => {
-  auth.modules = ["pos", "inventory"];
+const onPhone = () => {
   window.matchMedia = (query) => ({ matches: query === "(max-width: 1023px)", addEventListener() {}, removeEventListener() {} });
   onTestFinished(() => { window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); });
+};
+
+it("on phones and tablets keeps the full menu hidden until More opens it, and choosing a link hides it again", async () => {
+  auth.modules = ["pos", "inventory"];
+  onPhone();
   render(<MemoryRouter initialEntries={["/admin/pos"]}><StaffLayout /></MemoryRouter>);
   await act(async () => {});
   expect(screen.queryByRole("complementary")).toBeNull();
-  const menu = screen.getByRole("button", { name: "Open dashboard menu" });
-  expect(menu).toHaveAttribute("aria-expanded", "false");
-  fireEvent.click(menu);
+  const more = screen.getByRole("button", { name: "More" });
+  expect(more).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(more);
   const sidebar = screen.getByRole("complementary");
-  expect(menu).toHaveAttribute("aria-expanded", "true");
+  expect(more).toHaveAttribute("aria-expanded", "true");
   fireEvent.click(within(sidebar).getByRole("link", { name: "Sales History" }));
   expect(screen.queryByRole("complementary")).toBeNull();
-  expect(screen.getByRole("button", { name: "Open dashboard menu" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "false");
+});
+
+it("on phones shows the app's tabs for the business's own parts, with Back in the bar only below a tab's own page", async () => {
+  auth.modules = ["pos", "inventory", "mpesa", "chama"];
+  onPhone();
+  render(<MemoryRouter initialEntries={["/admin/mpesa/commission"]}><StaffLayout /></MemoryRouter>);
+  await act(async () => {});
+  const tabs = screen.getByRole("navigation", { name: "Main pages" });
+  expect(within(tabs).getAllByRole("link").map((link) => link.textContent)).toEqual(["Home", "Sell", "M-Pesa", "Stock"]);
+  expect(within(tabs).getByRole("link", { name: "M-Pesa" })).toHaveClass("active");
+  expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+  expect(screen.queryByText("Powered by")).toBeNull();
+  fireEvent.click(within(tabs).getByRole("link", { name: "Sell" }));
+  expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
 });
 
 it("groups the menu by business and opens only the group of the page shown; services open as full pages, not menu items", async () => {
