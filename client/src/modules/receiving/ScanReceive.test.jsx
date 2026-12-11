@@ -29,17 +29,67 @@ beforeEach(() => {
   });
 });
 
-it("Receive stock: scanning an item's barcode picks it; a barcode no item has offers to create it with that barcode", async () => {
+const FOUND = { product_id: 2, variant_id: 5, name: "Charger", variant_name: "Standard", sku: "CHG", barcode: "6161101234567", category_id: 1,
+  category: "Power", brand_id: null, brand: "", selling_price: "500.00", minimum_price: "0.00", minimum_stock: "0.000", target_stock: "0.000",
+  shelf: null, has_image: false, available: "4", unit_cost: "300.00", supplier_name: "Luthuli", missing: ["brand", "minimum_price"] };
+const scanApi = (posted) => async (path, options) => {
+  if (options?.method === "POST") { posted.push([path, options.body instanceof FormData ? "form" : JSON.parse(options.body)]); return { receipt_id: 9, receipt_number: "REC-9", product_id: 2, variant_id: 5 }; }
+  if (path.includes("/inventory/scan/?barcode=6161101234567")) return { barcode: "6161101234567", found: FOUND, habit: { document_status: "NO_DOCUMENT", payment_method: "" } };
+  if (path.includes("/inventory/scan/?barcode=6009876543210&variant=")) return { barcode: "6009876543210", found: { ...FOUND, barcode: "", variant_id: 6, name: "Earphones" }, habit: {} };
+  if (path.includes("/inventory/scan/?barcode=6009876543210&name=")) return { barcode: "6009876543210", found: null, habit: {},
+    suggestion: { category_id: 1, category: "Power", brand_id: 3, brand: "Oraimo", shelf: null, sku: "OR-20W", selling_price: "1200.00",
+      minimum_price: "1000.00", minimum_stock: "2.000", target_stock: "6.000", like: "Oraimo charger" },
+    similar: [{ variant_id: 6, name: "Earphones", variant_name: "Standard", category: "Power", barcode: "", selling_price: "200" }] };
+  if (path.includes("/inventory/scan/")) return { barcode: "6009876543210", found: null, habit: { document_status: "NO_DOCUMENT", payment_method: "" }, suggestion: null, similar: [] };
+  if (path.includes("/inventory/categories/available/")) return [{ id: 1, name: "Power" }];
+  if (path.includes("/catalog/brands/")) return [{ id: 3, name: "Oraimo" }];
+  return [];
+};
+
+it("Receive stock: scanning a known item opens its details filled in, says what is missing, and saves them with the delivery", async () => {
+  const posted = [];
+  api.mockImplementation(scanApi(posted));
   render(<MemoryRouter><QuickReceivePage /></MemoryRouter>);
   fireEvent.click(screen.getByRole("button", { name: "Scan item barcode" }));
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show charger" })); });
-  expect(await screen.findByText(/This exact product/)).toBeInTheDocument();
-  expect(screen.getByText(/Charger Standard · CHG · 4 in stock/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Choose another item" }));
-  fireEvent.click(screen.getByRole("button", { name: "Scan item barcode" }));
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show new item" })); });
-  expect(screen.getByRole("alert")).toHaveTextContent("No item has the barcode 6009876543210 yet.");
-  expect(screen.getByRole("link", { name: "Create it with this barcode and receive it" })).toHaveAttribute("href", "/admin/receive?barcode=6009876543210");
+  const form = await screen.findByRole("form", { name: "Scanned item" });
+  expect(within(form).getByRole("heading", { name: "Charger" })).toBeInTheDocument();
+  expect(within(form).getByLabelText("Product name")).toHaveValue("Charger");
+  expect(within(form).getByLabelText(/^Selling price/)).toHaveValue(500);
+  expect(within(form).getByLabelText("Buying price for one")).toHaveValue(300);
+  expect(within(form).getByRole("note")).toHaveTextContent("Missing for full details: Brand · Lowest price · Minimum stock · Target stock · Photo");
+  fireEvent.change(within(form).getByLabelText(/^Minimum stock/), { target: { value: "3" } });
+  fireEvent.change(within(form).getByLabelText(/^Target stock/), { target: { value: "10" } });
+  expect(within(form).getByRole("note")).toHaveTextContent("Missing for full details: Brand · Lowest price · Photo");
+  fireEvent.change(within(form).getByLabelText("Quantity received"), { target: { value: "6" } });
+  await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save and receive" })); });
+  expect(posted[0]).toEqual(["/api/v1/inventory/scan/receive/", expect.objectContaining({ barcode: "6161101234567", variant_id: 5, name: "Charger",
+    category_id: 1, selling_price: "500", minimum_stock: "3", target_stock: "10", quantity: "6", unit_cost: "300",
+    receipt: expect.objectContaining({ supplier_name: "Luthuli", document_status: "NO_DOCUMENT" }) })]);
+  expect(await screen.findByText(/6 × Charger added/)).toBeInTheDocument();
+});
+
+it("Receive stock: a new barcode starts a new product whose category, brand and prices are suggested from the name typed", async () => {
+  const posted = [];
+  api.mockImplementation(scanApi(posted));
+  render(<MemoryRouter><QuickReceivePage /></MemoryRouter>);
+  fireEvent.change(screen.getByLabelText(/Or type the barcode/), { target: { value: "6009876543210" } });
+  fireEvent.click(screen.getByRole("button", { name: "Open it" }));
+  const form = await screen.findByRole("form", { name: "Scanned item" });
+  expect(within(form).getByRole("heading", { name: "New item" })).toBeInTheDocument();
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(within(form).getByLabelText("Product name"), { target: { value: "Oraimo 20W charger" } });
+    await act(async () => { vi.advanceTimersByTime(450); });
+  } finally { vi.useRealTimers(); }
+  await act(async () => {});
+  expect(within(form).getByLabelText(/^Category/)).toHaveValue("1");
+  expect(within(form).getByLabelText(/^Brand/)).toHaveValue("3");
+  expect(within(form).getByLabelText(/^Selling price/)).toHaveValue(1200);
+  expect(within(form).getAllByText("suggested from Oraimo charger").length).toBeGreaterThan(2);
+  // It may be an item recorded without its barcode: choosing it fills in that item instead.
+  await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "It's this one" })); });
+  expect(within(form).getByRole("heading", { name: "Earphones" })).toBeInTheDocument();
 });
 
 it("Receive several items: a scanned barcode chooses the item on the line, an unknown one opens a new product with it filled in", async () => {
