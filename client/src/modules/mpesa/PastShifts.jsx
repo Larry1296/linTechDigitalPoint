@@ -95,7 +95,6 @@ export function PastShifts() {
           {shift.commission.unknown > 0 && <span className="muted"> · {shift.commission.unknown} {shift.commission.unknown === 1 ? "transaction" : "transactions"} not worked out yet</span>}
         </p>
       )}
-      {shift && !records && !error && <p className="muted" role="status">Loading the shift's records…</p>}
       {shift && records && (
         <div className="pastShiftRecords">
           <ShiftChart transactions={records} openedAt={shift.opened_at} closedAt={shift.closed_at} />

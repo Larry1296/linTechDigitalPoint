@@ -69,7 +69,6 @@ export function MonthBreakdown({ month, money, onClose }) {
       <button type="button" className="secondary" onClick={onClose}>Close</button>
     </div>
     {error && <p className="loss">{error}</p>}
-    {!found && !error && <p className="muted">Loading every sale, service and payment of the month…</p>}
     {found && <>
       {found.sections.length === 0 && <p>Nothing was recorded in {monthName(month)}.</p>}
       {found.sections.length > 0 && <ol className="monthSum">

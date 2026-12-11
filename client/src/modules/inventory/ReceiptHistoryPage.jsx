@@ -82,7 +82,6 @@ export function ReceiptHistoryPage() {
               </Link>
             )}
           </form>
-          {!rows && !error && <p role="status">Loading receipts…</p>}
           {rows?.length === 0 && <p>No receipts found.</p>}
           {rows?.map((r) => (
             <article className="panel" key={r.id}>
@@ -101,7 +100,6 @@ export function ReceiptHistoryPage() {
       ) : (
         <>
           <Link to="/admin/receipts">← All receipts</Link>
-          {!receipt && !error && <p role="status">Loading receipt…</p>}
           {receipt && (
             <>
               <h2>

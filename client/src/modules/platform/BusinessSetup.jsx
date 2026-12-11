@@ -296,7 +296,6 @@ function SetupWizard({ catalogue, user, refresh }) {
             </button>;
           })}
         </div>
-        {plans === null && <p className="muted">Loading plans…</p>}
         {plans?.length === 0 && <p className="muted">Plans could not be loaded. Go back and try again in a moment.</p>}
         <p className="muted">You can switch plan when you pay for the next period.</p>
       </fieldset>

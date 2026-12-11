@@ -120,10 +120,14 @@ label:where(:has(> input[type="radio"])) {
     transform: rotate(360deg);
   }
 }
-/* Page loading: the opening screen's look (index.html styles .splashStage, .splashTile, .splashBar), fading in after a
-   moment so a quick page never flashes it. */
+/* Page loading: the opening screen's look (index.html styles .splashStage, .splashTile, .splashBar). It covers the page
+   while it opens and fades away once all its content is in place. */
 .loadingScreen {
-  animation: loaderIn 260ms 180ms ease both;
+  animation: loaderIn 140ms ease both;
+  transition: opacity 240ms ease;
+}
+.loadingScreen.loaderOut {
+  opacity: 0;
 }
 @keyframes loaderIn {
   from { opacity: 0; }

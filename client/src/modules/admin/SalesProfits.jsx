@@ -35,7 +35,7 @@ export function SalesProfits({ money, timezone, refreshKey }) {
     <label>Find a sale<input type="search" value={query} placeholder="Sale number, customer or item"
       onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
     {error && <p className="formNotice formNoticeError" role="alert">Can't load the sales right now: {error}</p>}
-    {!data ? <p>Loading sales…</p> : !rows.length ? <p>{query ? "No sale matches that." : "No sales yet."}</p> : <>
+    {!data ? null : !rows.length ? <p>{query ? "No sale matches that." : "No sales yet."}</p> : <>
       <div className="trendTable"><table>
         <caption>{data.count.toLocaleString()} {data.count === 1 ? "sale" : "sales"}{query ? " found" : " in all"} · page {page} of {pages}</caption>
         <thead><tr><th scope="col">When</th><th scope="col">Sale</th><th scope="col">Customer</th><th scope="col">What was sold</th>

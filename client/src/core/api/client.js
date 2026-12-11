@@ -1,5 +1,6 @@
 import { announceDataChanged } from "../data/liveRefresh";
 import { mutationFinished, mutationStarted } from "../ui/outcome";
+import { requestStarted } from "../ui/pageLoad";
 let accessToken;
 let accessExpiresAt = 0;
 let refreshFlight;
@@ -159,6 +160,8 @@ function waitForUnlock(signal) {
 export async function api(path, options = {}) {
   const method = (options.method || "GET").toUpperCase();
   const tracked = !["GET", "HEAD", "OPTIONS"].includes(method) && mutationStarted(path);
+  // A page opening stays behind the loading screen until what it reads has arrived (pageLoad.js).
+  const answered = method === "GET" ? requestStarted() : () => {};
   try {
     const data = await request(path, options);
     if (tracked) mutationFinished(true);
@@ -166,7 +169,7 @@ export async function api(path, options = {}) {
   } catch (err) {
     if (tracked) mutationFinished(false, err.message);
     throw err;
-  }
+  } finally { answered(); }
 }
 async function request(path, options = {}, retried = false, coordinated = false) {
   if (!coordinated && navigator.locks && ['/api/v1/auth/lock/', '/api/v1/auth/unlock/', '/api/v1/auth/logout/'].includes(path)) {

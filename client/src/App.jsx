@@ -1,6 +1,7 @@
 import { ThemeSync } from "./core/ui/theme";
 import { PlatformProvider } from "./modules/platform/PlatformContext";
 import { AppRoutes } from "./routes/AppRoutes";
+import { PageLoader } from "./components/States";
 import { usePreventNumberScroll } from "./core/forms/usePreventNumberScroll";
 import { CapsLockWarning } from "./components/forms/CapsLockWarning";
 import { useTableLabels } from "./core/ui/useTableLabels";
@@ -13,5 +14,5 @@ export default function App() {
   // A tab left open across a release picks up the new one at its next page change.
   useReloadOnNewRelease();
   useScrollToTopOnNavigate();
-  return <PlatformProvider><ThemeSync /><AppRoutes /><CapsLockWarning /></PlatformProvider>;
+  return <PlatformProvider><ThemeSync /><AppRoutes /><PageLoader /><CapsLockWarning /></PlatformProvider>;
 }
