@@ -60,7 +60,25 @@ function BusinessMoneyToInvest({ figures, money }) {
 // money put in (the shop's sales, services, the M-Pesa agency's commission) and the interest the investments earned.
 // The shop's money is split, at its own figures since it started, into what the goods it sold had cost (the money that
 // buys the stock again) and the gross profit on them. The lines add up to the business's money above them.
-function BusinessSources({ total, breakdown }) {
+// The interest building up on the business's money since the last statement (2026-12-11, owner: "add the december so
+// far line under interest earned"): each account's estimate, the business's share of it by the business's money in it.
+// Only an estimate: it is not in the total above until the fund pays it at the month end.
+export function businessInterestSoFar(investments = []) {
+  const rows = investments.filter((i) => i.estimate && Number(i.value) > 0 && Number(i.shop_value) > 0);
+  if (!rows.length) return null;
+  const amount = rows.reduce((sum, i) => sum + Number(i.estimate.net) * Math.min(Number(i.shop_value) / Number(i.value), 1), 0);
+  const since = rows.map((i) => String(i.estimate.since).slice(0, 10)).sort()[0];
+  const now = new Date(`${today()}T12:00:00`);
+  const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0).toLocaleDateString("en-CA");
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  const fund = rows.find((i) => i.fund?.short)?.fund.short;
+  return { amount: Math.round(amount * 100) / 100,
+    label: since >= lastMonthEnd ? `${now.toLocaleDateString("en-GB", { month: "long" })} so far`
+      : `Since ${new Date(`${since}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`,
+    paid: `${fund || "The fund"} pays it on ${monthEnd.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` };
+}
+
+function BusinessSources({ total, breakdown, soFar }) {
   if (!breakdown) return null;
   return (
     <section className="investSources" aria-label="Where the business's money came from">
@@ -72,14 +90,16 @@ function BusinessSources({ total, breakdown }) {
         {breakdown.parts.map((part) => <SourcePart key={part.unit} title={part.label} amount={part.amount} cost={part.cost} profit={part.profit}
           margin={part.margin} made={part.made} madeTitle={part.made_title} />)}
         <SourcePart title="Interest earned" amount={breakdown.interest} cost={0} profit={breakdown.interest} made={breakdown.interest_made}
-          madeTitle="Interest by month and account, after fees" />
+          madeTitle="Interest by month and account, after fees"
+          note={soFar && Number(soFar.amount) > 0 && <p className="investHint"><b>{soFar.label}: {money(soFar.amount)}</b>
+            <small> · an estimate, after tax, not in the total yet; {soFar.paid}</small></p>} />
       </div>
     </section>
   );
 }
 
 // One part's money: its cost of goods and profit, and what made the profit, folded until asked for.
-function SourcePart({ title, amount, cost, profit, margin, made = [], madeTitle }) {
+function SourcePart({ title, amount, cost, profit, margin, made = [], madeTitle, note }) {
   const sold = made.some((line) => line.sold != null);
   const counted = made.some((line) => line.quantity != null);
   const number = (value) => Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 });
@@ -90,6 +110,7 @@ function SourcePart({ title, amount, cost, profit, margin, made = [], madeTitle 
         <div><dt>Cost of goods</dt><dd>{money(cost)}</dd></div>
         <div><dt>Profit{margin != null && Number(cost) > 0 ? <small> · {Number(margin)}%</small> : null}</dt><dd>{money(profit)}</dd></div>
       </dl>}
+      {note}
       {made.length > 0 && <details className="investMade">
         <summary>What made the profit</summary>
         <table>
@@ -1161,7 +1182,8 @@ export function InvestmentsPage() {
       </div>
       {/* What the business is worth, in its own card: its stock, what the M-Pesa agency holds, its money and what it is owed. */}
       {data.business_worth && <div className="investWorth"><BusinessWorth worth={data.business_worth} money={money} /></div>}
-      {Number(data.shop_value) > 0 && <BusinessSources total={data.shop_value} breakdown={data.business_breakdown} />}
+      {Number(data.shop_value) > 0 && <BusinessSources total={data.shop_value} breakdown={data.business_breakdown}
+        soFar={businessInterestSoFar(data.investments)} />}
       {due.length > 0 && <section className="investReminder" role="status" aria-label="Monthly check due">
         <div>
           <b>Monthly check due for {data.this_month}</b>

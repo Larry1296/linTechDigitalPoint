@@ -6,7 +6,7 @@ vi.mock("../../core/ui/alerts", () => ({ confirmAction: vi.fn(async () => true),
 vi.mock("../../core/auth/AuthContext", () => ({ useAuth: () => ({ user: { permissions: [
   "accounting.view_investment", "accounting.add_investment", "accounting.add_investmentmovement", "accounting.reverse_cashentry"] } }) }));
 import { api } from "../../core/api/client";
-import { InvestmentsPage } from "./InvestmentsPage";
+import { businessInterestSoFar, InvestmentsPage } from "./InvestmentsPage";
 
 const LOW = { code: "MMF", label: "Money market fund", risk: 1, risk_label: "Low", risk_note: "Short-term loans to the government and banks." };
 const mmf = { id: 3, name: "Sanlam MMF", account_number: "MMF-0042", notes: "", value: "20150.00", put_in: "20000.00", taken_out: "0.00",
@@ -89,6 +89,22 @@ it("shows each part's money with its cost of goods and profit, and what made the
   expect(part("M-Pesa commission")).toHaveTextContent("ProfitKSh 500");
   expect(part("M-Pesa commission")).toHaveTextContent("October 2026KSh 500");
   expect(part("Interest earned")).toHaveTextContent("October 2026 · CIC MMFKSh 150");
+});
+
+it("shows under Interest earned what the business's money has earned so far this month, as an estimate", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-11T10:00:00"));
+  try {
+    const business = { id: 4, value: "41754.02", shop_value: "41754.02", fund: { short: "CIC" }, estimate: { since: "2026-11-30", net: "74.58" } };
+    const own = { id: 2, value: "247683.37", shop_value: "0", estimate: { since: "2026-11-30", net: "551.41" } };
+    expect(businessInterestSoFar([business, own])).toEqual({ amount: 74.58, label: "December so far", paid: "CIC pays it on 31 Dec" });
+    // Half of an account the business's money: half its estimate.
+    expect(businessInterestSoFar([{ ...business, shop_value: "20877.01" }]).amount).toBe(37.29);
+    expect(businessInterestSoFar([{ ...business, estimate: { since: "2026-10-31", net: "200" } }]).label).toBe("Since 31 Oct 2026");
+    expect(businessInterestSoFar([own])).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("marks money first recorded as the owner's own as the business's, from the place it came from", async () => {
