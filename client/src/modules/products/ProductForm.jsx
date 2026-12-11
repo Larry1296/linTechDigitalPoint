@@ -1,4 +1,5 @@
 import { DisplayImageInput } from "./components/DisplayImageInput";
+import { BarcodeInput } from "../../core/scanner/BarcodeInput";
 import { ProductSkuField } from "./components/ProductSkuField";
 import { CategoryOptions, UnrackedHint } from "./categories";
 import { NewCategoryForm } from "./NewCategoryForm";
@@ -211,7 +212,7 @@ export function ProductForm({ zones, onSaved, preferredShelf, onClose, defaults 
         variantName={variantName}
         productType={type}
       />
-      {type === "STOCK_ITEM" && <FormField label="Barcode" name="barcode" />}
+      {type === "STOCK_ITEM" && <FormField label="Barcode"><BarcodeInput name="barcode" /></FormField>}
       <DisplayImageInput file={displayImage} onChange={setDisplayImage} />
       <FormField
         label={inPacks && type === "STOCK_ITEM" ? `Selling price for one ${packLabel}` : measure && type === "STOCK_ITEM" ? `Selling price for one ${measureName}` : "Selling price"}

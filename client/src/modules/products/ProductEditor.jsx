@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { BarcodeInput } from "../../core/scanner/BarcodeInput";
 import { api } from "../../core/api/client";
 import { FormError } from "../../components/forms/FormNotice";
 import { confirmAction } from "../../core/ui/alerts";
@@ -236,6 +237,7 @@ export function ProductEditor({ product, focusVariantId, onSaved, onDeleted, onC
           {SOLD_BY.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
       );
+    if (field === "barcode") return <BarcodeInput id={id} value={value ?? ""} onChange={set} />;
     if (field === "description") return <TextArea id={id} value={value ?? ""} onChange={(e) => set(e.target.value)} />;
     if (checkboxes.includes(field)) return <input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => set(e.target.checked)} />;
     return <TextBox id={id} type={numeric.includes(field) ? "number" : "text"} min="0" step="any" value={value ?? ""} onChange={(e) => set(e.target.value)} />;

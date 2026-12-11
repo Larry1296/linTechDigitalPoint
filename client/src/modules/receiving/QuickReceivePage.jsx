@@ -6,6 +6,9 @@ import { FormError, FormSuccess } from "../../components/forms/FormNotice";
 import { confirmAction } from "../../core/ui/alerts";
 import "../platform/platform.css";
 import { SupplierPicker } from "./SupplierPicker";
+import { ScanItemButton } from "../../core/scanner/BarcodeInput";
+import { beep } from "../../core/scanner/CameraScanner";
+import { matchesCode } from "../../core/scanner/codes";
 import { NEW_RECEIPT_COSTS, ReceiptCostFields, ReceiptDocumentFields, receiptCostsPayload, receiptCostsProblem } from "./ReceiptCosts";
 
 const SOURCES = [
@@ -69,6 +72,18 @@ export function QuickReceivePage({ defaultSource = "PURCHASE" }) {
         setTimeout(() => quantityBox.current?.focus(), 0);
       }).catch(() => {});
     } else loadDefaults(value.id, true);
+  };
+  // The item's barcode read with the camera (2026-12-11, owner): a known item is picked at once; a code no item has yet
+  // offers to create the product with that barcode.
+  const [unknownCode, setUnknownCode] = useState("");
+  const scanned = async (code) => {
+    setUnknownCode(""); setError("");
+    try {
+      const rows = await api(`/api/v1/inventory/variants/search/?q=${encodeURIComponent(code)}`);
+      const known = (rows || []).find((row) => matchesCode(row, code));
+      if (known) { beep(); pick(known); return; }
+      beep(false); setUnknownCode(code);
+    } catch (e) { setError(e.message); }
   };
   // This screen always ADDS to what is recorded; it never replaces the count. Say so when the item already has stock.
   const already = item ? Number(item.available || 0) : 0;
@@ -152,6 +167,10 @@ export function QuickReceivePage({ defaultSource = "PURCHASE" }) {
     <p>{opening ? "Find the item, then count how many you have now. Repeat for each item." : "Choose an item, enter how many arrived and the buying price for one. You can assign shelves later."}</p>
     <p><Link to="/admin/products">Item not listed? Add it first</Link>{!opening && <> · <Link to="/admin/receive">Receive several items or choose shelves</Link></>}</p>
     <ProductSearch value={query} onChange={setQuery} endpoint="/api/v1/inventory/variants/search/" minLength={1} limit={50} onSelect={pick} renderResult={row => <span>{row.product_name} — {row.variant_name} · {row.sku} · {Number(row.available)} in stock</span>} placeholder="Find item by name or barcode" />
+    <ScanItemButton onCode={(code) => void scanned(code)} />
+    {unknownCode && <p className="notice warning" role="alert">No item has the barcode <b>{unknownCode}</b> yet.{" "}
+      {!opening && <Link to={`/admin/receive?barcode=${encodeURIComponent(unknownCode)}`}>Create it with this barcode and receive it</Link>}
+      {opening && <Link to="/admin/products">Add it as a product first</Link>}</p>}
     </>}
     {item && !quick && <p>Selected: {item.product_name} {item.variant_name} · {item.sku}{item.available != null && <> · <strong>{already} already in stock</strong></>}</p>}
     {item && opening && already > 0 && <p className="notice warning" role="note">

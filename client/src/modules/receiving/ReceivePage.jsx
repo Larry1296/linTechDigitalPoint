@@ -15,6 +15,10 @@ import { FormError } from "../../components/forms/FormNotice";
 import { SupplierPicker } from "./SupplierPicker";
 import { TextArea, TextBox } from "../../components/forms/TextBox";
 import { fuzzyScore } from "../../core/text/fuzzy";
+import { useSearchParams } from "react-router-dom";
+import { BarcodeInput, ScanItemButton } from "../../core/scanner/BarcodeInput";
+import { beep } from "../../core/scanner/CameraScanner";
+import { matchesCode } from "../../core/scanner/codes";
 
 const emptyLine = () => ({
   variant_id: "",
@@ -102,6 +106,10 @@ export function ReceivePage() {
   const [newVariantName, setNewVariantName] = useState("Standard");
   const [newProductShelf, setNewProductShelf] = useState("");
   const [newProductCategory, setNewProductCategory] = useState("");
+  // A barcode scanned that no product has yet: the new product form opens with it filled in (2026-12-11, owner).
+  const [params] = useSearchParams();
+  const [newBarcode, setNewBarcode] = useState("");
+  const [scanNote, setScanNote] = useState("");
   const newProductZones = zones
     .map((zone) => ({
       ...zone,
@@ -161,6 +169,37 @@ export function ReceivePage() {
     );
   // Choosing an item fills what its last delivery had: the buying price per unit and the compartment it is kept in.
   // Anything already typed on the line is kept; every filled value can still be changed.
+  const openNewProduct = (index, barcode = "") => {
+    setNewProductLine(index);
+    if (newProductLine === null) {
+      setNewProductName("");
+      setNewVariantName("Standard");
+      setNewProductCategory(categoryId);
+      setNewProductShelf(lines[index]?.placements[0]?.shelf_id || "");
+    }
+    setNewBarcode(barcode);
+    setNewProductOpen(true);
+  };
+  // An item's barcode read with the camera: a known item is chosen on the line; an unknown code opens a new product
+  // with the barcode filled in, so the item is saved with it.
+  const scannedOnLine = (index, code) => {
+    const known = variants.find((item) => matchesCode(item, code));
+    if (known) {
+      beep();
+      setScanNote("");
+      setQuery("");
+      chooseItem(index, String(known.id));
+      return;
+    }
+    beep(false);
+    setScanNote(`No product has the barcode ${code} yet. Create it below: the barcode is filled in.`);
+    openNewProduct(index, code);
+  };
+  // Sent here with a barcode no product has yet (?barcode=, from Receive stock): the new product form opens with it.
+  const sentCode = params.get("barcode");
+  useEffect(() => {
+    if (sentCode) openNewProduct(0, sentCode);
+  }, [sentCode]);
   const chooseItem = (index, variant_id) => {
     updateLine(index, { variant_id });
     if (!variant_id) return;
@@ -400,6 +439,8 @@ export function ReceivePage() {
                     placeholder="Search stock items"
                   />
                 </label>
+                <ScanItemButton onCode={(code) => scannedOnLine(index, code)} />
+                {scanNote && <p className="muted" role="status">{scanNote}</p>}
                 <label>
                   Item
                   <select
@@ -425,16 +466,7 @@ export function ReceivePage() {
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => {
-                    setNewProductLine(index);
-                    if (newProductLine === null) {
-                      setNewProductName("");
-                      setNewVariantName("Standard");
-                      setNewProductCategory(categoryId);
-                      setNewProductShelf(line.placements[0]?.shelf_id || "");
-                    }
-                    setNewProductOpen(true);
-                  }}
+                  onClick={() => openNewProduct(index)}
                 >
                   + Create new product
                 </button>
@@ -747,7 +779,9 @@ export function ReceivePage() {
               productName={newProductName}
               variantName={newVariantName}
             />
-            <FormField label="Barcode" name="barcode" />
+            <FormField label="Barcode">
+              <BarcodeInput key={newBarcode} name="barcode" defaultValue={newBarcode} />
+            </FormField>
             <FormField
               label="Selling price"
               name="selling_price"

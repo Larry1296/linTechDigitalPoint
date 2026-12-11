@@ -59,6 +59,27 @@ function UnknownCode({ code, canLink, onLinked, onClose }) {
   </div>;
 }
 
+// The item just scanned, large, as on a supermarket till: what it is, its price, how many are in the sale and what they
+// come to, the stock left, and the sale's total so far.
+function ScannedItem({ line, amount, total, items, onLess }) {
+  const { p, q } = line;
+  const price = Number(line.price ?? p.selling_price);
+  const left = p.product_type === "SERVICE" || p.menu_item ? null : Number(p.available || 0) - q;
+  return <section className="posScanned" aria-label="Item just scanned" aria-live="polite">
+    <div className="posScannedMain">
+      <b className="posScannedName">{p.product_name}{p.variant_name && p.variant_name !== "Standard" ? ` · ${p.variant_name}` : ""}</b>
+      <small>{[p.sku, p.barcode && p.barcode !== p.sku ? `barcode ${p.barcode}` : "", p.category_name].filter(Boolean).join(" · ")}</small>
+    </div>
+    <dl className="posScannedFigures">
+      <div><dt>Price</dt><dd className="posScannedPrice">{money(price)}</dd></div>
+      <div><dt>In this sale</dt><dd>{Number(q).toLocaleString()} = {money(amount)}</dd></div>
+      {left != null && <div><dt>Stock left</dt><dd>{left.toLocaleString()}</dd></div>}
+      <div><dt>Sale total · {items} {items === 1 ? "item" : "items"}</dt><dd className="posScannedTotal">{money(total)}</dd></div>
+    </dl>
+    <button type="button" className="secondary" onClick={onLess}><Minus size={15} aria-hidden="true" /> One less</button>
+  </section>;
+}
+
 const ALL = "All";
 const money = (value) => `${businessCurrency()} ${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 // A dish from the menu sits under its own heading (Breakfast, Meals), like products; other services together.
@@ -227,6 +248,9 @@ export function PosPage() {
   // whenever a checkout is open.
   const [sheet, setSheet] = useState(null);
   const [lastAdded, setLastAdded] = useState("");
+  // The item just scanned or tapped, shown large as a supermarket till does (2026-12-11, owner: "I simply scan the item
+  // barcode and it displays the item details, price and so forth").
+  const [lastItem, setLastItem] = useState(null);
   const [camera, setCamera] = useState(cameraWanted);
   const [unknownCode, setUnknownCode] = useState("");
   const [scanNote, setScanNote] = useState("");
@@ -262,6 +286,7 @@ export function PosPage() {
     });
     setQuery("");
     setLastAdded(p.product_name);
+    setLastItem(p.id);
   };
   // A barcode read by the camera: the product goes straight into the sale, as with a till scanner.
   const scanned = async (code) => {
@@ -287,7 +312,7 @@ export function PosPage() {
   const items = cart.reduce((sum, x) => sum + (Number.isInteger(x.q) ? x.q : Math.max(1, Math.ceil(x.q))), 0);
   const subtotal = cart.reduce((sum, x) => sum + lineAmount(x), 0);
   const total = Math.max(0, subtotal - Number(discount || 0));
-  const clear = () => { setShowLines(false); setCart([]); setDiscount(""); setDiscountReason(""); setCustomerId(""); setError(""); setLastAdded(""); };
+  const clear = () => { setShowLines(false); setCart([]); setDiscount(""); setDiscountReason(""); setCustomerId(""); setError(""); setLastAdded(""); setLastItem(null); };
   const step = checkout ? "pay" : sheet;
   const openSheet = () => { if (cart.length) { setShowLines(false); setResult(undefined); setSheet("review"); } };
   const newSale = () => { setResult(undefined); setShowReceipt(false); setSheet(null); };
@@ -383,6 +408,10 @@ export function PosPage() {
         </div>
         {camera && !step && <CameraScanner onCode={(code) => void scanned(code)} onClose={toggleCamera}
           hint="Pass each item's barcode in front of the camera; it beeps and goes into the sale." />}
+        {(() => {
+          const line = lastItem != null && cart.find((x) => x.p.id === lastItem);
+          return line ? <ScannedItem line={line} amount={lineAmount(line)} total={total} items={items} onLess={() => less(line.p)} /> : null;
+        })()}
         {unknownCode && <UnknownCode code={unknownCode} canLink={canLinkCodes} onClose={() => setUnknownCode("")}
           onLinked={(p) => { setUnknownCode(""); void scanned(p.barcode); }} />}
         {!query.trim() && groups.length > 1 && <div className="posChips" role="group" aria-label="Categories">

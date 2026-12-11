@@ -497,6 +497,8 @@ export function ProductsPage() {
           <div className="actionRow">
             {hasPermission(user, "catalog.change_productvariant") && <Link className="button secondary" to="/admin/products/barcodes">
               <Barcode size={17} aria-hidden="true" /> Barcode labels</Link>}
+            {hasPermission(user, "catalog.change_productvariant") && <Link className="button secondary" to="/admin/products/scan-barcodes">
+              <Barcode size={17} aria-hidden="true" /> Scan barcodes of my items</Link>}
             {canDelete && !deleteMode && <button type="button" className="secondary" onClick={() => setChoosing(true)}>Delete products</button>}
             {hasPermission(user, "catalog.add_product") && <>
               <button type="button" className="secondary" title="An Excel sheet laid out like the Add Product form: fill a row per product, keep adding, then import it"

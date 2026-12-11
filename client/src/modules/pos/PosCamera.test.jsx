@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { PosPage } from "./PosPage";
@@ -38,7 +38,7 @@ it("adds what the camera reads to the sale and remembers the camera for the next
   expect(localStorage.getItem("pos-camera")).toBe("on");
   fireEvent.click(screen.getByRole("button", { name: "Show charger" }));
   expect(await screen.findByText("Added Charger")).toBeInTheDocument();
-  expect(screen.getByText(/1 item/)).toBeInTheDocument();
+  expect(screen.getByText(/^1 item/)).toBeInTheDocument();
 });
 
 it("saves an unknown barcode on the product picked, then sells it", async () => {
@@ -49,4 +49,21 @@ it("saves an unknown barcode on the product picked, then sells it", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Pick Earphones" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/api/v1/catalog/barcodes/link/2/", expect.objectContaining({ method: "POST" })));
   expect(await screen.findByText("Added Earphones")).toBeInTheDocument();
+});
+
+it("shows the item just scanned large, as a supermarket till does: its price, how many, stock left and the sale total", async () => {
+  localStorage.setItem("pos-camera", "on");
+  render(<MemoryRouter><PosPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Show charger" }));
+  const shown = await screen.findByRole("region", { name: "Item just scanned" });
+  expect(shown).toHaveTextContent("Charger");
+  expect(shown).toHaveTextContent("S1 · barcode 6161101234567 · Power");
+  expect(within(shown).getByText("Price").nextSibling).toHaveTextContent("300.00");
+  fireEvent.click(screen.getByRole("button", { name: "Show charger" }));
+  await waitFor(() => expect(within(shown).getByText("In this sale").nextSibling).toHaveTextContent("2 ="));
+  expect(within(shown).getByText("In this sale").nextSibling).toHaveTextContent("600.00");
+  expect(within(shown).getByText("Stock left").nextSibling).toHaveTextContent("8");
+  expect(within(shown).getByText(/Sale total · 2 items/).nextSibling).toHaveTextContent("600.00");
+  fireEvent.click(within(shown).getByRole("button", { name: "One less" }));
+  expect(within(shown).getByText("In this sale").nextSibling).toHaveTextContent("1 =");
 });

@@ -3676,6 +3676,12 @@ a.dashKpi:hover, a.dashKpi:focus-visible { border-color: var(--primary); transfo
 a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-color: var(--primary); }
 
 /* Camera barcode reader (POS, labels): the camera's picture with an aiming box, and a line under it. */
+/* A barcode box with its camera button beside it (receiving and products). */
+.barcodeInput { display: block; }
+.barcodeInputRow { display: flex; gap: 8px; align-items: stretch; }
+.barcodeInputRow input { flex: 1; min-width: 0; }
+.barcodeInputRow button, .scanItemButton { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.scanItemButton { margin: 6px 0; }
 .cameraScanner { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); margin: 10px 0; }
 .cameraScannerView { position: relative; background: #111; aspect-ratio: 16 / 9; max-height: 260px; width: 100%; display: grid; place-items: center; }
 .cameraScannerView video { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -3685,6 +3691,17 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
 .cameraScannerFoot { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 8px 12px; }
 .cameraScannerFoot small { color: var(--muted); }
 .cameraScannerFoot button { margin: 0; }
+/* The item just scanned at the till, large, as a supermarket till shows it. */
+.posScanned { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; align-items: center; margin: 10px 0; padding: 12px 14px;
+  border: 1px solid var(--line); border-left: 4px solid var(--accent, #2563eb); border-radius: 12px; background: var(--surface); }
+.posScannedMain { display: grid; gap: 2px; min-width: 0; }
+.posScannedName { font-size: 1.25rem; line-height: 1.25; }
+.posScannedMain small { color: var(--muted); }
+.posScannedFigures { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 16px; margin: 0; }
+.posScannedFigures dt { color: var(--muted); font-size: .8rem; }
+.posScannedFigures dd { margin: 0; font-weight: 600; }
+.posScannedPrice, .posScannedTotal { font-size: 1.35rem; }
+.posScanned > button { grid-column: 2; grid-row: 1; margin: 0; display: inline-flex; gap: 6px; align-items: center; }
 .posScanRow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0 0; }
 .posScanRow button { margin: 0; display: inline-flex; gap: 6px; align-items: center; }
 .posScanRow .posCameraOn { border-color: var(--accent, #2563eb); }

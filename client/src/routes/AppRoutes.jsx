@@ -41,6 +41,7 @@ const CategoriesPage = page(() => import("../modules/digital-shop/CategoriesPage
 const BrandsPage = page(() => import("../modules/products/BrandsPage"), "BrandsPage");
 const ProductsPage = page(() => import("../modules/products/ProductsPage"), "ProductsPage");
 const BarcodeLabelsPage = page(() => import("../modules/products/BarcodeLabelsPage"), "BarcodeLabelsPage");
+const ScanBarcodesPage = page(() => import("../modules/products/ScanBarcodesPage"), "ScanBarcodesPage");
 const ReceivePage = page(() => import("../modules/receiving/ReceivePage"), "ReceivePage");
 const CyberDashboardPage = page(() => import("../modules/cyber/CyberDashboardPage"), "CyberDashboardPage");
 const CyberIncomePage = page(() => import("../modules/cyber/CyberIncomePage"), "CyberIncomePage");
@@ -102,6 +103,7 @@ export function AppRoutes() {
         <Route path="product-lookup" element={<ProductLookupPage />} />
         <Route path="products" element={<ProductsPage />} />
         <Route path="products/barcodes" element={<BarcodeLabelsPage />} />
+        <Route path="products/scan-barcodes" element={<ScanBarcodesPage />} />
         <Route path="pos" element={<PosPage />} />
         <Route path="rooms" element={<FrontDeskPage />} />
         <Route path="rooms/guests" element={<GuestsPage />} />

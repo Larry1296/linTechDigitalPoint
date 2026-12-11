@@ -265,7 +265,7 @@ it("prefills and submits the receiving modal SKU using its exact compartment", a
     if (path.includes("create-inline")) return { product_id: 1, variant_id: 2 };
     return [];
   });
-  render(<ReceivePage />);
+  render(<MemoryRouter><ReceivePage /></MemoryRouter>);
   await screen.findByRole("option", {
     name: "Covers",
   });
