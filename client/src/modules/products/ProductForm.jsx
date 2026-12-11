@@ -12,12 +12,22 @@ import { useAuth } from "../../core/auth/AuthContext";
 import { TextArea, TextBox } from "../../components/forms/TextBox";
 import { confirmAction } from "../../core/ui/alerts";
 import { serviceCostWarning } from "./serviceCost";
+import { ScanSheet } from "../receiving/ScanSheet";
 // `defaults` come from where the form was opened (e.g. the category being browsed); every field stays editable.
 export function ProductForm({ zones, onSaved, preferredShelf, onClose, defaults = {} }) {
   const { user } = useAuth();
   // Shops that do not map shelves keep stock without a location, so the placement picker is not shown.
   const usesShelves = Boolean(user?.organization?.enabled_modules?.includes("locations"));
   const [displayImage, setDisplayImage] = useState(null);
+  // A barcode read here that an item already has: that item's details open to confirm, instead of a second product.
+  const [existingCode, setExistingCode] = useState("");
+  const [barcodeBox, setBarcodeBox] = useState(0);
+  const [existingNote, setExistingNote] = useState("");
+  const readBarcode = async (code) => {
+    setExistingNote("");
+    const data = await api(`/api/v1/inventory/scan/?barcode=${encodeURIComponent(code)}`).catch(() => null);
+    if (data?.found) setExistingCode(code);
+  };
   const [categories, setCategories] = useState([]);
   const [categoryId, setCategoryId] = useState(defaults.category || "");
   const [addingCategory, setAddingCategory] = useState(false);
@@ -107,10 +117,13 @@ export function ProductForm({ zones, onSaved, preferredShelf, onClose, defaults 
       setError(err.message);
     }
   };
-  return (
+  return (<>
+    {existingCode && <ScanSheet barcode={existingCode} detailsOnly onClose={() => { setExistingCode(""); setBarcodeBox((n) => n + 1); }}
+      onDone={(saved) => { setExistingCode(""); setBarcodeBox((n) => n + 1); setExistingNote(`${saved.item} already has the barcode ${saved.barcode}: its details are saved. Add a different product here, or go back.`); }} />}
     <form className="formCard productForm" onSubmit={save} onInput={(e) => checkCost(e.currentTarget)}>
       {onClose && <button type="button" className="pageBackLink" onClick={onClose}>← Back</button>}
       <h2>Add Product</h2>
+      {existingNote && <p className="notice" role="status">{existingNote}</p>}
       {defaults.similarTo ? <p className="muted">Filled in from {defaults.similarTo}. Change what is different about the product you received (at least its name), then receive it.</p>
         : defaults.categoryName && <p className="muted">Filled in for {defaults.categoryName}, from the products already there. Change anything that doesn't fit.</p>}
       <FormField
@@ -212,7 +225,7 @@ export function ProductForm({ zones, onSaved, preferredShelf, onClose, defaults 
         variantName={variantName}
         productType={type}
       />
-      {type === "STOCK_ITEM" && <FormField label="Barcode"><BarcodeInput name="barcode" /></FormField>}
+      {type === "STOCK_ITEM" && <FormField label="Barcode"><BarcodeInput key={barcodeBox} name="barcode" onRead={(code) => void readBarcode(code)} /></FormField>}
       <DisplayImageInput file={displayImage} onChange={setDisplayImage} />
       <FormField
         label={inPacks && type === "STOCK_ITEM" ? `Selling price for one ${packLabel}` : measure && type === "STOCK_ITEM" ? `Selling price for one ${measureName}` : "Selling price"}
@@ -313,5 +326,5 @@ export function ProductForm({ zones, onSaved, preferredShelf, onClose, defaults 
       <button>{defaults.similarTo ? "Create and receive it" : "Create Product"}</button>
       <FormError title="Could not create the product." message={error} />
     </form>
-  );
+  </>);
 }

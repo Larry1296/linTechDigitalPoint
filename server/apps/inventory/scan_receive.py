@@ -268,6 +268,9 @@ def receive(*, data, user):
     shelf = Shelf.objects.filter(pk=data.get("shelf_id"), active=True).first() if data.get("shelf_id") else None
     if shelf:
         VariantPreferredLocation.objects.update_or_create(variant=variant, defaults={"shelf": shelf, "updated_by": user})
+    if data.get("details_only"):
+        # Confirmed details only (Receive several items): the delivery is recorded with the rest of the receipt.
+        return None, variant
     quantity = _money(data.get("quantity"), "quantity", "quantity")
     if quantity <= 0:
         raise ValidationError({"quantity": "Enter how many arrived."})
@@ -325,5 +328,5 @@ def scan_receive(request):
     if not new and not (can("catalog.change_product") and can("catalog.change_productvariant")):
         return Response({"detail": "Changing product details needs permission."}, status=403)
     receipt, variant = receive(data=request.data, user=request.user)
-    return Response({"receipt_id": receipt.id, "receipt_number": receipt.receipt_number, "variant_id": variant.id if variant else None,
+    return Response({"receipt_id": receipt.id if receipt else None, "receipt_number": receipt.receipt_number if receipt else "", "variant_id": variant.id if variant else None,
                      "product_id": variant.product_id if variant else None}, status=201)

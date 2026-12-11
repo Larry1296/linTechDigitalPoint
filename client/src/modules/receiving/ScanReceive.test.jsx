@@ -92,17 +92,38 @@ it("Receive stock: a new barcode starts a new product whose category, brand and 
   expect(within(form).getByRole("heading", { name: "Earphones" })).toBeInTheDocument();
 });
 
-it("Receive several items: a scanned barcode chooses the item on the line, an unknown one opens a new product with it filled in", async () => {
+it("Receive several items: a scanned barcode opens the item's details in a popup to confirm, then puts it on the line", async () => {
+  const posted = [];
+  const base = scanApi(posted);
+  api.mockImplementation(async (path, options) => {
+    if (path.startsWith("/api/v1/inventory/variants/search/?q=6161101234567")) return [{ id: 5, product_name: "Charger", name: "Standard", sku: "CHG", barcode: "6161101234567" }];
+    if (path.startsWith("/api/v1/inventory/variants/search/")) return [];
+    return base(path, options);
+  });
   render(<MemoryRouter><ReceivePage /></MemoryRouter>);
   await screen.findByRole("option", { name: "Power" });
   fireEvent.change(screen.getByLabelText("Category"), { target: { value: "1" } });
   fireEvent.click(screen.getByRole("button", { name: "Continue to items" }));
   fireEvent.click(screen.getByRole("button", { name: "Scan item barcode" }));
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show charger" })); });
+  const popup = await screen.findByRole("dialog", { name: "Item details" });
+  expect(within(popup).getByLabelText("Product name")).toHaveValue("Charger");
+  expect(within(popup).queryByLabelText("Quantity received")).not.toBeInTheDocument();
+  await act(async () => { fireEvent.click(within(popup).getByRole("button", { name: "Confirm details" })); });
+  expect(posted[0][1]).toEqual(expect.objectContaining({ variant_id: 5, details_only: true }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.getByLabelText("Item")).toHaveValue("5");
+  expect(screen.getByText(/Charger confirmed. Enter how many arrived./)).toBeInTheDocument();
+});
+
+it("Receive stock: the scanned item opens in a popup over the page", async () => {
+  api.mockImplementation(scanApi([]));
+  render(<MemoryRouter><QuickReceivePage /></MemoryRouter>);
   fireEvent.click(screen.getByRole("button", { name: "Scan item barcode" }));
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show new item" })); });
-  expect(screen.getByText(/No product has the barcode 6009876543210 yet/)).toBeInTheDocument();
-  const form = within(screen.getByRole("heading", { name: "Create product" }).closest("form"));
-  expect(form.getByLabelText("Barcode")).toHaveValue("6009876543210");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show charger" })); });
+  const popup = await screen.findByRole("dialog", { name: "Item details" });
+  expect(within(popup).getByRole("heading", { name: "Charger" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Receive stock", level: 1 })).toBeInTheDocument();
+  fireEvent.click(within(popup).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

@@ -8,7 +8,7 @@ import "../platform/platform.css";
 import { SupplierPicker } from "./SupplierPicker";
 import { ScanItemButton } from "../../core/scanner/BarcodeInput";
 import { beep } from "../../core/scanner/CameraScanner";
-import { ScanReceiveForm } from "./ScanReceiveForm";
+import { ScanSheet } from "./ScanSheet";
 import { NEW_RECEIPT_COSTS, ReceiptCostFields, ReceiptDocumentFields, receiptCostsPayload, receiptCostsProblem } from "./ReceiptCosts";
 
 const SOURCES = [
@@ -124,12 +124,9 @@ export function QuickReceivePage({ defaultSource = "PURCHASE" }) {
   };
   const quick = Boolean(prefilled) && !editing && !opening;
   const money = (value) => Number(value || 0).toLocaleString();
-  if (scanCode) return <>
-    <h1>{opening ? "Add stock you already have" : "Receive stock"}</h1>
-    <ScanReceiveForm key={scanCode} barcode={scanCode} opening={opening} onCancel={() => setScanCode("")}
-      onDone={(done) => { setScanCode(""); setReceipt({ id: done.receipt_id, receipt_number: done.receipt_number, item: done.item, quantity: done.quantity, isNew: done.isNew }); }} />
-  </>;
   return <>
+    {scanCode && <ScanSheet barcode={scanCode} opening={opening} onClose={() => setScanCode("")}
+      onDone={(done) => { setScanCode(""); setReceipt({ id: done.receipt_id, receipt_number: done.receipt_number, item: done.item, quantity: done.quantity, isNew: done.isNew }); }} />}
     <h1>{opening ? "Add stock you already have" : "Receive stock"}</h1>
     {quick ? <div className="formCard receivePrefilled">
       <fieldset className="choiceGroup">

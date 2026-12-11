@@ -27,7 +27,7 @@ const fromFound = (found) => ({ name: found.name, variant_name: found.variant_na
 // no item has starts a new product: as its name is typed the category, brand, shelf, price and stock levels are
 // suggested from the shop's closest products, and it may turn out to be one of them (recorded without a barcode).
 // Saving records the details, the barcode, the shelf and the delivery together.
-export function ScanReceiveForm({ barcode, opening = false, lockBarcode = false, onDone, onCancel }) {
+export function ScanReceiveForm({ barcode, opening = false, lockBarcode = false, detailsOnly = false, onDone, onCancel }) {
   const { user } = useAuth();
   const [code, setCode] = useState(barcode);
   const [found, setFound] = useState(undefined);  // undefined while looking, null for a new item
@@ -111,7 +111,7 @@ export function ScanReceiveForm({ barcode, opening = false, lockBarcode = false,
     const total = Number(quantity || 0) * Number(cost || 0);
     const sendDetails = details.payment_method && !details.payment_amount ? { ...details, payment_amount: String(total) } : details;
     const problem = !fields.name.trim() ? "Enter the product's name." : !fields.category_id ? "Choose the category."
-      : !(Number(fields.selling_price) > 0) ? "Enter the selling price." : !(Number(quantity) > 0) ? "Enter how many arrived."
+      : !(Number(fields.selling_price) > 0) ? "Enter the selling price." : detailsOnly ? "" : !(Number(quantity) > 0) ? "Enter how many arrived."
       : opening ? "" : receiptCostsProblem(sendDetails) || (!(Number(cost) > 0) ? "Enter the buying price for one." : "");
     if (problem) { setError(problem); return; }
     setBusy(true); setError("");
@@ -121,14 +121,14 @@ export function ScanReceiveForm({ barcode, opening = false, lockBarcode = false,
         barcode: code, variant_id: found?.variant_id || null, name: fields.name.trim(), variant_name: fields.variant_name.trim() || "Standard",
         category_id: Number(fields.category_id), ...(newBrand ? { brand_name: fields.brand_name.trim() } : { brand_id: fields.brand_id ? Number(fields.brand_id) : null }),
         selling_price: fields.selling_price, minimum_price: fields.minimum_price || "0", minimum_stock: fields.minimum_stock || "0",
-        target_stock: fields.target_stock || "0", shelf_id: fields.shelf_id || null, quantity, unit_cost: cost, opening,
+        target_stock: fields.target_stock || "0", shelf_id: fields.shelf_id || null, quantity, unit_cost: cost, opening, details_only: detailsOnly,
         receipt: opening ? {} : receiptCostsPayload(sendDetails), idempotency_key: key }) });
       if (photo && result.product_id) {
         const form = new FormData();
         form.append("display_image", photo);
         await api(`/api/v1/catalog/products/${result.product_id}/display-image/`, { method: "POST", body: form }).catch(() => {});
       }
-      onDone({ ...result, item: `${fields.name.trim()} ${fields.variant_name === "Standard" ? "" : fields.variant_name}`.trim(), quantity: Number(quantity),
+      onDone({ ...result, barcode: code, item: `${fields.name.trim()} ${fields.variant_name === "Standard" ? "" : fields.variant_name}`.trim(), quantity: Number(quantity),
         isNew: !found });
     } catch (err) {
       setError(err.message);
@@ -172,7 +172,7 @@ export function ScanReceiveForm({ barcode, opening = false, lockBarcode = false,
         <label>Target stock {hint("target_stock")}<input type="number" min="0" step="0.001" value={fields.target_stock} onChange={(e) => set("target_stock", e.target.value)} /></label>
         {!found?.has_image && <DisplayImageInput file={photo} onChange={setPhoto} />}
       </fieldset>
-      <fieldset className="loanFields">
+      {!detailsOnly && <fieldset className="loanFields">
         <legend>{opening ? "Stock you have" : "This delivery"}</legend>
         <label>{opening ? "How many you have" : "Quantity received"}<input ref={quantityBox} type="number" min="0.001" step="0.001" value={quantity}
           onChange={(e) => setQuantity(e.target.value)} required /></label>
@@ -183,9 +183,9 @@ export function ScanReceiveForm({ barcode, opening = false, lockBarcode = false,
           <ReceiptDocumentFields details={details} onChange={setDetails} />
           <ReceiptCostFields details={details} onChange={setDetails} goodsTotal={goods} />
         </>}
-      </fieldset>
+      </fieldset>}
       <div className="actionRow">
-        <button disabled={busy}>{busy ? "Saving…" : found ? "Save and receive" : "Add product and receive"}</button>
+        <button disabled={busy}>{busy ? "Saving…" : detailsOnly ? (found ? "Confirm details" : "Add product") : found ? "Save and receive" : "Add product and receive"}</button>
         <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
       </div>
       <FormError title="Could not save it." message={error} />

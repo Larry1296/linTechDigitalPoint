@@ -7,7 +7,7 @@ from django.contrib.auth.models import User
 from rest_framework.test import APIClient
 
 from apps.catalog.models import Brand, Category, Product, ProductVariant
-from apps.inventory.models import Shelf, ShelfLevel, ShelfStack, ShelfStackCategory, StockBalance, VariantPreferredLocation, Zone
+from apps.inventory.models import StockReceipt, Shelf, ShelfLevel, ShelfStack, ShelfStackCategory, StockBalance, VariantPreferredLocation, Zone
 
 D = Decimal
 
@@ -151,3 +151,13 @@ def test_someone_who_only_sells_sees_the_item_without_its_buying_price(client, s
         body = client.get("/api/v1/inventory/scan/?barcode=6974415130015&name=x").json()
     assert body["found"]["name"] == "Type-C cable" and "unit_cost" not in body["found"] and "supplier_name" not in body["found"]
     assert body["suggestion"] is None and "habit" not in body
+
+
+def test_details_only_saves_the_item_and_its_barcode_without_a_delivery(client, shop):
+    before = StockReceipt.objects.count()
+    saved = client.post("/api/v1/inventory/scan/receive/", {"barcode": "6009876543219", "name": "Oraimo power bank", "category_id": shop["chargers"].pk,
+                        "selling_price": "1500", "details_only": True}, format="json")
+    assert saved.status_code == 201, saved.content
+    assert saved.json()["receipt_id"] is None
+    assert StockReceipt.objects.count() == before
+    assert ProductVariant.objects.get(pk=saved.json()["variant_id"]).barcode == "6009876543219"

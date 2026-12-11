@@ -19,6 +19,7 @@ import { useSearchParams } from "react-router-dom";
 import { BarcodeInput, ScanItemButton } from "../../core/scanner/BarcodeInput";
 import { beep } from "../../core/scanner/CameraScanner";
 import { matchesCode } from "../../core/scanner/codes";
+import { ScanSheet } from "./ScanSheet";
 
 const emptyLine = () => ({
   variant_id: "",
@@ -182,18 +183,28 @@ export function ReceivePage() {
   };
   // An item's barcode read with the camera: a known item is chosen on the line; an unknown code opens a new product
   // with the barcode filled in, so the item is saved with it.
+  // A barcode read for a line (2026-12-11, owner): the item's details open in a popup to confirm, filled in for an
+  // item the shop has or suggested for a new one; once confirmed the item goes on this line of the delivery.
+  const [sheet, setSheet] = useState(null);
   const scannedOnLine = (index, code) => {
+    beep(variants.some((item) => matchesCode(item, code)));
+    setScanNote("");
+    setSheet({ index, code });
+  };
+  const confirmedOnLine = async (index, saved) => {
+    setSheet(null);
+    setNewProductLine(null);
+    const fresh = await api(`/api/v1/inventory/variants/search/?q=${encodeURIComponent(saved.barcode)}`).catch(() => []);
+    setVariants((old) => [...old.filter((item) => !(fresh || []).some((row) => row.id === item.id)), ...(fresh || [])]);
+    setQuery("");
+    chooseItem(index, String(saved.variant_id));
+    setScanNote(`${saved.item} confirmed${saved.isNew ? " and added as a new product" : ""}. Enter how many arrived.`);
+  };
+  // The new product form's barcode, read or typed: a code an item already has opens that item instead.
+  const readInNewProduct = async (code) => {
     const known = variants.find((item) => matchesCode(item, code));
-    if (known) {
-      beep();
-      setScanNote("");
-      setQuery("");
-      chooseItem(index, String(known.id));
-      return;
-    }
-    beep(false);
-    setScanNote(`No product has the barcode ${code} yet. Create it below: the barcode is filled in.`);
-    openNewProduct(index, code);
+    const found = known || (await api(`/api/v1/inventory/scan/?barcode=${encodeURIComponent(code)}`).catch(() => ({}))).found;
+    if (found && newProductLine != null) setSheet({ index: newProductLine, code });
   };
   // Sent here with a barcode no product has yet (?barcode=, from Receive stock): the new product form opens with it.
   const sentCode = params.get("barcode");
@@ -327,6 +338,7 @@ export function ReceivePage() {
     );
   return (
     <section className="receiveWorkflow">
+      {sheet && <ScanSheet barcode={sheet.code} detailsOnly onClose={() => setSheet(null)} onDone={(saved) => void confirmedOnLine(sheet.index, saved)} />}
       <span className="eyebrow">Purchasing and exact placement</span>
       <h1>Receive stock</h1>
       {draftError && <FormError title="Draft not saved." message={draftError} />}
@@ -780,7 +792,7 @@ export function ReceivePage() {
               variantName={newVariantName}
             />
             <FormField label="Barcode">
-              <BarcodeInput key={newBarcode} name="barcode" defaultValue={newBarcode} />
+              <BarcodeInput key={newBarcode} name="barcode" defaultValue={newBarcode} onRead={(code) => void readInNewProduct(code)} />
             </FormField>
             <FormField
               label="Selling price"
