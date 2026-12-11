@@ -279,6 +279,16 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
             source, taking = OWNER, waiting
     source = str(source or OWNER).upper()
     capital = source == CAPITAL
+    # Your own money taken out into the business (2026-12-11, owner: a cost bigger than the money in hand is paid by
+    # taking money out of an investment first): it leaves the account as your own and lands in the business's drawer,
+    # till or bank as your own money put into the business (Dr place / Cr 3000), so that place can pay the cost.
+    into = None
+    if capital and kind == InvestmentMovement.WITHDRAWAL:
+        into = str(place or "").upper()
+        if into not in BUSINESS:
+            raise ValidationError("Choose where your money goes in the business: the cash drawer, Lipa na M-Pesa till, bank or other money.")
+        into_unit = _drawer(into, unit) or (unit if unit else "SHOP")
+        source, capital, place = OWNER, False, None
     if capital:
         if kind != InvestmentMovement.DEPOSIT or investment.holder != Investment.BUSINESS:
             raise ValidationError("Your own money is put into the business by adding it to the business's account.")
@@ -370,6 +380,13 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
                                                  whose=source, occurred_on=day, source=(place if mine else CAPITAL) if business else OWNER, entry=entry,
                                                  reference=str(reference or "").strip().upper()[:120], note=note[:1000],
                                                  purchase=purchase, speed=speed, branch=resolve_branch(), idempotency_key=key, created_by=user)
+    if into:
+        from .services import post as post_cash
+        landed = post_cash(unit=into_unit, method=into, amount=amount, kind="OPENING", key=f"investment:{key}", user=user, occurred_at=_moment(day),
+                           reference=f"Your own money from {investment.name}, put into the business in {PLACE_WORDS[into]}"[:160],
+                           branch=resolve_branch())
+        InvestmentMovement.objects.filter(pk=movement.pk).update(entry=landed, note=(f"{note} · put into the business, in {PLACE_WORDS[into]}").lstrip(" ·")[:1000])
+        movement.refresh_from_db()
     if business:
         if putting_in:
             lines = [("1400", amount, 0)] + ([(cash_code(place), 0, mine)] if mine else []) + ([("3000", 0, own_part)] if own_part else [])
@@ -701,6 +718,10 @@ def undo(*, movement, user, reason):
     InvestmentMovement.objects.filter(pk=movement.pk).update(reversed_at=timezone.now(), reverse_reason=reason)
     # The business's money goes back where it was, and interest or fees leave profit, in the month they were counted.
     if movement.whose == BUSINESS_MONEY and movement.entry_id and not CashEntry.objects.filter(reversal_of=movement.entry).exists():
+        reverse_cash(entry=movement.entry, user=user, reason=reason, allow_investment=True)
+    # Your own money taken out into the business: it leaves the drawer, till or bank it went into.
+    if movement.whose == OWNER and movement.kind == InvestmentMovement.WITHDRAWAL and movement.entry_id \
+            and not CashEntry.objects.filter(reversal_of=movement.entry).exists():
         reverse_cash(entry=movement.entry, user=user, reason=reason, allow_investment=True)
     if movement.whose == BUSINESS_MONEY:
         ungather(movement.idempotency_key, user, reason)

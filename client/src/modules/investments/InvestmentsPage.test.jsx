@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 vi.mock("../../core/api/client", () => ({ api: vi.fn() }));
 vi.mock("../../core/ui/alerts", () => ({ confirmAction: vi.fn(async () => true), askForm: vi.fn(async () => ({ reason: "Entered twice" })) }));
 vi.mock("../../core/auth/AuthContext", () => ({ useAuth: () => ({ user: { permissions: [
@@ -38,7 +39,7 @@ beforeEach(() => {
 });
 
 it("shows what the MMF holds, what went in and the interest, with dated history", async () => {
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   expect(screen.getByText(/The business's account holds the business's money/)).toBeInTheDocument();
   // Whose the money is: the business's (put in from its places, plus all the interest) and the owner's own.
@@ -78,7 +79,7 @@ it("shows each part's money with its cost of goods and profit, and what made the
       made: [{ name: "October 2026", profit: "500.00" }] }],
     interest: "150.00", interest_made: [{ name: "October 2026 · CIC MMF", profit: "150.00" }] };
   api.mockImplementation(async () => ({ ...listing(mmf), business_breakdown: breakdown }));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const panel = await screen.findByRole("region", { name: "Where the business's money came from" });
   expect(panel).toHaveTextContent("KSh 12,150");
   const part = (name) => within(panel).getByRole("heading", { name }).closest("article");
@@ -93,7 +94,7 @@ it("shows each part's money with its cost of goods and profit, and what made the
 it("marks money first recorded as the owner's own as the business's, from the place it came from", async () => {
   const { askForm } = await import("../../core/ui/alerts");
   askForm.mockResolvedValueOnce({ place: "MPESA", amount: "15000" });
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   await act(async () => { fireEvent.click(within(card).getByRole("button", { name: "It was the business's money" })); });
   const [path, options] = api.mock.calls.find(([p]) => p.endsWith("/business/"));
@@ -114,7 +115,7 @@ const sent = () => api.mock.calls.filter(([p, o]) => /\/move\/$/.test(p) && o?.m
 
 it("adding money asks which account and whether the business's money not invested yet is in the amount", async () => {
   twoAccounts();
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   fireEvent.click((await screen.findAllByRole("button", { name: "Add money" }))[0]);  // the one at the top
   const form = screen.getByRole("form", { name: "Add money" });
   // Nothing is chosen for you: the account and the answer are both asked.
@@ -133,17 +134,17 @@ it("adding money asks which account and whether the business's money not investe
 
 it("the business's money in the amount goes into the business's account as the business's; without it, it is your own put in", async () => {
   twoAccounts();
-  render(<InvestmentsPage />);
-  const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
-  fireEvent.click(within(card).getByRole("button", { name: "Add money" }));
-  let form = within(card).getByRole("form", { name: "Add money" });
-  expect(within(form).getByLabelText(/Sanlam MMF · the business's account/)).toBeChecked();
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Add money" }));
+  let form = screen.getByRole("form", { name: "Add money" });
+  fireEvent.click(within(form).getByLabelText(/Sanlam MMF · the business's account/));
   fireEvent.click(within(form).getByLabelText(/Yes, the KSh 540 is in it/));
   expect(form).toHaveTextContent("KSh 540 the business's money = KSh 540, all the business's money in Sanlam MMF.");
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money added" })); });
   expect(sent()[0]).toEqual(["/api/v1/accounting/investments/3/move/", expect.objectContaining({ amount: "540", source: "CAPITAL", with_business: true })]);
-  fireEvent.click(within(card).getByRole("button", { name: "Add money" }));
-  form = within(card).getByRole("form", { name: "Add money" });
+  fireEvent.click(await screen.findByRole("button", { name: "Add money" }));
+  form = screen.getByRole("form", { name: "Add money" });
+  fireEvent.click(within(form).getByLabelText(/Sanlam MMF · the business's account/));
   fireEvent.click(within(form).getByLabelText(/No, it is all my own money/));
   fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "900000" } });
   expect(form).toHaveTextContent("The KSh 540 stays not invested yet.");
@@ -152,13 +153,17 @@ it("the business's money in the amount goes into the business's account as the b
 });
 
 it("takes out the business's money back to a place, or the owner's own back to them, up to what each holds", async () => {
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
-  fireEvent.click(within(card).getByRole("button", { name: "Take money out" }));
-  const form = within(card).getByRole("form", { name: "Take money out" });
-  expect(within(form).getByLabelText(/The business's money/)).toBeChecked();
+  // Each account only switches money to another; adding and taking out are the page's own two buttons.
+  expect(within(card).queryByRole("button", { name: "Add money" })).not.toBeInTheDocument();
+  expect(within(card).queryByRole("button", { name: "Take money out" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Take money out" }));
+  const form = screen.getByRole("form", { name: "Take money out" });
+  expect(screen.getByLabelText(/Sanlam MMF · the business's account/)).toBeChecked();  // the only account holding money
+  expect(within(form).getByLabelText(/The business's money, back/)).toBeChecked();
   expect(within(form).getByLabelText(/Amount/)).toHaveValue(12150);
-  fireEvent.click(within(form).getByLabelText(/My own money/));
+  fireEvent.click(within(form).getByLabelText(/My own money, to me/));
   expect(within(form).getByLabelText(/Amount/)).toHaveValue(8000);
   fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "1000" } });
   // It must say how: nothing is sent until standard or instant is chosen.
@@ -169,6 +174,25 @@ it("takes out the business's money back to a place, or the owner's own back to t
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money taken out" })); });
   const [, options] = api.mock.calls.find(([p]) => p === "/api/v1/accounting/investments/3/move/");
   expect(JSON.parse(options.body)).toEqual(expect.objectContaining({ kind: "WITHDRAWAL", amount: "1000", source: "OWNER", speed: "INSTANT", charge: "100" }));
+});
+
+it("a cost bigger than the money in hand opens Take money out with your own money going into the drawer", async () => {
+  twoAccounts();
+  render(<MemoryRouter initialEntries={["/admin/investments?take=3500.00&to=CASH&unit=SHOP&back=expenses"]}><InvestmentsPage /></MemoryRouter>);
+  const form = await screen.findByRole("form", { name: "Take money out" });
+  expect(screen.getByText(/To pay a cost:/).parentElement).toHaveTextContent("To pay a cost: KSh 3,500 into the cash drawer.");
+  fireEvent.click(screen.getByLabelText(/Sanlam MMF · the business's account/));
+  const again = screen.getByRole("form", { name: "Take money out" });
+  // The business's account holds 12,150 of the business's money, enough for it: that money goes back to the drawer.
+  expect(within(again).getByLabelText(/The business's money, back/)).toBeChecked();
+  fireEvent.click(within(again).getByLabelText(/My own money, into the business/));
+  expect(within(again).getByLabelText(/Amount/)).toHaveValue(3500);
+  expect(within(again).getByLabelText("To")).toHaveValue("CASH");
+  fireEvent.click(within(again).getByLabelText(/Standard/));
+  await act(async () => { fireEvent.click(within(again).getByRole("button", { name: "Record money taken out" })); });
+  expect(sent()).toEqual([["/api/v1/accounting/investments/3/move/", expect.objectContaining({ kind: "WITHDRAWAL", amount: "3500", source: "CAPITAL", place: "CASH", speed: "STANDARD" })]]);
+  expect(await screen.findByRole("link", { name: "Back to expenses" })).toHaveAttribute("href", "/admin/expenses");
+  void form;
 });
 
 it("analyses the investments: interest each month with the money that earned it, and money taken out by how", async () => {
@@ -186,7 +210,7 @@ it("analyses the investments: interest each month with the money that earned it,
       { id: 4, kind: "WITHDRAWAL", amount: "100", occurred_on: "2026-11-02", charge_of: 3 },
       { id: 5, kind: "WITHDRAWAL", amount: "500", occurred_on: "2026-10-30", speed: "STANDARD", reversed_at: "2026-10-30T10:00:00Z" }] };
   api.mockImplementation(async (path) => (path === "/api/v1/accounting/investments/" ? { ...listed, investments: [fund] } : {}));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const analysis = (await screen.findByRole("heading", { name: "Analysis" })).closest("section");
   expect(within(analysis).getByRole("heading", { name: "Your money in the funds, day by day" })).toBeInTheDocument();
   expect(within(analysis).getByRole("heading", { name: "Interest earned each month" })).toBeInTheDocument();
@@ -211,7 +235,7 @@ it("analyses the investments: interest each month with the money that earned it,
 });
 
 it("records a statement balance and can undo a mistake", async () => {
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   fireEvent.click(within(card).getByRole("button", { name: "Update from statement" }));
   const form = within(card).getByRole("form", { name: "Record statement balance" });
@@ -223,7 +247,7 @@ it("records a statement balance and can undo a mistake", async () => {
 });
 
 it("compares a statement with what was held on its date, or takes the interest for a month", async () => {
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   fireEvent.click(within(card).getByRole("button", { name: "Update from statement" }));
   const form = within(card).getByRole("form", { name: "Record statement balance" });
@@ -243,7 +267,7 @@ it("folds undone entries away so the history reads like the statement", async ()
   const undone = { id: 99, kind: "DEPOSIT", amount: "1000.00", occurred_on: "2026-09-30", source: "OWNER", reference: "", note: "", statement_balance: null,
     reversed_at: "2026-10-01T09:00:00Z", reverse_reason: "Not on the statement" };
   api.mockImplementation(async (path, options) => (options?.method === "POST" ? {} : listing({ ...mmf, movements: [undone, ...mmf.movements] })));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   const table = within(card).getByRole("table", { name: "History" });
   expect(within(table).queryByText(/Not on the statement/)).toBeNull();
@@ -258,7 +282,7 @@ it("shows money marked as the business's as one line that does not change the to
     { id: 51, kind: "DEPOSIT", amount: "1848.00", whose: "BUSINESS", occurred_on: "2026-10-02", source: "BANK", reference: "", note: "", statement_balance: null, reversed_at: null, switch: "business" },
     { id: 52, kind: "WITHDRAWAL", amount: "1848.00", whose: "OWNER", occurred_on: "2026-10-02", source: "OWNER", reference: "", note: "", statement_balance: null, reversed_at: null, switch: "own" }];
   api.mockImplementation(async (path, options) => (options?.method === "POST" ? {} : listing({ ...mmf, movements: [...pair, ...mmf.movements] })));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   const rows = within(within(card).getByRole("table", { name: "History" })).getAllByRole("row").slice(1);
   expect(rows).toHaveLength(mmf.movements.length + 1);
@@ -268,7 +292,7 @@ it("shows money marked as the business's as one line that does not change the to
 });
 
 it("removes an investment recorded by mistake, undoing everything in it", async () => {
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   await act(async () => { fireEvent.click(within(card).getByRole("button", { name: "Remove this investment" })); });
   const [, options] = api.mock.calls.find(([p]) => p === "/api/v1/accounting/investments/3/remove/");
@@ -276,7 +300,7 @@ it("removes an investment recorded by mistake, undoing everything in it", async 
 });
 
 it("shows the rate, the interest estimated since the statement and what the money earns a day, a month and a year", async () => {
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   expect(within(card).getByText("12% a year · October 2026")).toBeInTheDocument();
   expect(within(card).getByText("Since the statement").nextSibling).toHaveTextContent("+ KSh 11.26 estimated, after tax");
@@ -299,7 +323,7 @@ it("shows the rate, the interest estimated since the statement and what the mone
 
 it("prompts for the monthly check and records the rate with the statement balance", async () => {
   api.mockImplementation(async (path, options) => (options?.method === "POST" ? {} : listing({ ...mmf, check_due: true })));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const banner = await screen.findByRole("status", { name: "Monthly check due" });
   expect(banner).toHaveTextContent("Monthly check due for October 2026");
   fireEvent.click(within(banner).getByRole("button", { name: "Do the check" }));
@@ -314,7 +338,7 @@ it("prompts for the monthly check and records the rate with the statement balanc
 });
 
 it("works out what an amount could earn, starting from the latest rate", async () => {
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const calculator = await screen.findByRole("region", { name: "What could it earn?" });
   expect(within(calculator).getByLabelText("Yearly rate (%)")).toHaveValue(12);
   fireEvent.change(within(calculator).getByLabelText(/Amount to invest/), { target: { value: "100000" } });
@@ -333,7 +357,7 @@ const cic = { ...mmf, id: 4, name: "CIC MMF", check_due: false, estimate: null,
 
 it("follows CIC's published rate by itself, with no monthly rate check", async () => {
   api.mockImplementation(async (path, options) => (options?.method === "POST" ? {} : listing(cic)));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "CIC MMF" })).closest("li");
   expect(within(card).getByText("8.12% a year · CIC rate, automatic")).toBeInTheDocument();
   const source = within(card).getByText(/CIC's published rate/).closest("p");
@@ -352,7 +376,7 @@ it("takes the balance CIC's app shows and records the interest CIC added, shared
   const seen = { day: "2026-11-30", expected: "307045.47", balance: "308588.00", interest: "1542.53", predicted: "1632.36", since: "2026-10-31",
     parts: [{ investment: 5, name: "CIC MMF BUSINESS ACCOUNT", amount: "124.94" }, { investment: 4, name: "CIC MMF", amount: "1417.59" }], warning: "" };
   api.mockImplementation(async (path, options) => (options?.method === "POST" ? seen : listing(cic)));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "CIC MMF" })).closest("li");
   fireEvent.click(within(card).getByRole("button", { name: "CIC app balance" }));
   const form = within(card).getByRole("form", { name: "Balance in CIC's app" });
@@ -371,7 +395,7 @@ it("starts a check of CIC's rate on request when it is missing", async () => {
   const waiting = { ...cic, earning: null, fund: { ...cic.fund, annual_rate: null, effective_annual_rate: null, as_of: null, checked_on: null,
     next_check_on: null, fresh: false, can_check_now: true } };
   api.mockImplementation(async (path, options) => (options?.method === "POST" ? { started: true, fund: waiting.fund } : listing(waiting)));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "CIC MMF" })).closest("li");
   expect(within(card).getByText(/The app is getting its current rate/)).toBeInTheDocument();
   await act(async () => { fireEvent.click(within(card).getByRole("button", { name: "Check CIC's rate now" })); });
@@ -380,7 +404,7 @@ it("starts a check of CIC's rate on request when it is missing", async () => {
 });
 
 it("asks which account the money goes into, or a new one", async () => {
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   fireEvent.click((await screen.findAllByRole("button", { name: "Add money" }))[0]);  // the one at the top
   const form = screen.getByRole("form", { name: "Add money" });
   expect(within(form).getByLabelText(/Sanlam MMF · the business's account · KSh 20,161.26 now/)).not.toBeChecked();
@@ -394,7 +418,7 @@ it("asks which account the money goes into, or a new one", async () => {
 it("adds money to a new investment in a fund the app follows, its rate and risk shown", async () => {
   const kcb = { ...mmf, id: 11, name: "KCB MMF", movements: [], daily: [], estimate: null, earning: null };
   api.mockImplementation(async (path, options) => (options?.method === "POST" ? kcb : { ...listing(mmf), investments: [mmf, kcb] }));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   fireEvent.click((await screen.findAllByRole("button", { name: "Add money" }))[0]);  // the one at the top
   fireEvent.click(within(screen.getByRole("form", { name: "Add money" })).getByRole("button", { name: "A new account" }));
   const form = screen.getByRole("form", { name: "New investment" });
@@ -406,12 +430,12 @@ it("adds money to a new investment in a fund the app follows, its rate and risk 
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Next: the amount" })); });
   const [, options] = api.mock.calls.find(([p, o]) => p === "/api/v1/accounting/investments/" && o?.method === "POST");
   expect(JSON.parse(options.body)).toEqual(expect.objectContaining({ name: "KCB MMF", fund: "KCB_MMF_KES", kind: "MMF", annual_rate: null }));
-  const card = screen.getByRole("heading", { name: "KCB MMF" }).closest("li");
-  expect(within(card).getByRole("form", { name: "Add money" })).toBeInTheDocument();
+  // The new account is chosen in Add money, ready for the amount.
+  expect(within(screen.getByRole("form", { name: "Add money" })).getByLabelText(/KCB MMF · the business's account/)).toBeChecked();
 });
 
 it("shows the risk of another kind of account, chosen when it is added", async () => {
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   fireEvent.click(await screen.findByRole("button", { name: "Add investment account" }));
   const form = screen.getByRole("form", { name: "New investment" });
   fireEvent.change(within(form).getByLabelText("Kind"), { target: { value: "SACCO" } });
@@ -420,7 +444,7 @@ it("shows the risk of another kind of account, chosen when it is added", async (
 
 it("suggests following CIC's rate when a new account is named after it", async () => {
   api.mockImplementation(async (path, options) => (options?.method === "POST" ? {} : listing(mmf)));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   fireEvent.click(await screen.findByRole("button", { name: "Add investment account" }));
   const name = screen.getByLabelText("Account name");
   const rate = screen.getByLabelText("Fund");
@@ -435,7 +459,7 @@ it("suggests following CIC's rate when a new account is named after it", async (
 });
 
 it("shows each statement next to the interest the app predicted for it", async () => {
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   const table = within(card).getByRole("table", { name: "What the app predicted, next to what the statement showed" });
   const row = within(table).getAllByRole("row")[1];
@@ -444,32 +468,11 @@ it("shows each statement next to the interest the app predicted for it", async (
   expect(row).toHaveTextContent("− KSh 17.67");
 });
 
-it("puts the business's money in from several places in one step, filled in from what each place expects", async () => {
-  const listed = listing(mmf);
-  api.mockImplementation(async (path, options) => {
-    if (path === "/api/v1/accounting/investments/") return { ...listed, business_in_places: "9000.00",
-      business_places: [{ key: "MPESA", method: "MPESA", label: "Lipa na M-Pesa till", expected: "6000.00" }, { key: "CASH-SHOP", method: "CASH", unit: "SHOP", label: "Cash in the drawer", expected: "3000.00" }] };
-    return options?.method === "POST" ? listed.investments[0] : {};
-  });
-  render(<InvestmentsPage />);
-  const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
-  // Beside the money in investments: the business's money not invested yet, place by place.
-  expect(screen.getByRole("article", { name: "Not invested yet: KSh 9,000" })).toHaveTextContent("Lipa na M-Pesa till KSh 6,000 · Cash in the drawer KSh 3,000");
-  expect(screen.queryByRole("status", { name: "Business money not marked" })).not.toBeInTheDocument();
-  fireEvent.click(within(card).getByRole("button", { name: "Put in the business's money" }));
-  const form = within(card).getByRole("form", { name: "Put in the business's money" });
-  expect(within(form).getByLabelText(/Lipa na M-Pesa till · holds/)).toHaveValue(6000);
-  expect(within(form).getByLabelText(/Cash in the drawer · holds/)).toHaveValue(3000);  // all of it, not limited by the owner's own money
-  await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Put it in" })); });
-  const [, options] = api.mock.calls.find(([p]) => p.endsWith("/business-money/"));
-  expect(JSON.parse(options.body)).toEqual(expect.objectContaining({ amounts: { MPESA: "6000", "CASH-SHOP": "3000" } }));
-});
-
 it("keeps the card short: only the latest five entries until all the history is asked for", async () => {
   const listed = listing(mmf);
   const movements = Array.from({ length: 8 }, (_, i) => ({ id: 100 + i, kind: "DEPOSIT", amount: "1000", occurred_on: `2026-10-${String(20 - i).padStart(2, "0")}`, source: "OWNER", whose: "OWNER" }));
   api.mockImplementation(async (path) => (path === "/api/v1/accounting/investments/" ? { ...listed, investments: [{ ...listed.investments[0], movements }] } : {}));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   const history = within(card).getByRole("table", { name: "History" });
   expect(within(history).getAllByRole("row")).toHaveLength(6);  // the header and five entries
@@ -486,7 +489,7 @@ it("invests everything sold, cost of goods and profit, into the business's accou
     return { ...listed, investments: [{ ...listed.investments[0], holder: "BUSINESS" }, own], business_in_places: "1700.00",
       business_places: [{ key: "CASH", method: "CASH", label: "Cash drawer", expected: "1700.00" }], not_invested_split: split };
   });
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByText("Not invested yet")).closest("article");
   expect(card).toHaveTextContent("Cost of goods KSh 900");
   expect(card).toHaveTextContent("Profit KSh 800 (after KSh 100 running costs paid from it)");
@@ -508,7 +511,7 @@ it("tells the owner M-Pesa commission kept in the float is not invested, and inv
     return { ...listed, investments: [{ ...listed.investments[0], holder: "BUSINESS" }], business_in_places: "0.00", business_places: [],
       not_invested_split: split, agency_commission: [{ outlet: 1, label: "Main M-Pesa", amount: "2638.00", shift: 39 }] };
   });
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const banner = await screen.findByRole("status", { name: "M-Pesa commission not invested" });
   expect(banner).toHaveTextContent("KSh 2,638 M-Pesa commission not invested yet");
   expect(banner).toHaveTextContent("It is in Main M-Pesa's float or drawer");
@@ -525,7 +528,7 @@ it("tells the owner M-Pesa commission kept in the float is not invested, and inv
 it("splits the business's money in its investments into cost of goods and profit", async () => {
   api.mockImplementation(async () => ({ ...listing(mmf), business_money_split: { total: "12230", cost: "7000", profit: "5150", interest: "150",
     in_investments: { cost: "7000", profit: "5150" } } }));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByText("The business's money in investments")).closest("article");
   expect(card).toHaveTextContent("Cost of goods KSh 7,000 · buys the stock again");
   expect(card).toHaveTextContent("Profit KSh 5,150 · with KSh 150 interest");
@@ -538,9 +541,9 @@ it("moves the business's money to its own account and can make the old one your 
     const listed = listing(mmf);
     return { ...listed, investments: [{ ...listed.investments[0], holder: "BUSINESS" }, fresh] };
   });
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
-  fireEvent.click(within(card).getByRole("button", { name: "Move to another account" }));
+  fireEvent.click(within(card).getByRole("button", { name: "Switch to another account" }));
   const form = within(card).getByRole("form", { name: "Move to another account" });
   expect(within(form).getByLabelText(/Amount/)).toHaveValue(12150);
   expect(within(form).getByLabelText(/Then make this my own account/)).toBeChecked();
@@ -556,9 +559,9 @@ it("moves the business's money to your own account, and your own into the busine
     const listed = listing(mmf);
     return { ...listed, investments: [{ ...listed.investments[0], holder: "BUSINESS" }, own] };
   });
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
-  fireEvent.click(within(card).getByRole("button", { name: "Move to another account" }));
+  fireEvent.click(within(card).getByRole("button", { name: "Switch to another account" }));
   const form = within(card).getByRole("form", { name: "Move to another account" });
   expect(within(form).getByText(/It becomes your own money, out of the business/)).toBeInTheDocument();
   fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "2000" } });
@@ -570,7 +573,7 @@ it("moves the business's money to your own account, and your own into the busine
 it("shows on the business's account how much of its money is cost of goods sold and how much is profit", async () => {
   api.mockImplementation(async () => ({ ...listing(mmf), investments: [{ ...listing(mmf).investments[0], holder: "BUSINESS", owner_value: "0.00" }],
     business_money_split: { total: "12150", cost: "7000", profit: "5150", interest: "150", in_investments: { cost: "7000", profit: "5150" } } }));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = (await screen.findByRole("heading", { name: "Sanlam MMF" })).closest("li");
   expect(within(card).getByText("Of the business's money").closest("div")).toHaveTextContent("Cost of goods sold KSh 7,000");
   expect(within(card).getByText("Of the business's money").closest("div")).toHaveTextContent("Profit KSh 5,150 with KSh 150 interest");
@@ -578,7 +581,7 @@ it("shows on the business's account how much of its money is cost of goods sold 
 
 it("shows only the business's money invested or to invest, never the M-Pesa agency's float and cash", async () => {
   api.mockImplementation(async () => ({ ...listing(mmf), business_money_to_invest: { total: "14450.00", in_investments: "12150.00", in_places: "2000.00", commission: "300.00" } }));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = await screen.findByRole("article", { name: "The business's money, invested or to invest" });
   expect(card).toHaveTextContent("KSh 14,450");
   expect(card).toHaveTextContent("KSh 12,150 invested + KSh 2,000 in the drawer, till and bank, not invested yet + KSh 300 M-Pesa commission still in the agency");
@@ -591,7 +594,7 @@ it("shows what the business is worth in its own card, the M-Pesa agency on its o
     { key: "stock", side: "OWNS", amount: "136260.05", items: [] },
     { key: "agency", side: "OWNS", amount: "14872.00", items: [{ label: "Agency", amount: "14872.00", cash: "8675.00", float: "6197.00" }] },
     { key: "investments", side: "OWNS", amount: "32985.98", items: [] }] } }));
-  render(<InvestmentsPage />);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const card = await screen.findByRole("region", { name: "What the business is worth" });
   expect(card).toHaveTextContent("KSh 184,168.03");
   expect(within(card).getByText("What the M-Pesa agency holds").closest("div")).toHaveTextContent("Float KSh 6,197 + cash KSh 8,675");

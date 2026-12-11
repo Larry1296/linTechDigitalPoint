@@ -1204,3 +1204,28 @@ def test_money_put_in_says_whether_the_businesss_money_is_in_it_whichever_accoun
     # Nothing waiting: with the business's money ticked it is all the owner's own put into the business.
     again = _move(client, business, "DEPOSIT", "200", "OWNER", "biz-2", with_business=True)
     assert again.status_code == 201 and D(str(again.json()["shop_value"])) == D("1300")
+
+
+def test_own_money_taken_out_into_the_business_lands_in_the_chosen_place_and_undo_takes_it_back(shop):
+    """2026-12-11, owner: a cost bigger than the money in hand is paid by taking money out of an investment first; your
+    own money taken out into the business lands in the drawer, till or bank as your own money put into the business."""
+    client, org, *_ = shop
+    mmf = _mmf(client)
+    assert _move(client, mmf, "DEPOSIT", "50000", "OWNER", "own-in").status_code == 201
+    assert _move(client, mmf, "WITHDRAWAL", "1000", "CAPITAL", "own-to-nowhere", speed="STANDARD").status_code == 400
+    out = _move(client, mmf, "WITHDRAWAL", "8000", "CAPITAL", "own-to-drawer", place="CASH", speed="STANDARD")
+    assert out.status_code == 201, out.content
+    assert D(out.json()["value"]) == D("42000") and D(out.json()["owner_value"]) == D("42000")
+    with organization_context(org):
+        from apps.accounting.money_check import expected
+        assert expected("CASH")[0] == D("8000")
+    accounts, checks, pl = _books(org)
+    balance = lambda code: accounts.get(code, {"balance": D("0")})["balance"]
+    # In the drawer as the owner's money put into the business; nothing in investments, no profit.
+    assert (balance("1000"), balance("3000"), balance("1400"), pl["net_profit_before_tax"]) == (D("8000"), D("-8000"), D("0"), D("0"))
+    taken = next(m for m in out.json()["movements"] if m["kind"] == "WITHDRAWAL")["id"]
+    assert client.post(f"/api/v1/accounting/investments/movements/{taken}/undo/", {"reason": "Wrong"}, format="json").status_code == 200
+    with organization_context(org):
+        assert expected("CASH")[0] == D("0")
+    accounts, *_ = _books(org)
+    assert all(accounts.get(code, {"balance": D("0")})["balance"] == 0 for code in ("1000", "3000", "1400"))

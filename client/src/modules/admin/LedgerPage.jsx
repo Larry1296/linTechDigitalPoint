@@ -2,6 +2,7 @@ import { Pager, usePages } from "../../components/Pager";
 import { businessCurrency, businessNow, businessToday } from "../../core/organization/presentation";
 import { useTranslation } from "../../core/i18n";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../../core/api/client";
 import { useAuth } from "../../core/auth/AuthContext";
 import { businessParts, hasParts } from "../../core/organization/MoneyModeChoice";
@@ -93,10 +94,10 @@ const paidTime = (value) => new Date(value).toLocaleString("en-KE", { day: "nume
 // Left as it was, the time is the moment the server records it; changed, it is sent as typed, in the business's time.
 const paidAt = (values) => (values.paid_at && values.paid_at !== values.paid_at_shown ? { paid_at: values.paid_at } : {});
 
-// Where the money for a cost came from: the drawer, till or bank, the M-Pesa agency's float or cash (through the open
-// shift), or an investment account, the business's or your own. The place chosen goes down by the amount.
-function PaidFrom({ funds, agency }) {
-  const business = funds.filter((f) => f.holder !== "OWN"), own = funds.filter((f) => f.holder === "OWN");
+// Where the money for a cost came from: the drawer, till or bank, or the M-Pesa agency's float or cash (through the
+// open shift). The place chosen goes down by the amount. Money in an investment is taken out into one of these first,
+// on the investments page (2026-12-11, owner), so a cost is always paid from money in hand.
+function PaidFrom({ agency }) {
   return <label>Paid from<select name="payment_method">
     <optgroup label="The business's money">
       <option value="CASH">Cash drawer</option><option value="MPESA">Lipa na M-Pesa (till)</option><option value="BANK">Bank</option>
@@ -104,12 +105,6 @@ function PaidFrom({ funds, agency }) {
     </optgroup>
     {agency && <optgroup label="M-Pesa agency (today's open shift)">
       <option value="AGENCY_FLOAT">M-Pesa float</option><option value="AGENCY_CASH">Agency cash drawer</option>
-    </optgroup>}
-    {business.length > 0 && <optgroup label="The business's account">
-      {business.map((f) => <option key={f.id} value={`INVESTMENT:${f.id}`}>{f.name} ({twoDp(f.shop_value)} in it)</option>)}
-    </optgroup>}
-    {own.length > 0 && <optgroup label="Your own account (your money put into the business)">
-      {own.map((f) => <option key={f.id} value={`INVESTMENT:${f.id}`}>{f.name} ({twoDp(f.owner_value)} in it)</option>)}
     </optgroup>}
   </select></label>;
 }
@@ -119,6 +114,28 @@ function PaidAt() {
   const [shown] = useState(businessNow);
   return <><label>Paid at<input name="paid_at" type="datetime-local" defaultValue={shown} /></label>
     <input type="hidden" name="paid_at_shown" value={shown} /></>;
+}
+
+const PLACE_WORDS = { CASH: "cash drawer", MPESA: "Lipa na M-Pesa till", BANK: "bank", OTHER: "other money" };
+
+// A cost bigger than the money its place holds: it has to come out of an investment first, the business's account or
+// your own, into that place; the link opens Take money out on the investments page with the amount and place filled in.
+// The app's figure can be behind the real drawer (a sale not yet recorded), so the cost can still be recorded as it is.
+function NotEnough({ short, canTakeOut, invested, onAnyway, onClose }) {
+  const where = PLACE_WORDS[short.place];
+  const query = new URLSearchParams({ take: short.need.toFixed(2), to: short.place, ...(short.unit ? { unit: short.unit } : {}), back: "expenses" });
+  return <div className="formCard" role="alert">
+    <p><strong>Not enough money in the {where}.</strong> It holds {businessCurrency()} {twoDp(short.have)} as far as the app knows,
+      so {businessCurrency()} {twoDp(short.need)} more is needed.</p>
+    {invested
+      ? <p>{canTakeOut ? "Take it out of an investment first, from the business's account or your own, into the " : "Ask the owner to take it out of an investment into the "}{where}, then record this.</p>
+      : <p>No investment holds money to take out. Put the money into the {where} first, then record this.</p>}
+    <div className="actionRow">
+      {invested && canTakeOut && <Link className="button" to={`/admin/investments?${query}`}>Take {businessCurrency()} {twoDp(short.need)} out of an investment</Link>}
+      <button type="button" className="secondary" onClick={onAnyway}>The {where} has it: record anyway</button>
+      <button type="button" className="secondary" onClick={onClose}>Change it</button>
+    </div>
+  </div>;
 }
 
 export function ExpensesPage() {
@@ -136,14 +153,25 @@ export function ExpensesPage() {
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [action, setAction] = useState(null);
   const [notice, setNotice] = useState(null);
-  // Investment accounts a cost can be paid from: the business's (its money) and the owner's own (their money put into
-  // the business to pay it) (2026-11-29 and 2026-12-01, owner). Only those allowed to take money out of investments
-  // see them; for anyone else the list stays empty.
-  const [funds, setFunds] = useState([]);
-  useEffect(() => {
-    api('/api/v1/accounting/investments/').then((data) => setFunds((data.investments || []).filter((i) => Number(i.holder === "OWN" ? i.owner_value : i.shop_value) > 0)))
-      .catch(() => setFunds([]));
-  }, []);
+  // What the app expects in each of the business's places, and whether any investment holds money (2026-12-11, owner:
+  // "when i spent money which is above what i have in hand it tells me that i will need to withdraw from investment").
+  // Only those who may see investments get the figures; for anyone else no check is made here.
+  const [hand, setHand] = useState(null);
+  const loadHand = () => api('/api/v1/accounting/investments/')
+    .then((data) => setHand({ places: data.business_places || [], invested: (data.investments || []).some((i) => Number(i.value) > 0.004) }))
+    .catch(() => setHand(null));
+  useEffect(() => { void loadHand(); }, []);
+  const canTakeOut = Boolean(viewer?.permissions?.includes("accounting.add_investmentmovement"));
+  // {amount, have, place, unit, method, values, kind}: a cost bigger than its place holds, waiting for the owner's choice.
+  const [short, setShort] = useState(null);
+  const shortOf = (method, unit, amount) => {
+    if (!hand || !PLACE_WORDS[method]) return null;
+    const rows = hand.places.filter((p) => p.method === method && (!p.unit || !unit || p.unit === unit));
+    if (!rows.length) return null;
+    const have = Math.max(rows.reduce((sum, p) => sum + Number(p.expected), 0), 0);
+    const need = Math.round((Number(amount) - have) * 100) / 100;
+    return need > 0.004 ? { have, need, place: method, unit } : null;
+  };
   const agency = Boolean(viewer?.organization?.enabled_modules?.includes("mpesa"));
   const shownExpenses = usePages(rows, { size: 20 });
   const load = async () => {
@@ -153,9 +181,16 @@ export function ExpensesPage() {
   // A load stopped by the workspace locking (423) is not a failed expense: the list loads again on unlock.
   useEffect(() => { load().catch(e => { if (e.status !== 423) setError(e.message); }); }, []);
   useLiveRefresh(load);
-  const submit = async e => {
-    e.preventDefault(); if (busy) return;
+  const submit = async (e, anyway = false) => {
+    e.preventDefault?.(); if (busy) return;
     const form = e.currentTarget, values = Object.fromEntries(new FormData(form));
+    if (paid && !anyway) {
+      const shared = sharing && expenseFor.for === "SHARED";
+      const unit = !sharing ? values.business_unit || 'SHOP' : shared ? expenseFor.payer : expenseFor.for;
+      const gap = shortOf(String(values.payment_method || 'CASH'), unit, values.amount);
+      if (gap) { setShort({ ...gap, kind: "new", form }); return; }
+    }
+    setShort(null);
     setBusy(true); setError("");
     try {
       let category = categories.find(c => c.name.toLowerCase() === values.category_name.trim().toLowerCase());
@@ -168,12 +203,17 @@ export function ExpensesPage() {
         amount: values.amount, description: values.description, idempotency_key: key, paid,
         incurred_on: values.incurred_on || null, due_date: paid ? null : values.due_date || null,
         ...(shared ? { split: expenseFor.how, shares: expenseFor.how === "AMOUNTS" ? expenseFor.amounts : {} } : {}) }) });
-      setKey(crypto.randomUUID()); form.reset(); setPaid(true); setAmount(""); setExpenseFor(freshFor()); await load();
+      setKey(crypto.randomUUID()); form.reset(); setPaid(true); setAmount(""); setExpenseFor(freshFor()); await Promise.all([load(), loadHand()]);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
-  const act = async (event) => {
-    event.preventDefault();
+  const act = async (event, anyway = false) => {
+    event.preventDefault?.();
     const values = Object.fromEntries(new FormData(event.currentTarget));
+    if (action.kind === "pay" && !anyway) {
+      const gap = shortOf(String(values.payment_method || 'CASH'), action.row.business_unit, values.amount);
+      if (gap) { setShort({ ...gap, kind: "pay", form: event.currentTarget }); return; }
+    }
+    setShort(null);
     setBusy(true); setNotice(null);
     try {
       if (action.kind === "pay") {
@@ -185,7 +225,7 @@ export function ExpensesPage() {
         await api(`/api/v1/accounting/expenses/${action.row.id}/cancel/`, { method: 'POST', body: JSON.stringify({ reason: values.reason }) });
         setNotice({ kind: "success", text: `${action.row.description} was cancelled and no longer counts.` });
       }
-      setAction(null); await load();
+      setAction(null); await Promise.all([load(), loadHand()]);
     } catch (err) { setNotice({ kind: "error", text: err.message }); } finally { setBusy(false); }
   };
   const owed = rows.filter(r => r.status === 'UNPAID' || r.status === 'PARTLY_PAID').reduce((sum, r) => sum + Number(r.outstanding), 0);
@@ -202,8 +242,10 @@ export function ExpensesPage() {
       <label><input type="radio" name="paid_choice" checked={paid} onChange={() => setPaid(true)} /> Yes, paid now</label>
       <label><input type="radio" name="paid_choice" checked={!paid} onChange={() => setPaid(false)} /> No, to be paid later</label>
     </fieldset>
-    {paid ? <><PaidFrom funds={funds} agency={agency} /><PaidAt /></>
+    {paid ? <><PaidFrom agency={agency} /><PaidAt /></>
       : <label>Due date (optional)<input name="due_date" type="date" /></label>}
+    {short?.kind === "new" && <NotEnough short={short} canTakeOut={canTakeOut} invested={hand?.invested}
+      onAnyway={() => void submit({ currentTarget: short.form }, true)} onClose={() => setShort(null)} />}
     <button disabled={busy}>{busy ? 'Recording…' : 'Record expense'}</button><FormError title="Could not record the expense." message={error} /></form>
     <h2>Recorded expenses</h2>
     {owed > 0 && <p><strong>Unpaid bills: {businessCurrency()} {owed.toFixed(2)}</strong></p>}
@@ -227,8 +269,10 @@ export function ExpensesPage() {
       <h3>{action.kind === "pay" ? `Pay: ${action.row.description}` : `Cancel: ${action.row.description}`}</h3>
       {action.kind === "pay" ? <>
         <label>Amount<input name="amount" type="number" min="0.01" step="0.01" max={action.row.outstanding} defaultValue={action.row.outstanding} required /></label>
-        <PaidFrom funds={funds} agency={agency} /><PaidAt />
+        <PaidFrom agency={agency} /><PaidAt />
       </> : <label>Why cancel it?<TextBox name="reason" required maxLength="200" placeholder="e.g. recorded twice" /></label>}
+      {action.kind === "pay" && short?.kind === "pay" && <NotEnough short={short} canTakeOut={canTakeOut} invested={hand?.invested}
+        onAnyway={() => void act({ currentTarget: short.form }, true)} onClose={() => setShort(null)} />}
       <button disabled={busy}>{action.kind === "pay" ? "Record payment" : "Cancel expense"}</button>
       <button type="button" className="secondary" onClick={() => setAction(null)}>Close</button>
     </form>}
