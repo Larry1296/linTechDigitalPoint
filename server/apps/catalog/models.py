@@ -42,11 +42,15 @@ class ProductVariant(TimeStamped):
         if self.product.product_type == "STOCK_ITEM" and not self.sells_in_parts and quantity != quantity.to_integral_value():
             return f"{self.product.name} is sold by the piece: enter a whole number. To sell it in parts, set it to be sold by the metre, kilogram or litre."
         return None
+    def save(self, *args, **kwargs):
+        # A barcode is kept as text (leading zeros matter) without spaces; an empty one means none.
+        self.barcode = "".join(str(self.barcode or "").split())[:64] or None
+        super().save(*args, **kwargs)
     def __str__(self): return f"{self.product} — {self.name}"
     class Meta:
         base_manager_name = "objects"
         default_manager_name = "objects"
-        constraints = [models.CheckConstraint(condition=models.Q(pack_size__gte=1), name="cata_variant_pack_size_positive"), models.UniqueConstraint(fields=["organization", "sku"], name="cata_productvariant_sku_org"), models.UniqueConstraint(fields=["organization", "barcode"], name="cata_productvariant_barcode_org")]
+        constraints = [models.CheckConstraint(condition=models.Q(pack_size__gte=1), name="cata_variant_pack_size_positive"), models.UniqueConstraint(fields=["organization", "sku"], name="cata_productvariant_sku_org"), models.UniqueConstraint(fields=["organization", "barcode"], condition=models.Q(barcode__isnull=False) & ~models.Q(barcode=""), name="cata_productvariant_barcode_org")]
 class ProductOptionType(TimeStamped):
     product=models.ForeignKey(Product,related_name="option_types",on_delete=models.CASCADE)
     name=models.CharField(max_length=80)

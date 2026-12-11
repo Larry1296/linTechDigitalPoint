@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Camera, CheckCircle2, ChevronDown, Minus, Plus, Receipt, ShoppingCart, Smartphone, Trash2, X } from "lucide-react";
 import { businessCurrency } from "../../core/organization/presentation";
 import { useAuth } from "../../core/auth/AuthContext";
@@ -288,6 +289,25 @@ export function PosPage() {
     setLastAdded(p.product_name);
     setLastItem(p.id);
   };
+  // An item sold from the Scan page arrives with its quantity and goes into the sale, to be paid here as usual.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const handed = location.state?.sell;
+  useEffect(() => {
+    if (!handed?.code) return;
+    navigate(location.pathname, { replace: true, state: null });
+    api("/api/v1/commerce/pos/catalog/?q=" + encodeURIComponent(handed.code)).then((rows) => {
+      const found = (rows || []).find((row) => matchesCode(row, handed.code));
+      if (!found) { setScanNote(`No item has the barcode ${handed.code}.`); return; }
+      const wanted = Math.max(1, Number(handed.quantity) || 1);
+      const q = Math.min(wanted, stockLimit(found));
+      if (q < 1) { setScanNote(`${found.product_name} is out of stock.`); return; }
+      setCart((old) => (old.some((x) => x.p.id === found.id) ? old.map((x) => (x.p.id === found.id ? { ...x, p: found, q, qText: undefined } : x)) : [...old, { p: found, q }]));
+      setLastAdded(found.product_name);
+      setLastItem(found.id);
+      setScanNote(q < wanted ? `Only ${Number(found.available).toLocaleString()} ${found.product_name} in stock.` : "");
+    }).catch((err) => setScanNote(err.message));
+  }, [handed]);
   // A barcode read by the camera: the product goes straight into the sale, as with a till scanner.
   const scanned = async (code) => {
     try {

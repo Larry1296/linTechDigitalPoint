@@ -27,7 +27,7 @@ const fromFound = (found) => ({ name: found.name, variant_name: found.variant_na
 // no item has starts a new product: as its name is typed the category, brand, shelf, price and stock levels are
 // suggested from the shop's closest products, and it may turn out to be one of them (recorded without a barcode).
 // Saving records the details, the barcode, the shelf and the delivery together.
-export function ScanReceiveForm({ barcode, opening = false, onDone, onCancel }) {
+export function ScanReceiveForm({ barcode, opening = false, lockBarcode = false, onDone, onCancel }) {
   const { user } = useAuth();
   const [code, setCode] = useState(barcode);
   const [found, setFound] = useState(undefined);  // undefined while looking, null for a new item
@@ -146,7 +146,8 @@ export function ScanReceiveForm({ barcode, opening = false, onDone, onCancel }) 
         : <p className="scanComplete" role="note">All the details are filled in.</p>}
       <fieldset className="loanFields">
         <legend>Product</legend>
-        <label>Barcode<BarcodeInput value={code} onChange={setCode} /></label>
+        {lockBarcode ? <label>Barcode<input value={code} readOnly aria-readonly="true" /></label>
+          : <label>Barcode<BarcodeInput value={code} onChange={setCode} /></label>}
         <label>Product name<input ref={nameBox} value={fields.name} onChange={(e) => set("name", e.target.value)} required autoComplete="off" /></label>
         {found === null && similar.length > 0 && <div className="scanSimilar">
           <small>Is it one of these? It may be recorded without its barcode.</small>

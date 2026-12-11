@@ -27,6 +27,18 @@ def clean(code):
     return "".join(str(code or "").split())[:64]
 
 
+def same_codes(code):
+    """The forms one printed barcode may be read in: a 12-digit UPC-A is the 13-digit EAN-13 with a leading 0, and
+    scanners report it either way, so each finds the other."""
+    code = clean(code)
+    forms = {code} if code else set()
+    if code.isdigit() and len(code) == 12:
+        forms.add("0" + code)
+    elif code.isdigit() and len(code) == 13 and code.startswith("0"):
+        forms.add(code[1:])
+    return forms
+
+
 def _audit(variant, user, before, reason):
     AuditLog.objects.create(action="UPDATE", object_type="ProductVariant", object_id=str(variant.pk), user=user,
                             before={"barcode": before}, after={"barcode": variant.barcode, "reason": reason})

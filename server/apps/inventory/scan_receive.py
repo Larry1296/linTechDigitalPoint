@@ -168,7 +168,9 @@ def look_up(barcode, name="", variant_id=None):
         chosen = ProductVariant.objects.select_related("product__category", "product__brand").filter(pk=variant_id, active=True).first()
         if chosen:
             return {"barcode": code, "found": details(chosen), "habit": habit(chosen)}
-    variant = (ProductVariant.objects.select_related("product__category", "product__brand").filter(barcode=code).first() if code else None)
+    from apps.catalog.barcodes import same_codes
+    variant = (ProductVariant.objects.select_related("product__category", "product__brand").filter(barcode__in=same_codes(code)).first()
+               if code else None)
     if variant:
         return {"barcode": code, "found": details(variant), "habit": habit(variant)}
     return {"barcode": code, "found": None, "habit": habit(), **suggest(name)}
@@ -191,7 +193,7 @@ def receive(*, data, user):
     brand_id or brand_name, sku, selling_price, minimum_price, minimum_stock, target_stock, shelf_id, quantity,
     unit_cost, opening, receipt (supplier_name, external_reference, document_status, payment, landed_costs),
     idempotency_key."""
-    from apps.catalog.barcodes import clean
+    from apps.catalog.barcodes import clean, same_codes
     from apps.catalog.models import check_code_free, check_price_range
     from .services import complete_stock_receipt
     lock_business()
@@ -202,6 +204,11 @@ def receive(*, data, user):
             line = done.lines.first()
             return done, line.variant if line else None
     code = clean(data.get("barcode"))
+    # The same printed barcode read as UPC-A or EAN-13 belongs to one item only.
+    twin = (ProductVariant.objects.filter(barcode__in=same_codes(code) - {code}).exclude(pk=data.get("variant_id") or None)
+            .select_related("product").first() if code else None)
+    if twin:
+        raise ValidationError({"barcode": f"The barcode {code} is the same as {twin.barcode}, which already belongs to {twin.product.name}."})
     name = str(data.get("name") or "").strip()
     if not name:
         raise ValidationError({"name": "Enter the product's name."})
@@ -292,8 +299,17 @@ from apps.tenancy.permissions import has_business_permission  # noqa: E402
 @api_view(["GET"])
 @permission_classes([HasLinTechPermission])
 def scan_look_up(request):
-    if not has_business_permission(request.user, "inventory.add_stockreceipt"):
-        return Response({"detail": "Receiving permission required."}, status=403)
+    receives = has_business_permission(request.user, "inventory.add_stockreceipt")
+    sells = has_business_permission(request.user, "commerce.add_sale")
+    if not (receives or sells):
+        return Response({"detail": "Selling or receiving permission required."}, status=403)
+    if not receives:
+        # Someone who only sells sees what the till shows: never buying prices, suppliers or suggestions for new items.
+        body = look_up(request.query_params.get("barcode"))
+        if body.get("found"):
+            body["found"] = {k: v for k, v in body["found"].items() if k not in ("unit_cost", "supplier_name")}
+        body.pop("habit", None)
+        return Response({**body, "suggestion": None, "similar": []})
     return Response(look_up(request.query_params.get("barcode"), request.query_params.get("name", ""), request.query_params.get("variant")))
 
 

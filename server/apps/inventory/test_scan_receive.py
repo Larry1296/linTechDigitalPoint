@@ -105,3 +105,49 @@ def test_a_barcode_that_belongs_to_another_item_is_refused(client, shop):
         "selling_price": "450", "quantity": "1", "unit_cost": "250", "receipt": {"document_status": "NO_DOCUMENT"}}, format="json")
     assert sent.status_code == 400 and "already belongs to Type-C cable" in str(sent.json())
     assert StockBalance.objects.count() == 0
+
+
+def test_a_upc_a_read_finds_the_ean_13_saved_and_the_other_way_round(client, shop):
+    from apps.catalog.barcodes import same_codes
+    assert same_codes(" 012345678905 ") == {"012345678905", "0012345678905"}
+    assert same_codes("0012345678905") == {"0012345678905", "012345678905"}
+    assert same_codes("6161101234567") == {"6161101234567"}
+    ProductVariant.objects.filter(pk=shop["full"].pk).update(barcode="0012345678905")
+    assert client.get("/api/v1/inventory/scan/?barcode=012345678905").json()["found"]["variant_id"] == shop["full"].pk
+    ProductVariant.objects.filter(pk=shop["full"].pk).update(barcode="012345678905")
+    assert client.get("/api/v1/inventory/scan/?barcode=0012345678905").json()["found"]["variant_id"] == shop["full"].pk
+    # The other form of a code already in use is refused for a different item.
+    refused = client.post("/api/v1/inventory/scan/receive/", {"barcode": "0012345678905", "name": "Copy", "category_id": shop["chargers"].pk,
+                          "selling_price": "10", "quantity": "1", "unit_cost": "5", "receipt": {"document_status": "NO_DOCUMENT"}}, format="json")
+    assert refused.status_code == 400 and "already belongs to Normal Full Charger" in str(refused.json())
+
+
+def test_one_business_never_finds_or_changes_another_businesss_item_by_its_barcode():
+    from apps.assistant.tests.test_business_assistant import make_business
+    from apps.tenancy.context import organization_context
+    first, second = make_business("Alpha", "ALP-1"), make_business("Beta", "BET-1")
+    with organization_context(first.org):
+        ProductVariant.objects.filter(pk=first.charger.pk).update(barcode="6161101234567")
+    assert first.client.get("/api/v1/inventory/scan/?barcode=6161101234567").json()["found"]["variant_id"] == first.charger.pk
+    assert second.client.get("/api/v1/inventory/scan/?barcode=6161101234567").json()["found"] is None
+    # The same maker's barcode may be on the second business's own item too: unique per business, not everywhere.
+    with organization_context(second.org):
+        ProductVariant.objects.filter(pk=second.charger.pk).update(barcode="6161101234567")
+    assert second.client.get("/api/v1/inventory/scan/?barcode=6161101234567").json()["found"]["variant_id"] == second.charger.pk
+    # Naming the first business's item from the second one changes nothing.
+    sent = second.client.post("/api/v1/inventory/scan/receive/", {"barcode": "6009876543210", "variant_id": first.charger.pk, "name": "Taken",
+                              "category_id": 1, "selling_price": "1", "quantity": "1", "unit_cost": "1"}, format="json")
+    assert sent.status_code == 400
+    with organization_context(first.org):
+        first.charger.refresh_from_db()
+        assert (first.charger.barcode, first.charger.product.name) == ("6161101234567", "Alpha charger")
+
+
+def test_someone_who_only_sells_sees_the_item_without_its_buying_price(client, shop):
+    from apps.tenancy.permissions import has_business_permission  # noqa: F401
+    from unittest import mock
+    allowed = {"commerce.add_sale"}
+    with mock.patch("apps.inventory.scan_receive.has_business_permission", lambda user, perm: perm in allowed):
+        body = client.get("/api/v1/inventory/scan/?barcode=6974415130015&name=x").json()
+    assert body["found"]["name"] == "Type-C cable" and "unit_cost" not in body["found"] and "supplier_name" not in body["found"]
+    assert body["suggestion"] is None and "habit" not in body

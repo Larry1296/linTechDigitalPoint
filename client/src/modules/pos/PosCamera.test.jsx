@@ -67,3 +67,9 @@ it("shows the item just scanned large, as a supermarket till does: its price, ho
   fireEvent.click(within(shown).getByRole("button", { name: "One less" }));
   expect(within(shown).getByText("In this sale").nextSibling).toHaveTextContent("1 =");
 });
+
+it("an item sold from the Scan page arrives in the sale with its quantity, to be paid at the till", async () => {
+  render(<MemoryRouter initialEntries={[{ pathname: "/admin/pos", state: { sell: { code: "6161101234567", quantity: 3 } } }]}><PosPage /></MemoryRouter>);
+  expect(await screen.findByText("Added Charger")).toBeInTheDocument();
+  expect(screen.getByText(/^3 items/)).toBeInTheDocument();
+});
