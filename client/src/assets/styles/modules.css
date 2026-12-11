@@ -120,36 +120,14 @@ label:where(:has(> input[type="radio"])) {
     transform: rotate(360deg);
   }
 }
-/* Page loading: a deep-red heart beating in the centre of the screen, lub-dub about 75 a minute. */
+/* Page loading: the opening screen's look (index.html styles .splashStage, .splashTile, .splashBar), fading in after a
+   moment so a quick page never flashes it. */
 .loadingScreen {
-  position: fixed;
-  inset: 0;
-  z-index: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
+  animation: loaderIn 260ms 180ms ease both;
 }
-.heart {
-  width: min(96px, 24vw);
-  height: auto;
-  overflow: visible;
-  fill: #8b0000;
-  filter: drop-shadow(0 3px 8px rgba(139, 0, 0, 0.4));
-  transform-origin: 50% 55%;
-  animation: heartBeat 0.8s ease-in-out infinite;
-}
-@keyframes heartBeat {
-  0%, 100% { transform: scale(1); }
-  15% { transform: scale(1.18); }
-  30% { transform: scale(1.02); }
-  45% { transform: scale(1.12); }
-  65% { transform: scale(1); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .heart {
-    animation: none;
-  }
+@keyframes loaderIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .error,
 .formError {

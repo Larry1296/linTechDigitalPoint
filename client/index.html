@@ -53,14 +53,16 @@
     <style>
       /* The opening screen of the installed app (and of the workspace in a browser): it carries on from the phone's own
          splash (the icon on dark blue) and stays until the first page is ready. Public pages never show it. */
-      #appSplash { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; overflow: hidden;
+      #appSplash, .appLoader { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; overflow: hidden;
         background: radial-gradient(120% 80% at 50% 38%, #163a80 0%, #0b2452 38%, #081d3a 62%, #040c1d 100%);
         color: #fff; font: 800 28px/1.2 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.02em; transition: opacity 420ms ease, transform 420ms ease; }
       #appSplash[hidden] { display: none; }
+      /* A page loading inside the app (src/components/States.jsx) sits under dialogs and the lock screen and never takes a tap. */
+      .appLoader { z-index: 900; pointer-events: none; }
       #appSplash.splashOut { opacity: 0; transform: scale(1.04); pointer-events: none; }
-      #appSplash::before, #appSplash::after { content: ""; position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(60px); opacity: .35; }
-      #appSplash::before { left: -30vmax; top: -25vmax; background: #2563eb; animation: splashDrift 7s ease-in-out infinite alternate; }
-      #appSplash::after { right: -35vmax; bottom: -35vmax; background: #10b981; opacity: .18; animation: splashDrift 9s ease-in-out infinite alternate-reverse; }
+      #appSplash::before, #appSplash::after, .appLoader::before, .appLoader::after { content: ""; position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(60px); opacity: .35; }
+      #appSplash::before, .appLoader::before { left: -30vmax; top: -25vmax; background: #2563eb; animation: splashDrift 7s ease-in-out infinite alternate; }
+      #appSplash::after, .appLoader::after { right: -35vmax; bottom: -35vmax; background: #10b981; opacity: .18; animation: splashDrift 9s ease-in-out infinite alternate-reverse; }
       .splashStage { position: relative; z-index: 1; display: grid; justify-items: center; gap: 22px; perspective: 700px; }
       .splashTile { position: relative; width: 124px; height: 124px; border-radius: 29px; transform-style: preserve-3d;
         animation: splashTilt 1100ms cubic-bezier(.18,.9,.22,1.15) both, splashFloat 2.8s 1100ms ease-in-out infinite alternate; }
@@ -74,7 +76,12 @@
       .splashMark .dfLine { transform-box: fill-box; transform-origin: left center; animation: splashLine 620ms cubic-bezier(.2,.85,.25,1.1) both; }
       .splashMark .dfLine1 { animation-delay: 260ms; } .splashMark .dfLine2 { animation-delay: 380ms; } .splashMark .dfLine3 { animation-delay: 500ms; }
       .splashMark .dfDot { transform-box: fill-box; transform-origin: center; animation: splashDot 700ms 620ms cubic-bezier(.3,1.6,.5,1) both, splashGlow 1.6s 1.4s ease-in-out infinite alternate; }
+      .splashInitials { display: grid !important; place-items: center; color: #fff; font-size: 46px; font-weight: 800; letter-spacing: -0.02em;
+        background: linear-gradient(135deg, #5b9bff, #2f6bf0 45%, #1638a8); animation: splashRise 600ms 200ms ease both; }
+      .splashLogo { animation: splashTilt 1100ms cubic-bezier(.18,.9,.22,1.15) both, splashFloat 2.8s 1100ms ease-in-out infinite alternate; }
+      .splashLogo img { display: block; max-width: min(260px, 70vw); max-height: 130px; object-fit: contain; filter: drop-shadow(0 14px 28px rgb(2 8 30 / 55%)); }
       .splashName { margin: 6px 0 0; animation: splashRise 700ms 520ms cubic-bezier(.2,.8,.2,1) both; text-shadow: 0 6px 24px rgb(0 0 0 / 35%); }
+      .splashBusinessName { max-width: 80vw; text-align: center; color: #fff; }
       .splashName span { background: linear-gradient(90deg, #93c5fd, #4ade80); -webkit-background-clip: text; background-clip: text; color: transparent; }
       .splashTag { margin: -12px 0 0; color: #9fb4d6; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; animation: splashRise 700ms 680ms ease both; }
       .splashBar { width: 132px; height: 4px; border-radius: 99px; overflow: hidden; background: rgb(255 255 255 / 10%); animation: splashRise 600ms 800ms ease both; }
@@ -90,7 +97,7 @@
       @keyframes splashRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
       @keyframes splashLoad { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
       @keyframes splashDrift { to { transform: translate(8vmax, 6vmax); } }
-      @media (prefers-reduced-motion: reduce) { #appSplash *, #appSplash::before, #appSplash::after { animation: none !important; } }
+      @media (prefers-reduced-motion: reduce) { #appSplash *, #appSplash::before, #appSplash::after, .appLoader *, .appLoader::before, .appLoader::after { animation: none !important; } }
     </style>
   </head>
   <body>
@@ -149,6 +156,46 @@
         var splash = document.getElementById("appSplash");
         var installed = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
         if (!installed && !/^\/(admin|login)(\/|$)/.test(window.location.pathname)) { splash.remove(); return; }
+        // Inside a business (its pages, or the installed app opening on them), its own logo takes DukaFlow's place,
+        // or its initials and name when it has no logo; the sign-in page and everything outside stay DukaFlow.
+        var brand = null;
+        try { brand = /^\/admin(\/|$)/.test(window.location.pathname) || (installed && window.location.pathname === "/") ? JSON.parse(localStorage.getItem("dukaflow.splashBrand") || "null") : null; } catch (e) { brand = null; }
+        if (brand && brand.name) {
+          var stage = splash.querySelector(".splashStage");
+          var tile = splash.querySelector(".splashTile");
+          var name = splash.querySelector(".splashName");
+          var initials = function () {
+            var mark = document.createElement("span");
+            mark.className = "splashMark splashInitials";
+            mark.textContent = brand.initials || "";
+            var shine = document.createElement("div");
+            shine.className = "splashShine";
+            var box = document.createElement("div");
+            box.className = "splashTile";
+            box.append(mark, shine);
+            var label = document.createElement("p");
+            label.className = "splashName splashBusinessName";
+            label.textContent = brand.name;
+            return [box, label];
+          };
+          var parts = initials();
+          if (brand.logo) {
+            var holder = document.createElement("div");
+            holder.className = "splashLogo";
+            var img = document.createElement("img");
+            img.alt = brand.name;
+            img.src = brand.logo;
+            img.onerror = function () { if (holder.isConnected) holder.replaceWith(parts[0], parts[1]); };
+            holder.append(img);
+            parts = [holder];
+          }
+          tile.replaceWith.apply(tile, parts);
+          name.remove();
+          var tag = splash.querySelector(".splashTag");
+          if (tag) tag.remove();
+          splash.setAttribute("aria-label", "Opening " + brand.name);
+          stage.dataset.business = "true";
+        }
         splash.hidden = false;
         setTimeout(function () { if (splash.isConnected) { splash.classList.add("splashOut"); setTimeout(function () { splash.remove(); }, 450); } }, 12000);
       })();

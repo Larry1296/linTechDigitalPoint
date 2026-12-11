@@ -2,6 +2,8 @@ import { useId } from "react";
 import { usePlatform } from "../modules/platform/PlatformContext";
 import "./brand.css";
 import { LogoImage } from "./LogoImage";
+import { businessInitials } from "../core/organization/initials";
+export { businessInitials };
 
 // The platform's own mark: three ledger lines and a dot on a blue tile, the same as favicon.svg and logo.png.
 // It never shows any subscriber's branding, because every business on the platform is a tenant.
@@ -39,13 +41,6 @@ export function PlatformLogo({ compact = false }) {
     <PlatformMark size={compact ? 32 : 40} />
     <span className={`platformLogoName${joined ? " joined" : ""}`}><span className="platformLogoLead">{lead}</span>{accent && <>{joined ? "" : " "}<span className="platformLogoAccent">{accent}</span></>}</span>
   </span>;
-}
-
-export function businessInitials(name = "") {
-  let words = name.split(/[^A-Za-z0-9]+/).filter(Boolean);
-  // A joined-up name such as "LinTechDigitalPoint" is split at its capitals.
-  if (words.length === 1) words = words[0].replace(/([a-z])([A-Z])/g, "$1 $2").split(" ");
-  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2)).toUpperCase();
 }
 
 // A subscriber's own identity inside its workspace: its logo if uploaded, otherwise its initials and name.

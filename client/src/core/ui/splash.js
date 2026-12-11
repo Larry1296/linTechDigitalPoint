@@ -1,5 +1,5 @@
 // The opening screen (index.html, #appSplash) leaves once the first page is ready: the app has drawn its page and
-// nothing is still loading (no beating heart, src/components/States.jsx). It stays until its opening has played (counted
+// nothing is still loading (no page loader, src/components/States.jsx). It stays until its opening has played (counted
 // from when the app started opening, so it adds no wait to a slow start) and fades out instead of vanishing.
 const SHOWN_AT_LEAST = 1100;
 
