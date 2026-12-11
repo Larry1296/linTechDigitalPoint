@@ -2,10 +2,11 @@ import { useTranslation, setLanguage } from "../core/i18n";
 import { BackLink, parentPage } from "../components/navigation/BackLink";
 import { AppTabBar, appTabs, tabFor } from "../components/navigation/AppTabBar";
 import { useScrolledTitle } from "../core/ui/useScrolledTitle";
+import { prefetchSnapshot } from "../core/data/dashboardSnapshot";
 import { ThemePicker } from "../components/ThemePicker";
 import "./workspace.css";
 import { useMediaQuery } from "../core/ui/useMediaQuery";
-import { switchBusiness, switchBranch } from "../modules/platform/Onboarding";
+import { switchBusiness, switchBranch } from "../core/organization/switching";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { setOutcomeNavigate } from "../core/ui/outcome";
 import { SidebarNavigation } from "../components/navigation/SidebarNavigation";
@@ -39,7 +40,8 @@ import {
 import { Outlet } from "react-router-dom";
 import { useKeyboardShortcuts } from "../core/ui/keyboardShortcuts";
 import { SubscriptionBanner } from "../modules/billing/SubscriptionBanner";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { Loading } from "../components/States";
 import { useAuth } from "../core/auth/AuthContext";
 import { AppFooter } from "../components/AppChrome";
 import { BusinessBrand } from "../components/Brand";
@@ -156,6 +158,8 @@ export function StaffLayout() {
   const mainRef = useRef(null);
   const pageRef = useRef(null);
   useKeyboardShortcuts();
+  // The dashboard's figures are asked for as the workspace opens, while the dashboard's own code is still downloading.
+  useEffect(() => { if (pathname === "/admin/dashboard") prefetchSnapshot(user); }, []);
   // Phones and tablets get the installed app's shell: a bar with Back and the page's name, tabs along the bottom, More
   // for the full menu, and no website footer. The body class lets pages lift what sits at the bottom above the tabs.
   useEffect(() => {
@@ -269,7 +273,8 @@ export function StaffLayout() {
         <main ref={mainRef} inert={drawerOpen ? true : undefined}>
           {!compact && !(["/admin/products", "/admin/product-lookup", "/admin/categories"].includes(pathname)) && <BackLink />}
           <SubscriptionBanner organization={organization} canManage={["OWNER", "ADMIN"].includes(user.roles?.[0])} />
-          <div ref={pageRef} className="pageBody"><Outlet /></div>
+          {/* A page opened for the first time downloads its code; the bar, menu and tabs stay while it does. */}
+          <div ref={pageRef} className="pageBody"><Suspense fallback={<Loading />}><Outlet /></Suspense></div>
         </main>
       </div>
       {/* The assistant answers about the business's records and money, which are the owner's: not an employee's. */}

@@ -1,53 +1,68 @@
-import { SalesPage } from "../modules/admin/SalesPage";
-import { QuickReceivePage } from "../modules/receiving/QuickReceivePage";
-import { LedgerPage, ExpensesPage } from "../modules/admin/LedgerPage";
-import { AccountingReportsPage } from "../modules/admin/AccountingReportsPage";
-import { ProductLookupPage } from "../modules/products/ProductLookupPage";
 import { PublicHome } from "../modules/platform/PublicSite";
 import { PUBLIC_PATHS } from "../seo/publicPages";
-import { PublicReceiptPage } from "../modules/receipts/PublicReceiptPage";
-import { RegisterPage, OnboardingPage, SelectBusinessPage, ForgotPasswordPage, ResetPasswordPage } from "../modules/platform/Onboarding";
-import { SubscriptionPage } from "../modules/billing/SubscriptionPage";
-import { MoneyLentPage } from "../modules/loans/MoneyLentPage";
-import { InvestmentsPage } from "../modules/investments/InvestmentsPage";
 import { ProtectedPages } from "../core/auth/ProtectedPages";
-import { MoneyCheckPage } from "../modules/accounting/MoneyCheckPage";
-import { StockCheckPage } from "../modules/inventory/StockCheckPage";
-import { PlatformAdminPage } from "../modules/billing/PlatformAdminPage";
-import { AssistantAdminPage } from "../modules/billing/AssistantAdminPage";
-import { SettingsPage } from "../modules/settings/SettingsPage";
-import { ReceiptHistoryPage } from "../modules/inventory/ReceiptHistoryPage";
-import { StockAdjustmentPage } from "../modules/inventory/StockAdjustmentPage";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { StaffLayout } from "../layouts/StaffLayout";
 import { LoginPage } from "../modules/auth/AuthPages";
-import {
-  AnalyticsPage,
-  DashboardPage,
-  PosPage,
-} from "../modules/admin/AdminPages";
-import { DigitalShopPage } from "../modules/digital-shop/DigitalShopPage";
-import { CategoriesPage } from "../modules/digital-shop/CategoriesPage";
-import { BrandsPage } from "../modules/products/BrandsPage";
-import { ProductsPage } from "../modules/products/ProductsPage";
-import { BarcodeLabelsPage } from "../modules/products/BarcodeLabelsPage";
-import { ReceivePage } from "../modules/receiving/ReceivePage";
 import { StaffProtectedRoute } from "./ProtectedRoutes";
-import { CyberDashboardPage } from "../modules/cyber/CyberDashboardPage";
-import { CyberIncomePage, CyberServiceIncomePage } from "../modules/cyber/CyberIncomePage";
-import { WorkersPage } from "../modules/cyber/WorkersPage";
-import { MpesaDashboardPage } from "../modules/mpesa/MpesaDashboardPage";
-import { MpesaCommissionPage } from "../modules/mpesa/MpesaCommissionPage";
-import { MkopaPage } from "../modules/mkopa/MkopaPage";
-import { ToBuyPage } from "../modules/tobuy/ToBuyPage";
-import { PromisesPage } from "../modules/promises/PromisesPage";
-import { ChamaDetailPage, ChamaHomePage, ChamaSetupPage } from "../modules/chama/ChamaPages";
-import { FrontDeskPage, GuestsPage } from "../modules/hotel/FrontDeskPage";
-import { StayPage } from "../modules/hotel/StayPage";
-import { RoomsSetupPage } from "../modules/hotel/RoomsSetupPage";
-import { KitchenPage, MenuPage } from "../modules/hotel/MenuKitchenPages";
+import { lazy, Suspense } from "react";
+import { Loading } from "../components/States";
+
+// Each page is its own download, fetched when it is first opened, so a phone starts with only the code for the page in
+// front of it instead of the whole app. The public site, sign-in and the workspace's frame come with the first load.
+const page = (load, name) => lazy(() => load().then((module) => ({ default: module[name] })));
+const SalesPage = page(() => import("../modules/admin/SalesPage"), "SalesPage");
+const QuickReceivePage = page(() => import("../modules/receiving/QuickReceivePage"), "QuickReceivePage");
+const LedgerPage = page(() => import("../modules/admin/LedgerPage"), "LedgerPage");
+const ExpensesPage = page(() => import("../modules/admin/LedgerPage"), "ExpensesPage");
+const AccountingReportsPage = page(() => import("../modules/admin/AccountingReportsPage"), "AccountingReportsPage");
+const ProductLookupPage = page(() => import("../modules/products/ProductLookupPage"), "ProductLookupPage");
+const PublicReceiptPage = page(() => import("../modules/receipts/PublicReceiptPage"), "PublicReceiptPage");
+const RegisterPage = page(() => import("../modules/platform/Onboarding"), "RegisterPage");
+const OnboardingPage = page(() => import("../modules/platform/Onboarding"), "OnboardingPage");
+const SelectBusinessPage = page(() => import("../modules/platform/Onboarding"), "SelectBusinessPage");
+const ForgotPasswordPage = page(() => import("../modules/platform/Onboarding"), "ForgotPasswordPage");
+const ResetPasswordPage = page(() => import("../modules/platform/Onboarding"), "ResetPasswordPage");
+const SubscriptionPage = page(() => import("../modules/billing/SubscriptionPage"), "SubscriptionPage");
+const MoneyLentPage = page(() => import("../modules/loans/MoneyLentPage"), "MoneyLentPage");
+const InvestmentsPage = page(() => import("../modules/investments/InvestmentsPage"), "InvestmentsPage");
+const MoneyCheckPage = page(() => import("../modules/accounting/MoneyCheckPage"), "MoneyCheckPage");
+const StockCheckPage = page(() => import("../modules/inventory/StockCheckPage"), "StockCheckPage");
+const PlatformAdminPage = page(() => import("../modules/billing/PlatformAdminPage"), "PlatformAdminPage");
+const AssistantAdminPage = page(() => import("../modules/billing/AssistantAdminPage"), "AssistantAdminPage");
+const SettingsPage = page(() => import("../modules/settings/SettingsPage"), "SettingsPage");
+const ReceiptHistoryPage = page(() => import("../modules/inventory/ReceiptHistoryPage"), "ReceiptHistoryPage");
+const StockAdjustmentPage = page(() => import("../modules/inventory/StockAdjustmentPage"), "StockAdjustmentPage");
+const AnalyticsPage = page(() => import("../modules/admin/AdminPages"), "AnalyticsPage");
+const DashboardPage = page(() => import("../modules/admin/DashboardPage"), "DashboardPage");
+const PosPage = page(() => import("../modules/pos/PosPage"), "PosPage");
+const DigitalShopPage = page(() => import("../modules/digital-shop/DigitalShopPage"), "DigitalShopPage");
+const CategoriesPage = page(() => import("../modules/digital-shop/CategoriesPage"), "CategoriesPage");
+const BrandsPage = page(() => import("../modules/products/BrandsPage"), "BrandsPage");
+const ProductsPage = page(() => import("../modules/products/ProductsPage"), "ProductsPage");
+const BarcodeLabelsPage = page(() => import("../modules/products/BarcodeLabelsPage"), "BarcodeLabelsPage");
+const ReceivePage = page(() => import("../modules/receiving/ReceivePage"), "ReceivePage");
+const CyberDashboardPage = page(() => import("../modules/cyber/CyberDashboardPage"), "CyberDashboardPage");
+const CyberIncomePage = page(() => import("../modules/cyber/CyberIncomePage"), "CyberIncomePage");
+const CyberServiceIncomePage = page(() => import("../modules/cyber/CyberIncomePage"), "CyberServiceIncomePage");
+const WorkersPage = page(() => import("../modules/cyber/WorkersPage"), "WorkersPage");
+const MpesaDashboardPage = page(() => import("../modules/mpesa/MpesaDashboardPage"), "MpesaDashboardPage");
+const MpesaCommissionPage = page(() => import("../modules/mpesa/MpesaCommissionPage"), "MpesaCommissionPage");
+const MkopaPage = page(() => import("../modules/mkopa/MkopaPage"), "MkopaPage");
+const ToBuyPage = page(() => import("../modules/tobuy/ToBuyPage"), "ToBuyPage");
+const PromisesPage = page(() => import("../modules/promises/PromisesPage"), "PromisesPage");
+const ChamaDetailPage = page(() => import("../modules/chama/ChamaPages"), "ChamaDetailPage");
+const ChamaHomePage = page(() => import("../modules/chama/ChamaPages"), "ChamaHomePage");
+const ChamaSetupPage = page(() => import("../modules/chama/ChamaPages"), "ChamaSetupPage");
+const FrontDeskPage = page(() => import("../modules/hotel/FrontDeskPage"), "FrontDeskPage");
+const GuestsPage = page(() => import("../modules/hotel/FrontDeskPage"), "GuestsPage");
+const StayPage = page(() => import("../modules/hotel/StayPage"), "StayPage");
+const RoomsSetupPage = page(() => import("../modules/hotel/RoomsSetupPage"), "RoomsSetupPage");
+const KitchenPage = page(() => import("../modules/hotel/MenuKitchenPages"), "KitchenPage");
+const MenuPage = page(() => import("../modules/hotel/MenuKitchenPages"), "MenuPage");
 export function AppRoutes() {
   return (
+    <Suspense fallback={<Loading />}>
     <Routes>
       {PUBLIC_PATHS.map(path => <Route key={path} path={path} element={<PublicHome />} />)}
       <Route path="/register" element={<RegisterPage />} />
@@ -121,5 +136,6 @@ export function AppRoutes() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   );
 }

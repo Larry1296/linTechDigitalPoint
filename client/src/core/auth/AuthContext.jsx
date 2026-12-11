@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { SessionLockOverlay } from "./SessionLockOverlay";
 import { LockCountdown, WARNING_MS } from "./LockCountdown";
 import { forgetPasswordLength, rememberPasswordLength } from "./passwordLength";
+import { forgetSnapshots } from "../data/dashboardSnapshot";
 import { biometricAvailable, cancelled, deviceCheck, keyHere, signInWithKey, signWithKey } from "./biometric";
 
 const AuthContext = createContext(null);
@@ -320,6 +321,7 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     await api("/api/v1/auth/logout/", { method: "POST" });
     clearIdentity();
+    forgetSnapshots();
     broadcast("logout");
     navigate("/", { replace: true });
   };

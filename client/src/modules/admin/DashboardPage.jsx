@@ -4,7 +4,7 @@ import { interestText, owedText, profitSum, profitText, stockText } from "./plai
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useAuth } from "../../core/auth/AuthContext";
-import { api } from "../../core/api/client";
+import { keptSnapshot, loadSnapshot } from "../../core/data/dashboardSnapshot";
 import { ErrorState, Loading } from "../../components/States";
 import { useLiveRefresh } from "../../core/data/liveRefresh";
 import { InvestmentReminder } from "../investments/InvestmentReminder";
@@ -69,7 +69,7 @@ function owedNote(receivables, money) {
 function BusinessDashboard() {
   const { user } = useAuth();
   const organizationId = user?.organization?.id;
-  const [snapshot, setSnapshot] = useState(null);
+  const [snapshot, setSnapshot] = useState(() => keptSnapshot(user, ""));
   const [error, setError] = useState("");
   const [periodQuery, setPeriodQuery] = useState("");
   const refresh = useRef(() => {});
@@ -82,7 +82,7 @@ function BusinessDashboard() {
       if (pending) return;
       pending = true;
       try {
-        const data = await api("/api/v1/inventory/dashboard/" + periodQuery);
+        const data = await loadSnapshot(user, periodQuery);
         if (active) { setSnapshot(data); setError(""); }
       } catch (err) {
         if (active) setError(err.message);

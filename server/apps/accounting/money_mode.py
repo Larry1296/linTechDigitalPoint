@@ -15,6 +15,9 @@ products is one business, while a cyber with a shop and an M-Pesa agency is seve
 with parts sees each part's contribution and shares its running costs between them. Profit is always the whole
 business's: the parts' contributions add up to it. The owner may name each part ("Salon", "Spares").
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 ONE_DRAWER, SEPARATE_CASH = "ONE_DRAWER", "SEPARATE_CASH"
 MODES = {ONE_DRAWER: "One drawer for everything, each part's money labelled",
          SEPARATE_CASH: "A separate cash drawer for each part of the business"}
@@ -26,12 +29,29 @@ NAMES = {key: name for key, _, name, _ in PARTS}
 MONEY_NAMES = {key: money for key, _, _, money in PARTS}
 
 
+# While one read-only request builds a big page (the dashboard), the business it is for is read once and remembered,
+# instead of loaded again by each of the hundred questions about its parts and names.
+_remembered = ContextVar("remembered_organization", default=None)
+
+
+@contextmanager
+def remembering(organization):
+    token = _remembered.set(organization)
+    try:
+        yield
+    finally:
+        _remembered.reset(token)
+
+
 def _organization(organization=None):
     if organization is not None:
         return organization
     from apps.tenancy.context import organization_id
     from apps.tenancy.models import Organization
     pk = organization_id()
+    remembered = _remembered.get()
+    if remembered is not None and pk and remembered.pk == pk:
+        return remembered
     return Organization.objects.filter(pk=pk).first() if pk else None
 
 

@@ -50,6 +50,48 @@
       /* Shown only until the app starts (or to visitors without JavaScript); React replaces it. */
       .pageText { max-width: 720px; margin: 0 auto; padding: 48px 16px; font: 16px/1.6 system-ui, sans-serif; color: #0f172a; }
       .pageText h1 { font-size: 28px; line-height: 1.25; margin: 0 0 16px; }    </style>
+    <style>
+      /* The opening screen of the installed app (and of the workspace in a browser): it carries on from the phone's own
+         splash (the icon on dark blue) and stays until the first page is ready. Public pages never show it. */
+      #appSplash { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; overflow: hidden;
+        background: radial-gradient(120% 80% at 50% 38%, #163a80 0%, #0b2452 38%, #081d3a 62%, #040c1d 100%);
+        color: #fff; font: 800 28px/1.2 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.02em; transition: opacity 420ms ease, transform 420ms ease; }
+      #appSplash[hidden] { display: none; }
+      #appSplash.splashOut { opacity: 0; transform: scale(1.04); pointer-events: none; }
+      #appSplash::before, #appSplash::after { content: ""; position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(60px); opacity: .35; }
+      #appSplash::before { left: -30vmax; top: -25vmax; background: #2563eb; animation: splashDrift 7s ease-in-out infinite alternate; }
+      #appSplash::after { right: -35vmax; bottom: -35vmax; background: #10b981; opacity: .18; animation: splashDrift 9s ease-in-out infinite alternate-reverse; }
+      .splashStage { position: relative; z-index: 1; display: grid; justify-items: center; gap: 22px; perspective: 700px; }
+      .splashTile { position: relative; width: 124px; height: 124px; border-radius: 29px; transform-style: preserve-3d;
+        animation: splashTilt 1100ms cubic-bezier(.18,.9,.22,1.15) both, splashFloat 2.8s 1100ms ease-in-out infinite alternate; }
+      .splashTile::before { content: ""; position: absolute; left: 10%; right: 10%; bottom: -26px; height: 22px; border-radius: 50%;
+        background: radial-gradient(closest-side, rgb(0 0 0 / 55%), transparent); animation: splashShadow 2.8s 1100ms ease-in-out infinite alternate; }
+      .splashTile .splashMark { position: relative; display: block; width: 124px; height: 124px; border-radius: 29px; overflow: hidden;
+        box-shadow: 0 18px 40px rgb(2 8 30 / 55%), 0 0 0 1px rgb(255 255 255 / 8%); }
+      .splashShine { position: absolute; inset: 0; border-radius: 29px; overflow: hidden; pointer-events: none; }
+      .splashShine::after { content: ""; position: absolute; top: -20%; bottom: -20%; width: 45%; left: -60%; transform: skewX(-20deg);
+        background: linear-gradient(90deg, transparent, rgb(255 255 255 / 45%), transparent); animation: splashSweep 2.8s 900ms ease-in-out infinite; }
+      .splashMark .dfLine { transform-box: fill-box; transform-origin: left center; animation: splashLine 620ms cubic-bezier(.2,.85,.25,1.1) both; }
+      .splashMark .dfLine1 { animation-delay: 260ms; } .splashMark .dfLine2 { animation-delay: 380ms; } .splashMark .dfLine3 { animation-delay: 500ms; }
+      .splashMark .dfDot { transform-box: fill-box; transform-origin: center; animation: splashDot 700ms 620ms cubic-bezier(.3,1.6,.5,1) both, splashGlow 1.6s 1.4s ease-in-out infinite alternate; }
+      .splashName { margin: 6px 0 0; animation: splashRise 700ms 520ms cubic-bezier(.2,.8,.2,1) both; text-shadow: 0 6px 24px rgb(0 0 0 / 35%); }
+      .splashName span { background: linear-gradient(90deg, #93c5fd, #4ade80); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .splashTag { margin: -12px 0 0; color: #9fb4d6; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; animation: splashRise 700ms 680ms ease both; }
+      .splashBar { width: 132px; height: 4px; border-radius: 99px; overflow: hidden; background: rgb(255 255 255 / 10%); animation: splashRise 600ms 800ms ease both; }
+      .splashBar::after { content: ""; display: block; width: 40%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #60a5fa, #4ade80);
+        animation: splashLoad 1.3s ease-in-out infinite; }
+      @keyframes splashTilt { from { opacity: .0; transform: rotateX(32deg) rotateY(-28deg) scale(.7); } 60% { opacity: 1; } to { transform: none; } }
+      @keyframes splashFloat { to { transform: translateY(-7px); } }
+      @keyframes splashShadow { to { transform: scale(.86); opacity: .7; } }
+      @keyframes splashSweep { 0% { left: -60%; } 45%, 100% { left: 130%; } }
+      @keyframes splashLine { from { transform: scaleX(0); opacity: 0; } to { transform: none; opacity: 1; } }
+      @keyframes splashDot { from { transform: scale(0) translateY(-40%); } to { transform: none; } }
+      @keyframes splashGlow { to { filter: brightness(1.18) drop-shadow(0 0 10px #7dd3fc); } }
+      @keyframes splashRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+      @keyframes splashLoad { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+      @keyframes splashDrift { to { transform: translate(8vmax, 6vmax); } }
+      @media (prefers-reduced-motion: reduce) { #appSplash *, #appSplash::before, #appSplash::after { animation: none !important; } }
+    </style>
   </head>
   <body>
     <div id="root">
@@ -61,6 +103,56 @@
       <!-- /page-text -->
       </div>
     </div>
+    <div id="appSplash" hidden role="status" aria-label="Opening DukaFlow">
+      <div class="splashStage">
+        <div class="splashTile"><svg class="splashMark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="128" height="128"><defs>
+  <linearGradient id="dfTile" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#5b9bff"/><stop offset=".45" stop-color="#2f6bf0"/><stop offset="1" stop-color="#1638a8"/>
+  </linearGradient>
+  <radialGradient id="dfLight" cx=".22" cy=".12" r=".9">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".38"/><stop offset=".45" stop-color="#ffffff" stop-opacity=".06"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="dfShade" x1="0" y1="0" x2="0" y2="1">
+    <stop offset=".55" stop-color="#0a1f66" stop-opacity="0"/><stop offset="1" stop-color="#0a1f66" stop-opacity=".45"/>
+  </linearGradient>
+  <linearGradient id="dfRim" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".7"/><stop offset=".25" stop-color="#ffffff" stop-opacity=".08"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="dfBar" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#eef4ff"/><stop offset="1" stop-color="#c9dafc"/>
+  </linearGradient>
+  <linearGradient id="dfBarShine" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset=".5" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="dfDot" cx=".36" cy=".3" r=".75">
+    <stop offset="0" stop-color="#f0f9ff"/><stop offset=".3" stop-color="#93e2ff"/><stop offset=".7" stop-color="#38bdf8"/><stop offset="1" stop-color="#22c55e"/>
+  </radialGradient>
+  <radialGradient id="dfGlow" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#7dd3fc" stop-opacity=".75"/><stop offset="1" stop-color="#7dd3fc" stop-opacity="0"/>
+  </radialGradient>
+  <filter id="dfLift" x="-30%" y="-60%" width="160%" height="260%">
+    <feDropShadow dx="0" dy="9" stdDeviation="9" flood-color="#0a1d5c" flood-opacity=".5"/>
+  </filter>
+  <filter id="dfTileShadow" x="-20%" y="-20%" width="140%" height="150%">
+    <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#020a24" flood-opacity=".55"/>
+  </filter>
+</defs><g class="dfTile"><rect width="512" height="512" rx="118" fill="url(#dfTile)"/><rect width="512" height="512" rx="118" fill="url(#dfShade)"/><rect width="512" height="512" rx="118" fill="url(#dfLight)"/><rect x="3" y="3" width="506" height="506" rx="115" fill="none" stroke="url(#dfRim)" stroke-width="6"/></g><g class="dfLine dfLine1" opacity="1" filter="url(#dfLift)"><rect x="118" y="128" width="276" height="52" rx="26" fill="url(#dfBar)"/><rect x="128" y="133" width="256" height="20" rx="10" fill="url(#dfBarShine)" opacity=".8"/></g><g class="dfLine dfLine2" opacity=".96" filter="url(#dfLift)"><rect x="118" y="230" width="212" height="52" rx="26" fill="url(#dfBar)"/><rect x="128" y="235" width="192" height="20" rx="10" fill="url(#dfBarShine)" opacity=".8"/></g><g class="dfLine dfLine3" opacity=".92" filter="url(#dfLift)"><rect x="118" y="330" width="148" height="52" rx="26" fill="url(#dfBar)"/><rect x="128" y="335" width="128" height="20" rx="10" fill="url(#dfBarShine)" opacity=".8"/></g><g class="dfDot"><circle cx="352" cy="356" r="62" fill="url(#dfGlow)"/><circle cx="352" cy="358" r="37" fill="#0a1d5c" opacity=".35" filter="url(#dfLift)"/><circle cx="352" cy="356" r="37" fill="url(#dfDot)"/><ellipse cx="341" cy="341" rx="15" ry="10" fill="#ffffff" opacity=".75"/></g></svg><div class="splashShine"></div></div>
+        <p class="splashName">Duka<span>Flow</span></p>
+        <p class="splashTag">POS · Stock · M-Pesa</p>
+        <div class="splashBar"></div>
+      </div>
+    </div>
+    <script>
+      // Shown when the app is opened from the home screen, or a workspace page is opened in a browser. The app takes it
+      // away once its first page is ready (src/core/ui/splash.js); after 12 seconds it goes away on its own.
+      (function () {
+        var splash = document.getElementById("appSplash");
+        var installed = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+        if (!installed && !/^\/(admin|login)(\/|$)/.test(window.location.pathname)) { splash.remove(); return; }
+        splash.hidden = false;
+        setTimeout(function () { if (splash.isConnected) { splash.classList.add("splashOut"); setTimeout(function () { splash.remove(); }, 450); } }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

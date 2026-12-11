@@ -1,4 +1,6 @@
 """Tenant-scoped dashboard snapshots from posted books and operational records."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -40,8 +42,31 @@ def whole(units, profit_visible):
     return [*units, INVEST] if profit_visible and units else list(units)
 
 
+# While the dashboard is built (one read-only request) the same dates are asked for by several of its panels: each set
+# of dates is read once, and every panel gets its own copy of the rows.
+_pnl_memo = ContextVar("pnl_rows_memo", default=None)
+
+
+@contextmanager
+def remembering_rows():
+    token = _pnl_memo.set({})
+    try:
+        yield
+    finally:
+        _pnl_memo.reset(token)
+
+
 def pnl_rows(start, end):
     """[{date, unit, field, amount}] for revenue, cogs and expenses posted between start and end."""
+    memo = _pnl_memo.get()
+    if memo is None:
+        return _pnl_rows(start, end)
+    if (start, end) not in memo:
+        memo[(start, end)] = _pnl_rows(start, end)
+    return [dict(row) for row in memo[(start, end)]]
+
+
+def _pnl_rows(start, end):
     from apps.accounting.models import Expense, JournalLine
     lines = list(JournalLine.objects.filter(entry__posting_date__range=(start, end), account__kind__in=['REVENUE', 'COGS', 'EXPENSE'])
                  .values('account__code', 'account__name', 'account__kind', 'entry__source_key', 'entry__posting_date', 'entry__description')
@@ -202,9 +227,10 @@ def dashboard_snapshot(request):
     enabled = effective_modules(request.organization)
     permits = lambda permission: has_business_permission(request.user, permission)
     profit_visible = permits('accounting.view_profit')
-    if profit_visible:
-        from apps.accounting.investments import book_earnings
-        book_earnings()  # interest recorded before it counted in profit is counted once
+    # Old investment records separated and interest booked first (both once, then nothing to do), so every figure below
+    # is read from the books as they stand. The panels that call it again later find nothing left to do.
+    from apps.accounting.investments import settle_books
+    settle_books()
     visible_units = visible_units_for(request.user, request.organization)
     books = CashEntry.objects.filter(business_unit__in=visible_units, occurred_at__lte=now)
     daily = pnl_rows(today, today)

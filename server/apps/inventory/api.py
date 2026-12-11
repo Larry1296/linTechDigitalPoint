@@ -139,7 +139,10 @@ def dashboard(request):
         # The business's dashboard (sales, profit, money) is the owner's; an employee has their own (work_dashboard).
         return Response({"detail": "The business dashboard is the owner's. Yours is on your dashboard.", "code": "owner_only"}, status=403)
     from .dashboard import dashboard_snapshot
-    return Response(dashboard_snapshot(request))
+    from .dashboard import remembering_rows
+    from apps.accounting.money_mode import remembering
+    with remembering(request.organization), remembering_rows():
+        return Response(dashboard_snapshot(request))
 
 
 # What the people working in the business undid or corrected, as the owner reads it: action -> what it was.
