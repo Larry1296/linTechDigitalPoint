@@ -79,9 +79,9 @@ for (const [width, theme] of [
       await route.fulfill({ json });
     });
     await page.goto("/admin/receipts");
-    // Phones and tablets reach the sidebar through the topbar's menu button.
+    // Phones and tablets reach the full menu through the More tab along the bottom.
     if (width < 1024)
-      await page.getByRole("button", { name: "Open dashboard menu" }).click();
+      await page.getByRole("button", { name: "More", exact: true }).click();
     await expect(
       page.getByRole("link", { name: "Recent Receipts", exact: true }),
     ).toBeVisible();
