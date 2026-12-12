@@ -393,10 +393,11 @@ it("follows CIC's published rate by itself, with no monthly rate check", async (
 const own = { ...cic, id: 4, name: "CIC MMF", holder: "OWN", fund_check: { checked_at: "2026-12-04T10:00:00Z", balance: "390014.01", gap: "0", since: 0, waiting: false } };
 const shop = { ...cic, id: 5, name: "CIC MMF BUSINESS ACCOUNT", holder: "BUSINESS", fund_check: { checked_at: "2026-12-04T10:00:00Z", balance: "35674.00", gap: "0", since: 4, waiting: true } };
 const both = { ...listing(cic), investments: [own, shop] };
-const differ = { agrees: false, warning: "", moves: [{ from: 5, from_name: shop.name, to: 4, to_name: own.name, amount: "1900.00" }], accounts: [
+const differ = { agrees: false, explain: true, warning: "", moves: [{ from: 5, from_name: shop.name, to: 4, to_name: own.name, amount: "1900.00" }], accounts: [
   { investment: 4, name: own.name, holder: "OWN", shown: "391914.01", recorded: "390014.01", gap: "1900.00", interest: "0", left: "1900.00", recent: [] },
   { investment: 5, name: shop.name, holder: "BUSINESS", shown: "38874.00", recorded: "41877.00", gap: "-3003.00", interest: "0", left: "-3003.00",
     recent: [{ id: 208, kind: "DEPOSIT", amount: "2928.00", occurred_on: "2026-12-11" }] }] };
+const WHY = "I sent 1,900 to my own account by mistake on Friday";
 const openCheck = async () => {
   render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const reminder = await screen.findByRole("status", { name: "Check with CIC" });
@@ -421,10 +422,11 @@ it("compares each account with its own balance in CIC's app and makes the app ma
   expect(within(form()).getByText(/Did KSh 1,900\.00 go into CIC MMF instead of CIC MMF BUSINESS ACCOUNT\?/)).toBeInTheDocument();
   fireEvent.click(within(form()).getByLabelText("Yes, CIC has it there"));
   expect(within(form()).getByText("CIC MMF BUSINESS ACCOUNT: CIC has KSh 1,103.00 less. What was it?")).toBeInTheDocument();
-  expect(save).toBeDisabled();
   fireEvent.click(within(form()).getByLabelText("It was not sent: it is in the cash drawer"));
+  expect(save).toBeDisabled();  // not without an explanation
+  fireEvent.change(within(form()).getByLabelText("Explain the difference"), { target: { value: WHY } });
   await act(async () => { fireEvent.click(save); });
-  expect(sentChecks()[1]).toEqual(expect.objectContaining({ balances: { 4: "391914.01", 5: "38874" }, moved: true, answers: { 5: "CASH" },
+  expect(sentChecks()[1]).toEqual(expect.objectContaining({ balances: { 4: "391914.01", 5: "38874" }, moved: true, answers: { 5: "CASH" }, explanation: WHY,
     recorded: { 4: "390014.01", 5: "41877.00" } }));
   expect(screen.getByText("Every account now holds what CIC shows.")).toBeInTheDocument();
 });
@@ -435,12 +437,30 @@ it("asks about each account's whole difference when no money went into the other
   fireEvent.click(within(form()).getByLabelText("No, they are separate"));
   expect(within(form()).getByText("CIC MMF: CIC has KSh 1,900.00 more. What was it?")).toBeInTheDocument();
   expect(within(form()).getByText("CIC MMF BUSINESS ACCOUNT: CIC has KSh 3,003.00 less. What was it?")).toBeInTheDocument();
-  await act(async () => { fireEvent.click(within(form()).getByRole("button", { name: "Leave it for now" })); });
-  expect(sentChecks()[1]).toEqual(expect.objectContaining({ leave: true }));
+  const leave = within(form()).getByRole("button", { name: "Leave it for now" });
+  expect(leave).toBeDisabled();  // leaving it needs the explanation too
+  fireEvent.change(within(form()).getByLabelText("Explain the difference"), { target: { value: WHY } });
+  await act(async () => { fireEvent.click(leave); });
+  expect(sentChecks()[1]).toEqual(expect.objectContaining({ leave: true, explanation: WHY }));
+});
+
+it("asks for a surprise check, and lists the checks made with their explanations", async () => {
+  const calm = { ...shop, fund_check: own.fund_check };
+  const history = [{ id: 1, checked_at: "2026-12-12T14:18:00Z", surprise: true, checked_by: "Larry", settled: true, explanation: WHY,
+    accounts: [{ investment: 4, name: own.name, shown: "391914.01", recorded: "390014.01", gap: "1900.00" }] }];
+  api.mockImplementation(async () => ({ ...both, investments: [own, calm], fund_checks: [{ code: "CIC_MMF_KES", short: "CIC", surprise: true, history }] }));
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
+  const reminder = await screen.findByRole("status", { name: "Check with CIC" });
+  expect(reminder).toHaveTextContent("Surprise check: what does CIC show now?");
+  const row = screen.getByText(WHY).closest("tr");
+  expect(row).toHaveTextContent("surprise, Larry");
+  expect(row).toHaveTextContent("CIC MMF: KSh 1,900.00 more");
+  fireEvent.click(within(reminder).getByRole("button", { name: "Check with CIC" }));
+  expect(screen.getByRole("heading", { name: "Surprise check with CIC" })).toBeInTheDocument();
 });
 
 it("keeps the check when every account agrees", async () => {
-  api.mockImplementation(async (path, options) => (options?.method === "POST" ? { ...differ, agrees: true, moves: [] } : both));
+  api.mockImplementation(async (path, options) => (options?.method === "POST" ? { ...differ, agrees: true, explain: false, moves: [] } : both));
   await openCheck();
   expect(sentChecks()).toHaveLength(2);
   expect(screen.getByText("The app and CIC agree on every account.")).toBeInTheDocument();

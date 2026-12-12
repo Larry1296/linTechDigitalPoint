@@ -376,6 +376,25 @@ class InvestmentRate(TenantModel):
         default_manager_name = 'objects'
 
 
+class FundCheck(TenantModel):
+    """What the fund's own app (e.g. CIC's) showed for each account next to what the app had, and the explanation of any
+    difference. A surprise check is planned ahead at a random time nobody is shown (``due_at``) and is open until it is
+    done; a check the owner makes on their own has no due_at."""
+    fund = models.CharField(max_length=40)
+    due_at = models.DateTimeField(null=True, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+    accounts = models.JSONField(default=list, blank=True)  # [{"investment", "name", "shown", "recorded", "gap"}]
+    explanation = models.TextField(blank=True)  # required when an account differed by more than interest that was due
+    settled = models.BooleanField(default=True)  # False when the difference was left to settle later
+    checked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    class Meta:
+        ordering = ['-checked_at', '-pk']
+        constraints = [models.UniqueConstraint(fields=['organization', 'fund'], condition=Q(checked_at__isnull=True), name='acco_fundcheck_one_planned')]
+        base_manager_name = 'objects'
+        default_manager_name = 'objects'
+
+
 class NetWorthSnapshot(TenantModel):
     """The business's net worth as it stood on one day, kept so it can be followed over time (see net_worth.py)."""
     date = models.DateField()

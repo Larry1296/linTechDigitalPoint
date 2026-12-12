@@ -2,7 +2,7 @@ import { BusinessWorth } from "../admin/BusinessWorth";
 import { Pager, usePages } from "../../components/Pager";
 import { NotInvested } from "./NotInvested";
 import { CommissionReminder } from "./InvestmentReminder";
-import { FundCheckForm, FundCheckLine, FundCheckReminder } from "./FundCheck";
+import { FundCheckForm, FundCheckHistory, FundCheckLine, FundCheckReminder } from "./FundCheck";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../../core/api/client";
@@ -1122,8 +1122,9 @@ export function InvestmentsPage() {
   // Accounts that follow a fund, checked together against the fund's own app; those off, or not checked since money moved.
   const check = (code) => { setChecked(""); setAdding(false); setChoosing(false); setInvesting(false); setTaking(false); setChecking(code); };
   const beingChecked = checking ? data.investments.filter((i) => i.fund?.code === checking) : [];
-  const unchecked = data.investments.filter((i) => i.fund && i.fund_check && (Number(i.fund_check.gap) || i.fund_check.since > 0))
-    .map((i) => ({ name: i.name, gap: i.fund_check.gap, fund: i.fund.short, code: i.fund.code }));
+  const surprised = (code) => Boolean(data.fund_checks?.find((f) => f.code === code)?.surprise);
+  const unchecked = data.investments.filter((i) => i.fund && i.fund_check && (Number(i.fund_check.gap) || i.fund_check.since > 0 || surprised(i.fund.code)))
+    .map((i) => ({ name: i.name, surprise: surprised(i.fund.code), gap: i.fund_check.gap, fund: i.fund.short, code: i.fund.code }));
   const toInvest = Number(split?.held) > 0.004 || commission.length > 0;
   return (
     <>
@@ -1169,7 +1170,7 @@ export function InvestmentsPage() {
         {canMove && <button type="button" onClick={() => setPreset({ id: due[0].id, kind: "MONTHLY", nonce: Date.now() })}>
           Do the check{due.length > 1 ? ` for ${due[0].name}` : ""}</button>}
       </section>}
-      {beingChecked.length > 0 && canMove && <FundCheckForm key={checking} accounts={beingChecked} short={beingChecked[0].fund.short}
+      {beingChecked.length > 0 && canMove && <FundCheckForm key={checking} accounts={beingChecked} short={beingChecked[0].fund.short} surprise={surprised(checking)}
         onCancel={() => setChecking(null)} onSaved={async (text) => { setChecking(null); setChecked(text); await load(); }} />}
       {checked && <p className="investHint" role="status">{checked}</p>}
       {!checking && <FundCheckReminder rows={unchecked.filter((row) => row.code === unchecked[0].code)}
@@ -1206,6 +1207,7 @@ export function InvestmentsPage() {
           canMove={canMove} canCorrect={can("accounting.reverse_cashentry")}
           canRemove={can("accounting.reverse_cashentry") && can("accounting.add_investment")} canRename={can("accounting.add_investment")} onChanged={async () => { setPreset(null); await load(); }} />)}</ul>
         : <Empty>No investment accounts yet. Add your MMF to start tracking what you put in, take out and earn.</Empty>}
+      {(data.fund_checks || []).map((fund) => <FundCheckHistory key={fund.code} fund={fund} />)}
       {data.investments.length > 0 && <InvestmentAnalysis investments={data.investments} earningYear={Number(earning?.year) || 0} />}
       <InterestCalculator defaultRate={ratedAt != null ? Number(ratedAt) : ""} defaultTax={rated ? Number(rated.tax_rate) : 15} rateSource={ratedFrom} />
     </>

@@ -8,21 +8,76 @@ other was never noticed). A difference is explained, never absorbed:
 - anything else, which the owner says: not sent and still in the drawer, taken, a charge, or money put in.
 Afterwards every account is exactly what the fund shows, or nothing is recorded. What the check showed is kept on the
 account, so a difference left for later stays in sight, and so do moves made since.
+
+The app also asks for a check by surprise (2026-12-12, owner: "random money check to confirm what the cic accounts are
+reading and the app record, then if there is a difference, i provide a mandatory meaningful explanation"): at a random
+time every few days that nobody is shown. Any difference, in any check, needs an explanation in words, which is kept
+with the check and on the records it made.
 """
-from datetime import timedelta
+import random
+import re
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from apps.tenancy.transactions import lock_business
 from .ledger import money, paired, post_journal, resolve_branch
-from .models import Investment, InvestmentMovement
+from .models import FundCheck, Investment, InvestmentMovement
 from .services import audit
 
 ZERO = Decimal("0")
 CHECK = "fund-check:"  # the key of every record a check makes
 DEPOSIT, WITHDRAWAL, FEE = InvestmentMovement.DEPOSIT, InvestmentMovement.WITHDRAWAL, InvestmentMovement.FEE
 PLACES = ("CASH", "MPESA", "BANK", "OTHER")
+SURPRISE_DAYS = (1, 6)  # a surprise check falls this many days after the last one was planned from, at random
+SURPRISE_HOURS = (8, 20)  # and at a random minute between these hours, never on a Sunday
+NO_REASON = re.compile(r"\b(do ?n[o']?t|not|no) (know|sure|idea|reason|remember|explanation)\b|\bno ?idea\b|\bunknown reason\b")
+
+
+def meaningful(text):
+    """The explanation of a difference, tidied; refused when it does not say anything: too short, the same word or
+    letters over and over, or only that nobody knows."""
+    text = " ".join(str(text or "").split())
+    words = {w for w in re.findall(r"[^\W\d_]+", text.lower()) if len(w) > 1 and not re.search(r"(.)\1\1", w) and re.search(r"[aeiou]", w)}
+    if len(text) < 15 or len(words) < 4 or NO_REASON.search(text.lower().replace("’", "'")):
+        raise ValidationError("Explain the difference in words: what happened to the money, when and why, e.g. "
+                              "“I sent 1,900 to my own account by mistake on Friday”.")
+    return text[:500]
+
+
+def plan_surprise(fund):
+    """The next surprise check, planned when none is waiting. Returns the one waiting, due or not."""
+    waiting = FundCheck.objects.filter(fund=fund, checked_at__isnull=True).first()
+    if waiting:
+        return waiting
+    day = timezone.localdate() + timedelta(days=random.randint(*SURPRISE_DAYS))
+    if day.weekday() == 6:
+        day += timedelta(days=1)
+    first, last = SURPRISE_HOURS
+    at = timezone.make_aware(datetime.combine(day, time(first))) + timedelta(minutes=random.randrange((last - first) * 60))
+    return FundCheck.objects.get_or_create(fund=fund, checked_at=None, defaults={"due_at": at})[0]
+
+
+def surprise_due(fund):
+    return plan_surprise(fund).due_at <= timezone.now()
+
+
+def history(fund, limit=20):
+    """The latest checks made, newest first."""
+    return [{"id": c.pk, "checked_at": c.checked_at, "surprise": c.due_at is not None, "accounts": c.accounts, "explanation": c.explanation,
+             "settled": c.settled, "checked_by": (c.checked_by.get_full_name() or c.checked_by.username) if c.checked_by else ""}
+            for c in FundCheck.objects.filter(fund=fund, checked_at__isnull=False).select_related("checked_by")[:limit]]
+
+
+def _keep(fund, seen, user, explanation, settled):
+    """Keeps the check made now: the surprise one when it is due, else the owner's own, and plans the next surprise."""
+    now = timezone.now()
+    made = FundCheck.objects.filter(fund=fund, checked_at__isnull=True, due_at__lte=now).first() or FundCheck(fund=fund)
+    made.checked_at, made.checked_by, made.explanation, made.settled = now, user, explanation, settled
+    made.accounts = [{"investment": r["investment"], "name": r["name"], **{k: str(r[k]) for k in ("shown", "recorded", "gap")}} for r in seen["accounts"]]
+    made.save()
+    plan_surprise(fund)
 
 
 def accounts_at(investment):
@@ -89,7 +144,9 @@ def compare(investment, balances, today=None):
                      # What was recorded since the last check: where a difference comes from.
                      "recent": [{"id": m.pk, "kind": m.kind, "amount": m.amount, "occurred_on": m.occurred_on}
                                 for m in _live(a).filter(created_at__gt=since).order_by("-occurred_on", "-pk")[:12]] if gap else []})
-    return {"accounts": rows, "moves": _moves(rows), "agrees": not any(r["gap"] for r in rows), "warning": warning}
+    return {"accounts": rows, "moves": _moves(rows), "agrees": not any(r["gap"] for r in rows), "warning": warning,
+            # Interest that was due explains itself; anything else is explained in words.
+            "explain": any(r["left"] for r in rows)}
 
 
 def _taken(account, amount, user, key, day, note):
@@ -111,12 +168,12 @@ def _charged(account, amount, user, key, day, note):
     audit(movement, user, f"{account.name}: charge {amount}")
 
 
-def _explain(account, amount, answer, user, key, day):
+def _explain(account, amount, answer, user, key, day, words):
     """Records what the owner says a difference was: below zero the fund has less than the app, above it more."""
     from .investments import BUSINESS_MONEY, CAPITAL, OWNER, _day_end, _others, move
     own = account.holder == Investment.OWN
     answer, size = str(answer or "").upper(), abs(amount)
-    note = f"Checked with the fund on {timezone.localdate():%-d %b %Y}: it showed {size:,.2f} {'more' if amount > 0 else 'less'}."
+    note = f"Checked with the fund on {timezone.localdate():%-d %b %Y}: it showed {size:,.2f} {'more' if amount > 0 else 'less'}. {words}"
     common = {"investment": account, "user": user, "amount": size, "key": key, "occurred_on": day, "note": note}
     if amount < 0 and own and answer == "OUT":
         return move(kind=WITHDRAWAL, source=OWNER, **common)
@@ -136,11 +193,12 @@ def _explain(account, amount, answer, user, key, day):
 
 
 @transaction.atomic
-def settle(*, investment, balances, recorded, user, key, moved=True, answers=None, occurred_on=None, leave=False):
+def settle(*, investment, balances, recorded, user, key, moved=True, answers=None, occurred_on=None, leave=False, explanation=""):
     """Brings every account to exactly what the fund shows, and keeps the check. ``recorded`` is what the owner saw the
     app had when they answered: if it changed since, nothing is done. ``moved``: money short in one account and over in
     another went into the other one. ``answers`` {account id: what the rest was}, see _explain(). ``leave`` keeps the
-    check without explaining the difference; it stays in sight until it is explained."""
+    check without settling the difference; it stays in sight until it is settled. ``explanation``: what happened, in the
+    owner's words, required whenever there is a difference that is not just the interest due (also when it is left)."""
     from .investments import BUSINESS_MONEY, OWNER, _day, record_statement, transfer, value
     lock_business()
     day, answers = _day(occurred_on), {str(pk): a for pk, a in (answers or {}).items()}
@@ -149,6 +207,7 @@ def settle(*, investment, balances, recorded, user, key, moved=True, answers=Non
     if any(money((recorded or {}).get(str(pk), "0")) != r["recorded"] for pk, r in rows.items()):
         raise ValidationError("Something was recorded since you checked. Check again.")
     accounts = {a.pk: a for a in accounts_at(investment)}
+    words = meaningful(explanation) if seen["explain"] else ""
     if not leave and not seen["agrees"]:
         if seen["warning"]:
             raise ValidationError(seen["warning"])
@@ -160,20 +219,21 @@ def settle(*, investment, balances, recorded, user, key, moved=True, answers=Non
         for n, m in enumerate(seen["moves"] if moved else []):
             source = accounts[m["from"]]
             transfer(source=source, target=accounts[m["to"]], user=user, amount=m["amount"], key=f"{CHECK}{key}:{n}", occurred_on=day,
-                     whose=OWNER if source.holder == Investment.OWN else BUSINESS_MONEY, note="where the fund shows it")
+                     whose=OWNER if source.holder == Investment.OWN else BUSINESS_MONEY, note=f"where the fund shows it. {words}")
             left[m["from"]] += m["amount"]
             left[m["to"]] -= m["amount"]
         for pk, amount in left.items():
             if amount:
-                _explain(accounts[pk], amount, answers.get(str(pk)), user, f"{CHECK}{key}:{pk}", day)
+                _explain(accounts[pk], amount, answers.get(str(pk)), user, f"{CHECK}{key}:{pk}", day, words)
         for pk, r in rows.items():
             if value(accounts[pk]) != r["shown"]:
                 raise ValidationError(f"{accounts[pk].name} would still not be what the fund shows. Nothing was recorded.")
+    _keep(investment.fund, seen, user, words, settled=not (leave and seen["explain"]))
     for pk, r in rows.items():
         Investment.objects.filter(pk=pk).update(fund_balance=r["shown"], fund_checked_at=timezone.now())
         audit(accounts[pk], user, f"Checked with the fund: it shows {r['shown']:,.2f}"
                                   + (f", the app had {r['recorded']:,.2f}" if r["gap"] else ", the same as the app")
-                                  + (" (left to explain)" if leave and r["gap"] else ""))
+                                  + (" (left to settle)" if leave and r["gap"] else "") + (f": {words}" if words and r["gap"] else ""))
     return status(Investment.objects.get(pk=investment.pk))
 
 

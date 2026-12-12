@@ -23,12 +23,15 @@ const answersFor = (account, left, short) => left < 0
 // Each account beside what the fund's own app shows for it (2026-12-12, owner: "align it with the app records and block
 // the loop holes"). A difference is never taken for interest unless the month's interest is due: the owner says what it
 // was, and every account then holds exactly what the fund shows.
-export function FundCheckForm({ accounts, short, onSaved, onCancel }) {
+// Any difference, even one left for later, needs an explanation in the owner's words (2026-12-12, owner: "i provide a
+// mandatory meaningful explanation"); interest that was due explains itself.
+export function FundCheckForm({ accounts, short, surprise = false, onSaved, onCancel }) {
   const [shown, setShown] = useState({});
   const [seen, setSeen] = useState(null);
   const [moved, setMoved] = useState(null);
   const [answers, setAnswers] = useState({});
   const [on, setOn] = useState(today());
+  const [explanation, setExplanation] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const section = useRef(null);
@@ -62,21 +65,22 @@ export function FundCheckForm({ accounts, short, onSaved, onCancel }) {
   for (const a of seen?.accounts || []) left[a.investment] = cents(a.left);
   if (moved) for (const m of seen?.moves || []) { left[m.from] += cents(m.amount); left[m.to] -= cents(m.amount); }
   const asked = seen && moved !== null ? seen.accounts.filter((a) => left[a.investment]) : [];
-  const ready = moved !== null && asked.every((a) => answers[a.investment]);
+  const explained = !seen?.explain || explanation.trim().length >= 15;
+  const ready = explained && moved !== null && asked.every((a) => answers[a.investment]);
   const settle = (event) => {
     event.preventDefault();
     void run(async () => {
-      await save(seen, { moved, answers: Object.fromEntries(asked.map((a) => [a.investment, answers[a.investment]])), occurred_on: on });
+      await save(seen, { explanation, moved, answers: Object.fromEntries(asked.map((a) => [a.investment, answers[a.investment]])), occurred_on: on });
       await onSaved(`Every account now holds what ${short} shows.`);
     });
   };
   const leave = () => void run(async () => {
-    await save(seen, { leave: true });
+    await save(seen, { explanation, leave: true });
     await onSaved("");
   });
   if (!seen) return (
     <form ref={section} className="formCard investForm" onSubmit={compare} aria-label={`Check with ${short}`}>
-      <h2>Check with {short}</h2>
+      <h2>{surprise ? `Surprise check with ${short}` : `Check with ${short}`}</h2>
       <p className="investHint">Type each balance exactly as {short}'s app reads now.</p>
       <fieldset disabled={busy} className="loanFields">
         {accounts.map((a) => (
@@ -124,10 +128,16 @@ export function FundCheckForm({ accounts, short, onSaved, onCancel }) {
           <FormField label="Date it happened" type="date" max={today()} value={on} onChange={(event) => setOn(event.target.value || today())} required />
         </fieldset>
       )}
+      {seen.explain && <fieldset disabled={busy} className="loanFields">
+        <FormField label="Explain the difference">
+          <textarea value={explanation} onChange={(event) => setExplanation(event.target.value)} rows={3} minLength={15} maxLength={500} required
+            placeholder="What happened to the money, when and why" />
+        </FormField>
+      </fieldset>}
       <div className="actionRow">
         {!seen.warning && <button disabled={busy || !ready}>Make the app match {short}</button>}
         <button type="button" className="secondary" disabled={busy} onClick={() => setSeen(null)}>Change the balances</button>
-        <button type="button" className="linkButton" disabled={busy} onClick={leave}>Leave it for now</button>
+        <button type="button" className="linkButton" disabled={busy || !explained} onClick={leave}>Leave it for now</button>
         <button type="button" className="linkButton" onClick={onCancel}>Cancel</button>
       </div>
       <FormError title="Could not record it." message={error} />
@@ -150,15 +160,43 @@ export function FundCheckReminder({ rows, action }) {
   if (!rows?.length) return null;
   const off = rows.filter((row) => cents(row.gap));
   const short = rows[0].fund;
+  const surprise = rows.some((row) => row.surprise);
   return (
     <section className="investReminder" role="status" aria-label={`Check with ${short}`}>
       <div>
-        <b>{off.length ? `The app does not agree with ${short}` : `Check your balances with ${short}`}</b>
+        <b>{surprise ? `Surprise check: what does ${short} show now?` : off.length ? `The app does not agree with ${short}` : `Check your balances with ${short}`}</b>
         <p>{off.length
           ? off.map((row) => `${row.name}: ${short} showed ${money(Math.abs(row.gap))} ${Number(row.gap) < 0 ? "less" : "more"}`).join("; ") + "."
+          : surprise ? `Open ${short}'s app and type the balance of ${rows.map((row) => row.name).join(" and ")} as it reads.`
           : `Money was recorded in ${rows.map((row) => row.name).join(" and ")} since the last check.`}</p>
       </div>
       {action || <a className="button" href="/admin/investments">Check with {short}</a>}
     </section>
+  );
+}
+
+// Every check made against the fund's own app, newest first, with the explanation given for any difference.
+export function FundCheckHistory({ fund }) {
+  const rows = fund?.history || [];
+  if (!rows.length) return null;
+  const when = (value) => new Date(value).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+  return (
+    <details className="investRates">
+      <summary>Checks with {fund.short} ({rows.length})</summary>
+      <table className="loanRepayments stackTable">
+        <thead><tr><th>When</th><th>{fund.short} showed</th><th>Result</th><th>Explanation</th></tr></thead>
+        <tbody>{rows.map((c) => {
+          const off = c.accounts.filter((a) => cents(a.gap));
+          return (
+            <tr key={c.id}>
+              <td data-label="When">{when(c.checked_at)}<small> · {c.surprise ? "surprise" : "your own"}{c.checked_by && `, ${c.checked_by}`}</small></td>
+              <td data-label={`${fund.short} showed`}>{c.accounts.map((a) => <div key={a.investment}>{a.name}: {money(a.shown)}</div>)}</td>
+              <td data-label="Result">{off.length ? off.map((a) => <div key={a.investment}>{a.name}: {money(Math.abs(a.gap))} {Number(a.gap) < 0 ? "less" : "more"}</div>) : "Same as the app"}
+                {!c.settled && <small>left to settle</small>}</td>
+              <td data-label="Explanation">{c.explanation || (off.length ? "Interest" : "—")}</td>
+            </tr>);
+        })}</tbody>
+      </table>
+    </details>
   );
 }

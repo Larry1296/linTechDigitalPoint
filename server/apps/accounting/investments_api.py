@@ -157,6 +157,11 @@ class InvestmentsView(APIView):
                                     "annual_rate": (fund_rates.latest(code).annual_rate if fund_rates.latest(code) else None)}
                                    for code, fund in fund_rates.FUNDS.items()],
                          "kinds": [kind_row(code) for code in KINDS],
+                         # Checks against each fund's own app: whether a surprise one is due now (never when the next
+                         # falls), and those made.
+                         "fund_checks": [{"code": code, "short": fund_rates.FUNDS[code]["short"], "surprise": fund_check.surprise_due(code),
+                                          "history": fund_check.history(code)}
+                                         for code in sorted({r["fund"]["code"] for r in rows if r["fund"]})],
                          "business_breakdown": business_breakdown(rows),
                          "this_month": month_label(timezone.localdate())})
 
@@ -246,6 +251,7 @@ class FundCheckInput(serializers.Serializer):
     answers = serializers.DictField(child=serializers.CharField(max_length=10), required=False, default=dict)
     occurred_on = serializers.DateField(required=False, allow_null=True)
     leave = serializers.BooleanField(required=False, default=False)
+    explanation = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
     idempotency_key = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
 
 
@@ -266,7 +272,7 @@ class InvestmentFundCheckView(APIView):
             return Response({"idempotency_key": ["This field is required."]}, status=400)
         return Response(fund_check.settle(investment=investment, balances=d["balances"], recorded=d["recorded"], user=request.user,
                                           key=d["idempotency_key"], moved=d["moved"], answers=d["answers"],
-                                          occurred_on=d.get("occurred_on"), leave=d["leave"]), status=201)
+                                          occurred_on=d.get("occurred_on"), leave=d["leave"], explanation=d["explanation"]), status=201)
 
 
 class InvestmentUndoView(APIView):
@@ -351,10 +357,12 @@ class InvestmentReminderView(APIView):
     def get(self, request):
         today = timezone.localdate()
         checks = []
-        for account in Investment.objects.filter(removed_at__isnull=True).exclude(fund=""):
+        followed = list(Investment.objects.filter(removed_at__isnull=True).exclude(fund=""))
+        surprise = {code: fund_check.surprise_due(code) for code in {account.fund for account in followed}}
+        for account in followed:
             state = fund_check.status(account)
-            if state["gap"] or state["waiting"]:
-                checks.append({"id": account.pk, "name": account.name, "gap": state["gap"], "fund": fund_rates.FUNDS[account.fund]["short"]})
+            if state["gap"] or state["waiting"] or surprise[account.fund]:
+                checks.append({"id": account.pk, "name": account.name, "gap": state["gap"], "surprise": surprise[account.fund], "fund": fund_rates.FUNDS[account.fund]["short"]})
         return Response({"month": month_label(today), "month_start": month_of(today),
                          "due": [{"id": i.pk, "name": i.name} for i in Investment.objects.filter(removed_at__isnull=True) if due(i, today)],
                          # Commission kept in the M-Pesa agency, waiting to be invested.

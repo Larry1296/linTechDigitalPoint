@@ -6,7 +6,7 @@ import pytest
 from django.contrib.auth.models import User
 from django.utils import timezone
 from rest_framework.test import APIClient
-from apps.accounting.models import Investment, InvestmentMovement
+from apps.accounting.models import FundCheck, Investment, InvestmentMovement
 from apps.core.models import Store
 from apps.tenancy.context import organization_context
 from apps.tenancy.models import Membership, Organization, OrganizationSubscription
@@ -48,7 +48,11 @@ def _check(client, pk, balances, **extra):
     return client.post(f"{URL}{pk}/fund-check/", {"balances": {str(k): v for k, v in balances.items()}, **extra}, format="json")
 
 
+WHY = "Sent a round amount and some of it to my own account on Friday"
+
+
 def _settle(client, pk, balances, key="check", **extra):
+    extra.setdefault("explanation", WHY)
     seen = _check(client, pk, balances, preview=True).json()
     return _check(client, pk, balances, idempotency_key=key, recorded={str(a["investment"]): str(a["recorded"]) for a in seen["accounts"]}, **extra)
 
@@ -158,7 +162,7 @@ def test_both_balances_are_needed_and_nothing_may_change_between_looking_and_sav
     _put(client, own, "1000", "own")
     alone = _check(client, own, {own: "1000"}, preview=True)
     assert alone.status_code == 400 and "CIC MMF BUSINESS ACCOUNT too" in str(alone.json())
-    stale = _check(client, own, {own: "900", business: "0"}, idempotency_key="k", recorded={str(own): "900", str(business): "0"}, answers={str(own): "OUT"})
+    stale = _check(client, own, {own: "900", business: "0"}, idempotency_key="k", recorded={str(own): "900", str(business): "0"}, explanation=WHY, answers={str(own): "OUT"})
     assert stale.status_code == 400 and "Check again" in str(stale.json())
 
 
@@ -222,3 +226,50 @@ def test_only_accounts_at_the_same_fund_account_are_one(cic):
         from apps.accounting.investments import same_fund_account
         assert {a.pk for a in same_fund_account(Investment.objects.get(pk=own))} == {own, business}
         assert [a.pk for a in same_fund_account(Investment.objects.get(pk=other))] == [other]
+
+
+@pytest.mark.parametrize("words", ["", "mistake", "asdf asdf asdf asdf", "xxxxx aaaaaaa bbbbbbbb ccccccc", "I don't know what happened there", "1,900 12 Dec 2026 500"])
+def test_a_difference_needs_a_meaningful_explanation_even_when_left(cic, words):
+    client, org, own, business = cic
+    _put(client, own, "1000", "own")
+    for extra in ({"answers": {str(own): "OUT"}}, {"leave": True}):
+        refused = _settle(client, own, {own: "900", business: "0"}, explanation=words, **extra)
+        assert refused.status_code == 400 and "Explain the difference in words" in str(refused.json())
+    assert _held(org, own) == (D("1000"),)
+    with organization_context(org):
+        assert not FundCheck.objects.filter(checked_at__isnull=False).exists()
+
+
+def test_the_explanation_is_kept_with_the_check_and_on_what_it_recorded(cic):
+    client, org, own, business = cic
+    _put(client, own, "1000", "own")
+    assert _settle(client, own, {own: "1000", business: "0"}, key="a", explanation="").status_code == 201  # they agree: nothing to explain
+    assert _settle(client, own, {own: "900", business: "0"}, key="b", answers={str(own): "OUT"}).status_code == 201
+    checks = client.get(URL).json()["fund_checks"]
+    assert [(c["short"], c["surprise"]) for c in checks] == [("CIC", False)]
+    latest, first = checks[0]["history"]
+    assert (latest["explanation"], latest["settled"], latest["surprise"], first["explanation"]) == (WHY, True, False, "")
+    assert {a["investment"]: (a["shown"], a["recorded"], a["gap"]) for a in latest["accounts"]}[own] == ("900.00", "1000.00", "-100.00")
+    with organization_context(org):
+        assert WHY in InvestmentMovement.objects.get(kind="WITHDRAWAL").note
+
+
+def test_a_surprise_check_falls_at_a_random_hidden_time_and_stays_until_it_is_done(cic):
+    client, org, own, business = cic
+    _put(client, own, "1000", "own")
+    _settle(client, own, {own: "1000", business: "0"}, key="a")
+    with organization_context(org):
+        planned = FundCheck.objects.get(checked_at__isnull=True)
+        at = timezone.localtime(planned.due_at)
+        assert 1 <= (at.date() - timezone.localdate()).days <= 7 and 8 <= at.hour < 20 and at.weekday() != 6
+    assert client.get(f"{URL}reminder/").json()["fund_checks"] == []
+    assert str(planned.due_at.date()) not in str(client.get(URL).json()["fund_checks"])  # nobody is told when
+    with organization_context(org):
+        FundCheck.objects.filter(pk=planned.pk).update(due_at=timezone.now() - timedelta(minutes=1))
+    assert {c["id"] for c in client.get(f"{URL}reminder/").json()["fund_checks"] if c["surprise"]} == {own, business}
+    assert client.get(URL).json()["fund_checks"][0]["surprise"] is True
+    _settle(client, own, {own: "1000", business: "0"}, key="b")
+    after = client.get(URL).json()["fund_checks"][0]
+    assert after["surprise"] is False and after["history"][0]["surprise"] is True
+    with organization_context(org):
+        assert FundCheck.objects.filter(checked_at__isnull=True).count() == 1  # the next one is planned
