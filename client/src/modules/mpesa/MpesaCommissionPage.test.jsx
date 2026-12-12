@@ -119,3 +119,17 @@ it("once paid, explains the difference and says how to make the next months clos
   expect(screen.getByText(/Enter every deposit/)).toBeInTheDocument();
   expect(screen.getByText(/paid about 90%/)).toHaveTextContent("expect about KSh 900 to be paid");
 });
+
+it("shows deposit, withdrawal and airtime rates each in its own table", async () => {
+  const band = (kind, label, from, to, earned) => ({ kind, label, from, to, earned, seen: 2, confirmed: true, checked: "2026-10-27", since: null });
+  api.mockImplementation(async () => listing({ estimates: [], learned: [band("CUSTOMER_DEPOSIT", "Deposits", "50", "100", "3.20"),
+    band("CUSTOMER_WITHDRAWAL", "Withdrawals", "50", "100", "2.40")] }));
+  render(<MpesaCommissionPage />);
+  const deposits = await screen.findByRole("table", { name: "Deposit rates" });
+  expect(within(deposits).getByRole("row", { name: /KSh 50 to KSh 100/ })).toHaveTextContent("KSh 3.2");
+  expect(deposits).not.toHaveTextContent("KSh 2.4");
+  const withdrawals = screen.getByRole("table", { name: "Withdrawal rates" });
+  expect(within(withdrawals).getByRole("row", { name: /KSh 50 to KSh 100/ })).toHaveTextContent("KSh 2.4");
+  expect(screen.queryByRole("table", { name: "Airtime rates" })).not.toBeInTheDocument();
+  expect(screen.getByText("Airtime rates:").parentElement).toHaveTextContent("nothing learned yet");
+});

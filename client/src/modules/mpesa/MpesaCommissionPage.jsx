@@ -214,6 +214,26 @@ function PaidCheck({ label, check }) {
   );
 }
 
+const RATE_TABLES = [["CUSTOMER_DEPOSIT", "Deposit rates"], ["CUSTOMER_WITHDRAWAL", "Withdrawal rates"], ["AIRTIME_SALE", "Airtime rates"]];
+
+// What one kind of transaction earns at each range of amounts, as the app has learned it.
+function RateTable({ title, bands }) {
+  if (!bands.length) return <p className="muted"><b>{title}:</b> nothing learned yet.</p>;
+  return (
+    <div className="trendTable"><table className="loanRepayments">
+      <caption>{title}</caption>
+      <thead><tr><th scope="col">Amounts seen</th><th scope="col">Commission each</th><th scope="col">Last checked</th></tr></thead>
+      <tbody>{bands.map((band) => (
+        <tr key={band.from}>
+          <th scope="row">{band.from === band.to ? money(band.from) : `${money(band.from)} to ${money(band.to)}`}</th>
+          <td>{money(band.earned)}{band.shared ? <small className="muted"> · confirmed by other agents</small> : !band.confirmed && <small className="muted"> · still learning</small>}
+            {band.since && <small className="muted"> · new rate since {date(band.since)}</small>}</td>
+          <td>{band.checked ? date(band.checked) : "—"}</td>
+        </tr>))}</tbody>
+    </table></div>
+  );
+}
+
 // What the app works out from the commission balance read after each transaction: the month so far, set against what
 // Safaricom paid, and the rates it has learned so they can be checked.
 function Learned({ estimates, learned, forecast, rates }) {
@@ -249,18 +269,11 @@ function Learned({ estimates, learned, forecast, rates }) {
           </tr>))}</tbody>
       </table></div>
       {estimates.filter((m) => m.check).map((m) => <PaidCheck key={m.month} label={m.label} check={m.check} />)}
-      {learned.length ? <div className="trendTable"><table className="loanRepayments">
-        <caption>What the app has learned</caption>
-        <thead><tr><th scope="col">Transaction</th><th scope="col">Amounts seen</th><th scope="col">Commission each</th><th scope="col">Last checked</th></tr></thead>
-        <tbody>{learned.map((band) => (
-          <tr key={`${band.kind}-${band.from}`}>
-            <th scope="row">{band.label}</th>
-            <td>{band.from === band.to ? money(band.from) : `${money(band.from)} to ${money(band.to)}`}</td>
-            <td>{money(band.earned)}{band.shared ? <small className="muted"> · confirmed by other agents</small> : !band.confirmed && <small className="muted"> · still learning</small>}
-              {band.since && <small className="muted"> · new rate since {date(band.since)}</small>}</td>
-            <td>{band.checked ? date(band.checked) : "—"}</td>
-          </tr>))}</tbody>
-      </table></div> : <p className="muted">Nothing learned yet: it starts with the first two readings in a row.</p>}
+      <h3>Commission rates</h3>
+      {learned.length ? <>
+        <p className="muted">Safaricom pays a different commission for a deposit than for a withdrawal of the same amount, so each has its own rates.</p>
+        {RATE_TABLES.map(([kind, title]) => <RateTable key={kind} title={title} bands={learned.filter((band) => band.kind === kind)} />)}
+      </> : <p className="muted">Nothing learned yet: it starts with the first two readings in a row.</p>}
     </section>
   );
 }
