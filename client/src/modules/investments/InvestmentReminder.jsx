@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../core/api/client";
 import { useAuth } from "../../core/auth/AuthContext";
 import { businessCurrency } from "../../core/organization/presentation";
+import { FundCheckReminder } from "./FundCheck";
 
 // On the dashboard: a nudge when an investment's monthly rate (and statement balance) has not been recorded this month,
 // and one when M-Pesa commission is sitting in the agency's float or drawer, not invested yet.
@@ -17,10 +18,12 @@ export function InvestmentReminder() {
   }, [allowed]);
   const due = reminder?.due || [];
   const commission = reminder?.commission || [];
-  if (!due.length && !commission.length) return null;
+  const checks = reminder?.fund_checks || [];
+  if (!due.length && !commission.length && !checks.length) return null;
   const names = due.map((i) => i.name).join(" and ");
   return (
     <>
+      <FundCheckReminder rows={checks.filter((row) => row.fund === checks[0].fund)} />
       {commission.length > 0 && <CommissionReminder rows={commission} />}
       {due.length > 0 && <section className="investReminder" role="status" aria-label="Investment check due">
         <div>

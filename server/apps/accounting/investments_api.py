@@ -9,11 +9,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.core.permissions import HasLinTechPermission
 from apps.tenancy.permissions import has_business_permission
-from . import fund_rates
+from . import fund_check, fund_rates
 from .investment_interest import (current_rate, day_by_day, due, earnings, estimate, first_rate, month_label, month_of, rate_now, record_month,
                                   statement_checks)
 from apps.mpesa.commission import kept_in_agency
-from .investments import app_balance, record_app_balance, same_fund_account, CAPITAL, KINDS, SOURCES, business_money_in, business_split, invest_sold, set_holder, split, transfer, business_sources, business_places, claim, kind_row, move, open_investment, record_statement, remove, settle_books, shares, switch_half, totals, undo, value
+from .investments import CAPITAL, KINDS, SOURCES, business_money_in, business_split, invest_sold, set_holder, split, transfer, business_sources, business_places, claim, kind_row, move, open_investment, record_statement, remove, settle_books, shares, switch_half, totals, undo, value
 from .models import Investment, InvestmentMovement
 
 
@@ -47,7 +47,7 @@ def investment_row(investment):
     guess = estimate(investment)
     share = shares(investment)
     return {"id": investment.pk, "name": investment.name, "account_number": investment.account_number, "notes": investment.notes,
-            "holder": investment.holder,
+            "holder": investment.holder, "fund_check": fund_check.status(investment),
             "value": value(investment), "put_in": sums["DEPOSIT"], "taken_out": sums["WITHDRAWAL"], "interest": sums["INTEREST"],
             "fees": sums["FEE"],
             # Whose the money is: shop_* the business's (put in less taken back, and all the interest less fees: in the books
@@ -195,6 +195,8 @@ class MoveInput(serializers.Serializer):
     charge = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0"), required=False, allow_null=True)
     # Money put in: the amount includes everything sold and not invested yet (the business's money), whichever account.
     with_business = serializers.BooleanField(required=False, default=False)
+    # Only this much of it was sent: the rest is still in the drawer, till or bank.
+    rest_stays = serializers.BooleanField(required=False, default=False)
     idempotency_key = serializers.CharField(max_length=100)
 
 
@@ -210,7 +212,7 @@ class InvestmentMoveView(APIView):
         move(investment=investment, user=request.user, kind=d["kind"], amount=d["amount"], source=d["source"], place=d.get("place"),
              unit=d["unit"] or None, key=d["idempotency_key"],
              occurred_on=d.get("occurred_on"), reference=d["reference"], note=d["note"], session_id=d.get("session_id"),
-             speed=d["speed"], charge=d.get("charge"), with_business=d["with_business"])
+             speed=d["speed"], charge=d.get("charge"), with_business=d["with_business"], rest_stays=d["rest_stays"])
         return Response(investment_row(Investment.objects.get(pk=pk)), status=201)
 
 
@@ -236,29 +238,35 @@ class InvestmentStatementView(APIView):
         return Response(investment_row(Investment.objects.get(pk=pk)), status=201)
 
 
-class AppBalanceInput(serializers.Serializer):
-    balance = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0"))
+class FundCheckInput(serializers.Serializer):
+    balances = serializers.DictField(child=serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0")))
     preview = serializers.BooleanField(required=False, default=False)
-    idempotency_key = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
+    recorded = serializers.DictField(child=serializers.DecimalField(max_digits=14, decimal_places=2), required=False, default=dict)
+    moved = serializers.BooleanField(required=False, default=True)
+    answers = serializers.DictField(child=serializers.CharField(max_length=10), required=False, default=dict)
+    occurred_on = serializers.DateField(required=False, allow_null=True)
+    leave = serializers.BooleanField(required=False, default=False)
+    idempotency_key = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
 
 
-class InvestmentAppBalanceView(APIView):
-    """What the fund's own app (e.g. CIC's) shows for the real account: the interest it credited is worked out and
-    shared between the business's account and the owner's own. preview=true only works it out."""
+class InvestmentFundCheckView(APIView):
+    """What the fund's own app (e.g. CIC's) shows for each account, beside the app's records. preview=true only compares;
+    otherwise each difference is recorded as what the owner says it was, so every account ends as the fund shows it."""
     permission_classes = [HasLinTechPermission]
     permission_required = "accounting.add_investmentmovement"
 
     def post(self, request, pk):
-        form = AppBalanceInput(data=request.data)
+        form = FundCheckInput(data=request.data)
         form.is_valid(raise_exception=True)
         d = form.validated_data
         investment = get_object_or_404(Investment, pk=pk)
         if d["preview"]:
-            return Response(app_balance(investment, d["balance"]))
+            return Response(fund_check.compare(investment, d["balances"]))
         if not d["idempotency_key"]:
             return Response({"idempotency_key": ["This field is required."]}, status=400)
-        seen = record_app_balance(investment=investment, user=request.user, balance=d["balance"], key=d["idempotency_key"])
-        return Response(seen, status=201)
+        return Response(fund_check.settle(investment=investment, balances=d["balances"], recorded=d["recorded"], user=request.user,
+                                          key=d["idempotency_key"], moved=d["moved"], answers=d["answers"],
+                                          occurred_on=d.get("occurred_on"), leave=d["leave"]), status=201)
 
 
 class InvestmentUndoView(APIView):
@@ -342,10 +350,17 @@ class InvestmentReminderView(APIView):
 
     def get(self, request):
         today = timezone.localdate()
+        checks = []
+        for account in Investment.objects.filter(removed_at__isnull=True).exclude(fund=""):
+            state = fund_check.status(account)
+            if state["gap"] or state["waiting"]:
+                checks.append({"id": account.pk, "name": account.name, "gap": state["gap"], "fund": fund_rates.FUNDS[account.fund]["short"]})
         return Response({"month": month_label(today), "month_start": month_of(today),
                          "due": [{"id": i.pk, "name": i.name} for i in Investment.objects.filter(removed_at__isnull=True) if due(i, today)],
                          # Commission kept in the M-Pesa agency, waiting to be invested.
-                         "commission": kept_in_agency()})
+                         "commission": kept_in_agency(),
+                         # Accounts that do not agree with the fund's own app, or were not checked since money last moved.
+                         "fund_checks": checks})
 
 
 class InvestmentFundView(APIView):
@@ -396,6 +411,8 @@ class SoldInput(serializers.Serializer):
     occurred_on = serializers.DateField(required=False, allow_null=True)
     # Commission kept in the M-Pesa agency comes out of its drawer as cash, or is sent from its float.
     commission_from = serializers.ChoiceField(choices=["CASH", "FLOAT"], required=False, default="CASH")
+    # What was really sent to the fund, when not exactly what was held.
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False, allow_null=True)
     idempotency_key = serializers.CharField(max_length=60)
 
 
@@ -411,7 +428,7 @@ class InvestSoldView(APIView):
         d = form.validated_data
         business = get_object_or_404(Investment, pk=d["business_fund"])
         result = invest_sold(business_fund=business, user=request.user, key=d["idempotency_key"],
-                             occurred_on=d.get("occurred_on"), commission_from=d.get("commission_from", "CASH"))
+                             occurred_on=d.get("occurred_on"), commission_from=d.get("commission_from", "CASH"), amount=d.get("amount"))
         return Response({half: (m.amount if m else None) for half, m in result.items()}, status=201)
 
 

@@ -289,6 +289,9 @@ class Investment(TenantModel):
     # taken out goes here, and its interest is the owner's, never in the business's books).
     BUSINESS, OWN = 'BUSINESS', 'OWN'
     holder = models.CharField(max_length=10, choices=[(BUSINESS, 'The business'), (OWN, 'The owner')], default=BUSINESS)
+    # The balance the fund's own app showed for this account when it was last checked (see fund_check.py), and when.
+    fund_balance = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    fund_checked_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
     # Set when an account recorded by mistake is removed: everything in it was undone and it no longer shows.

@@ -12,7 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from apps.tenancy.transactions import lock_business
-from .investments import SIGN, record_statement, value
+from .investments import SIGN, record_statement, settles, value
 from .ledger import money
 from .models import Investment, InvestmentMovement, InvestmentRate
 from .services import audit
@@ -98,7 +98,7 @@ def last_check(investment, today=None, live=None):
     it; the first money put in when there has been none."""
     today = today or timezone.localdate()
     live = live if live is not None else list(investment.movements.filter(reversed_at__isnull=True).order_by("occurred_on", "pk"))
-    checks = [m.occurred_on for m in live if m.kind in {InvestmentMovement.INTEREST, InvestmentMovement.FEE}]
+    checks = [m.occurred_on for m in live if settles(m)]
     checks += list(investment.rates.filter(statement_balance__isnull=False).values_list("recorded_on", flat=True))
     since = max(checks) if checks else (live[0].occurred_on if live else today)
     return min(since, today)
@@ -153,6 +153,14 @@ def next_working_day(day):
     return day
 
 
+def not_sent(movement):
+    """A correction by fund_check of money recorded as sent that went elsewhere or nowhere: it cancels part of a deposit,
+    so it counts from the day that deposit would have."""
+    from .fund_check import CHECK
+    key = movement.idempotency_key
+    return key.startswith(f"transfer:{CHECK}") or (key.startswith(CHECK) and movement.kind == InvestmentMovement.WITHDRAWAL and movement.whose == "BUSINESS")
+
+
 def counts_from(movement, fund=""):
     """The day the fund starts counting a record. A fund that credits money the next working day (CIC) counts a deposit
     from then, unless its date already is the fund's own (from its statement) or it only moves money on paper here
@@ -161,8 +169,10 @@ def counts_from(movement, fund=""):
     balances, not on itself."""
     from .fund_rates import FUNDS
     from .fund_statement import PAPER
-    if movement.kind in (InvestmentMovement.INTEREST, InvestmentMovement.FEE) and movement.charge_of_id is None:
+    if settles(movement):
         return movement.occurred_on + timedelta(days=1)
+    if not_sent(movement) and FUNDS.get(fund, {}).get("credits") == "next_working_day":
+        return next_working_day(movement.occurred_on)
     if (movement.kind != InvestmentMovement.DEPOSIT or movement.fund_dated or FUNDS.get(fund, {}).get("credits") != "next_working_day"
             or movement.idempotency_key.startswith(PAPER)):
         return movement.occurred_on
@@ -267,7 +277,7 @@ def paid_timeline(accounts, live=None):
 
 def _joint_since(accounts, live, today):
     """The last month end the fund's interest was recorded on the real account, else the first money put in."""
-    earned = [m.occurred_on for m in live if m.kind in {InvestmentMovement.INTEREST, InvestmentMovement.FEE}]
+    earned = [m.occurred_on for m in live if settles(m)]
     if len(accounts) == 1:
         return last_check(accounts[0], today, live)
     since = max(earned) if earned else (live[0].occurred_on if live else today)
@@ -332,7 +342,7 @@ def day_by_day(investment, today=None):
     live = [m for m in every if m.occurred_on <= today]
     if not rates or not live:
         return []
-    checks = {m.occurred_on for m in live if m.kind in {InvestmentMovement.INTEREST, InvestmentMovement.FEE}}
+    checks = {m.occurred_on for m in live if settles(m)}
     checks |= set(investment.rates.filter(statement_balance__isnull=False).values_list("recorded_on", flat=True))
     recorded_on, moved_on, earning_on = {}, {}, {}
     for m in live:

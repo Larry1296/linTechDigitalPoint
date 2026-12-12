@@ -47,7 +47,7 @@ it("shows what the MMF holds, what went in and the interest, with dated history"
   expect(screen.getByText("Your own money").nextSibling).toHaveTextContent("KSh 8,000");
   const metrics = screen.getByText("Total invested", { selector: ".investMetrics span" }).closest("div");
   expect(within(metrics).getByText("Total invested").nextSibling).toHaveTextContent("KSh 20,150");  // interest left in is invested too
-  expect(metrics).toHaveTextContent("KSh 20,000 put in + KSh 150 interest; matches the statement");
+  expect(metrics).toHaveTextContent("KSh 20,000 put in + KSh 150 interest");
   // No business share of interest: all of it is the business's profit.
   expect(screen.queryByText("From the shop")).toBeNull();
   expect(screen.queryByText(/Business's share of interest|Business's money in/)).toBeNull();
@@ -141,7 +141,10 @@ it("adding money asks which account and whether the business's money not investe
   fireEvent.click(within(form).getByLabelText(/My CIC · your own account/));
   fireEvent.click(within(form).getByLabelText(/Yes, the KSh 540 is in it/));
   expect(within(form).getByLabelText(/Amount/)).toHaveValue(540);
-  expect(within(form).getByLabelText(/Amount/)).toHaveAttribute("min", "540");
+  // Less was sent: the owner says the rest is still in the drawer, or it cannot be recorded.
+  fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "500" } });
+  expect(within(form).getByLabelText(/The other KSh 40 was not sent/)).toBeRequired();
+  expect(form).toHaveTextContent("KSh 500 of the business's money, taken by you, goes into My CIC; KSh 40 stays not invested yet.");
   fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "1100" } });
   expect(form).toHaveTextContent("KSh 540 the business's money, taken by you + KSh 560 your own money = KSh 1,100, all your own money in My CIC.");
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money added" })); });
@@ -387,24 +390,60 @@ it("follows CIC's published rate by itself, with no monthly rate check", async (
   expect(JSON.parse(api.mock.calls.find(([p]) => p === "/api/v1/accounting/investments/4/fund/")[1].body)).toEqual({ fund: "" });
 });
 
-it("takes the balance CIC's app shows and records the interest CIC added, shared by whose money earned it", async () => {
-  const { confirmAction } = await import("../../core/ui/alerts");
-  const seen = { day: "2026-11-30", expected: "307045.47", balance: "308588.00", interest: "1542.53", predicted: "1632.36", since: "2026-10-31",
-    parts: [{ investment: 5, name: "CIC MMF BUSINESS ACCOUNT", amount: "124.94" }, { investment: 4, name: "CIC MMF", amount: "1417.59" }], warning: "" };
-  api.mockImplementation(async (path, options) => (options?.method === "POST" ? seen : listing(cic)));
+const own = { ...cic, id: 4, name: "CIC MMF", holder: "OWN", fund_check: { checked_at: "2026-12-04T10:00:00Z", balance: "390014.01", gap: "0", since: 0, waiting: false } };
+const shop = { ...cic, id: 5, name: "CIC MMF BUSINESS ACCOUNT", holder: "BUSINESS", fund_check: { checked_at: "2026-12-04T10:00:00Z", balance: "35674.00", gap: "0", since: 4, waiting: true } };
+const both = { ...listing(cic), investments: [own, shop] };
+const differ = { agrees: false, warning: "", moves: [{ from: 5, from_name: shop.name, to: 4, to_name: own.name, amount: "1900.00" }], accounts: [
+  { investment: 4, name: own.name, holder: "OWN", shown: "391914.01", recorded: "390014.01", gap: "1900.00", interest: "0", left: "1900.00", recent: [] },
+  { investment: 5, name: shop.name, holder: "BUSINESS", shown: "38874.00", recorded: "41877.00", gap: "-3003.00", interest: "0", left: "-3003.00",
+    recent: [{ id: 208, kind: "DEPOSIT", amount: "2928.00", occurred_on: "2026-12-11" }] }] };
+const openCheck = async () => {
   render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
-  const card = (await screen.findByRole("heading", { name: "CIC MMF" })).closest("li");
-  fireEvent.click(within(card).getByRole("button", { name: "CIC app balance" }));
-  const form = within(card).getByRole("form", { name: "Balance in CIC's app" });
-  fireEvent.change(within(form).getByLabelText(/Balance CIC's app shows/), { target: { value: "308588" } });
-  await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Work out the interest" })); });
-  const calls = api.mock.calls.filter(([p]) => p === "/api/v1/accounting/investments/4/app-balance/").map(([, o]) => JSON.parse(o.body));
-  expect(calls[0]).toEqual({ balance: "308588", preview: true });
-  expect(calls[1]).toEqual(expect.objectContaining({ balance: "308588" }));
-  expect(calls[1].preview).toBeUndefined();
-  const asked = confirmAction.mock.calls.at(-1)[0];
-  expect(asked.title).toMatch(/CIC added KSh 1,542\.53 interest on/);
-  expect(asked.text).toMatch(/expected KSh 1,632\.36.*CIC MMF BUSINESS ACCOUNT: \+ KSh 124\.94; CIC MMF: \+ KSh 1,417\.59/);
+  const reminder = await screen.findByRole("status", { name: "Check with CIC" });
+  expect(reminder).toHaveTextContent("Money was recorded in CIC MMF BUSINESS ACCOUNT since the last check.");
+  fireEvent.click(within(reminder).getByRole("button", { name: "Check with CIC" }));
+  const form = () => screen.getByRole("form", { name: "Check with CIC" });
+  fireEvent.change(within(form()).getByLabelText("CIC MMF (KSh)"), { target: { value: "391914.01" } });
+  fireEvent.change(within(form()).getByLabelText("CIC MMF BUSINESS ACCOUNT (KSh)"), { target: { value: "38874" } });
+  await act(async () => { fireEvent.click(within(form()).getByRole("button", { name: "Compare" })); });
+  return form;
+};
+const sentChecks = () => api.mock.calls.filter(([p]) => p === "/api/v1/accounting/investments/4/fund-check/").map(([, o]) => JSON.parse(o.body));
+
+it("compares each account with its own balance in CIC's app and makes the app match once each difference is explained", async () => {
+  api.mockImplementation(async (path, options) => (options?.method === "POST" ? differ : both));
+  const form = await openCheck();
+  expect(sentChecks()[0]).toEqual({ balances: { 4: "391914.01", 5: "38874" }, preview: true });
+  expect(form()).toHaveTextContent("KSh 3,003.00 less");
+  expect(form()).toHaveTextContent("Put in KSh 2,928.00");
+  const save = within(form()).getByRole("button", { name: "Make the app match CIC" });
+  expect(save).toBeDisabled();
+  expect(within(form()).getByText(/Did KSh 1,900\.00 go into CIC MMF instead of CIC MMF BUSINESS ACCOUNT\?/)).toBeInTheDocument();
+  fireEvent.click(within(form()).getByLabelText("Yes, CIC has it there"));
+  expect(within(form()).getByText("CIC MMF BUSINESS ACCOUNT: CIC has KSh 1,103.00 less. What was it?")).toBeInTheDocument();
+  expect(save).toBeDisabled();
+  fireEvent.click(within(form()).getByLabelText("It was not sent: it is in the cash drawer"));
+  await act(async () => { fireEvent.click(save); });
+  expect(sentChecks()[1]).toEqual(expect.objectContaining({ balances: { 4: "391914.01", 5: "38874" }, moved: true, answers: { 5: "CASH" },
+    recorded: { 4: "390014.01", 5: "41877.00" } }));
+  expect(screen.getByText("Every account now holds what CIC shows.")).toBeInTheDocument();
+});
+
+it("asks about each account's whole difference when no money went into the other, or leaves it for now", async () => {
+  api.mockImplementation(async (path, options) => (options?.method === "POST" ? differ : both));
+  const form = await openCheck();
+  fireEvent.click(within(form()).getByLabelText("No, they are separate"));
+  expect(within(form()).getByText("CIC MMF: CIC has KSh 1,900.00 more. What was it?")).toBeInTheDocument();
+  expect(within(form()).getByText("CIC MMF BUSINESS ACCOUNT: CIC has KSh 3,003.00 less. What was it?")).toBeInTheDocument();
+  await act(async () => { fireEvent.click(within(form()).getByRole("button", { name: "Leave it for now" })); });
+  expect(sentChecks()[1]).toEqual(expect.objectContaining({ leave: true }));
+});
+
+it("keeps the check when every account agrees", async () => {
+  api.mockImplementation(async (path, options) => (options?.method === "POST" ? { ...differ, agrees: true, moves: [] } : both));
+  await openCheck();
+  expect(sentChecks()).toHaveLength(2);
+  expect(screen.getByText("The app and CIC agree on every account.")).toBeInTheDocument();
 });
 
 it("starts a check of CIC's rate on request when it is missing", async () => {
@@ -517,6 +556,20 @@ it("invests everything sold, cost of goods and profit, into the business's accou
   const sent = JSON.parse(api.mock.calls.find(([path]) => path === "/api/v1/accounting/investments/sold/")[1].body);
   expect(sent).toMatchObject({ business_fund: 3 });
   expect(sent).not.toHaveProperty("profit");
+  expect(sent).not.toHaveProperty("amount");
+});
+
+it("records the round amount really sent, and the rest stays in the drawer", async () => {
+  const split = { held: "2928.00", cost: "290.00", profit: "2638.00", gross_profit: "2638.00", running_costs: "0.00" };
+  api.mockImplementation(async (path, options) => (options?.method === "POST" ? {} : { ...listing({ ...mmf, holder: "BUSINESS" }), not_invested_split: split }));
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Invest what was sold" }));
+  const form = screen.getByRole("form", { name: "Invest what was sold" });
+  expect(within(form).getByLabelText(/Amount sent/)).toHaveValue(2928);
+  fireEvent.change(within(form).getByLabelText(/Amount sent/), { target: { value: "2900" } });
+  fireEvent.click(within(form).getByLabelText(/The other KSh 28 was not sent/));
+  await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Invest it" })); });
+  expect(JSON.parse(api.mock.calls.find(([path]) => path === "/api/v1/accounting/investments/sold/")[1].body)).toMatchObject({ amount: "2900" });
 });
 
 it("tells the owner M-Pesa commission kept in the float is not invested, and invests it from the float", async () => {

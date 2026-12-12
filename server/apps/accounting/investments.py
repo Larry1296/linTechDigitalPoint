@@ -69,6 +69,16 @@ def kind_row(kind):
 
 SIGN = {InvestmentMovement.DEPOSIT: 1, InvestmentMovement.INTEREST: 1, InvestmentMovement.WITHDRAWAL: -1, InvestmentMovement.FEE: -1}
 
+# A statement's interest or loss, from which the next interest is counted. A charge the fund took on its own (an instant
+# withdrawal's, or one found by fund_check) settles nothing: the month's interest is still to come.
+SETTLES = models_q(kind=InvestmentMovement.INTEREST) | models_q(kind=InvestmentMovement.FEE, charge_of__isnull=True, statement_balance__isnull=False)
+
+
+def settles(movement):
+    """SETTLES for one record already read."""
+    return movement.kind == InvestmentMovement.INTEREST or (
+        movement.kind == InvestmentMovement.FEE and movement.charge_of_id is None and movement.statement_balance is not None)
+
 
 def _live(investment):
     return investment.movements.filter(reversed_at__isnull=True)
@@ -241,7 +251,7 @@ def own_value(investment):
 
 @transaction.atomic
 def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None, key, occurred_on=None, reference="", note="",
-         session_id=None, purchase=None, speed="", charge=None, alone=False, with_business=False):
+         session_id=None, purchase=None, speed="", charge=None, alone=False, with_business=False, rest_stays=False):
     """Money put in (DEPOSIT) or taken out (WITHDRAWAL). source BUSINESS: the business's money, from or back to ``place``
     (CASH, MPESA, BANK or OTHER), moved in the books between that place and Investments (1400). source OWNER: the
     owner's own money, which never reaches the books. A withdrawal may name the stock purchase it paid for.
@@ -257,7 +267,10 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
     the amount"): the amount includes everything sold and not invested yet, from every place. Into the business's
     account it is the business's money (more is the owner's own put into the business); into the owner's own account
     the owner takes it out of the places first (a DRAWING, Dr 3000 / Cr place, profit unchanged) and the whole amount is
-    their own money there. Either way it is at least what the places hold."""
+    their own money there. Either way it is at least what the places hold.
+
+    ``rest_stays`` (2026-12-12: 2,928 was recorded when 2,900 was sent, so the app drifted from CIC): the owner says only
+    this much was sent and the rest is still in the drawer, till or bank; it stays there, not invested yet."""
     from .ledger import cash_code
     from .money_check import _drawer
     lock_business()
@@ -322,6 +335,9 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
         others = [] if alone else _others(place, unit, _day_end(day))
         here = max(held_on(place, unit, day), Decimal("0"))
         held = here + sum((v for *_, v in others), Decimal("0"))
+        if amount < held and rest_stays:
+            here = min(here, amount)
+            others, held = _capped(others, amount - here), amount
         if amount < held:
             spread = _spread([(place, unit, here), *others])
             raise ValidationError(f"The business held {held:,.2f} sold and not invested yet on {day:%-d %b %Y} ({spread}). Put in at least "
@@ -331,6 +347,8 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
         # the business's from now on. ``mine`` is what came from the places.
         mine = held
     if taking:
+        if rest_stays:
+            taking = _capped(taking, amount)
         held = sum((v for *_, v in taking), Decimal("0"))
         if amount < held:
             raise ValidationError(f"The business held {held:,.2f} sold and not invested yet on {day:%-d %b %Y} ({_spread(taking)}). "
@@ -502,8 +520,9 @@ def record_statement(*, investment, user, key, balance=None, interest=None, occu
         if not earned:
             raise ValidationError("Enter the interest the statement shows, above zero (or below zero for fees).")
         day = min(month_end(occurred_on or timezone.localdate()), timezone.localdate())
-        taken = _live(investment).filter(kind__in=[InvestmentMovement.INTEREST, InvestmentMovement.FEE],
-                                         occurred_on__year=day.year, occurred_on__month=day.month).first()
+        if investment.fund and day != month_end(day):
+            raise ValidationError(f"{investment.name} gets its interest at the end of the month: {day:%B}'s is recorded once {month_end(day):%-d %B} has come.")
+        taken = _live(investment).filter(SETTLES, occurred_on__year=day.year, occurred_on__month=day.month).first()
         if taken:
             raise ValidationError(f"Interest for {day:%B %Y} is already recorded ({taken.amount:,.2f} on {taken.occurred_on:%d %b}). "
                                   "Undo it first if it was wrong.")
@@ -518,6 +537,9 @@ def record_statement(*, investment, user, key, balance=None, interest=None, occu
     difference = balance - expected
     if not difference:
         raise ValidationError(f"The statement agrees with the app: {investment.name} held {balance:,.2f} on {day:%d %b %Y}. Nothing to record.")
+    if investment.fund and interest in (None, ""):
+        day = _credited_on(investment, day, difference)
+        balance = value_on(investment, day) + difference
     kind = InvestmentMovement.INTEREST if difference > 0 else InvestmentMovement.FEE
     amount = abs(difference)
     # The app's own prediction for the same date is kept beside it, so each statement shows how close the estimate was.
@@ -540,6 +562,24 @@ def record_statement(*, investment, user, key, balance=None, interest=None, occu
         book_earned(movement, user)
     return movement
 
+
+
+def _credited_on(investment, day, difference):
+    """The month end on which a fund that adds interest only then credited ``difference``, seen on a balance of ``day``.
+    Anything else is not interest and is refused: money sent, taken out or moved that the app has wrong would be
+    counted as profit or a loss (2026-12-12, the owner: "block the loop holes which make it disalign")."""
+    end = day if day == month_end(day) else day.replace(day=1) - timedelta(days=1)
+    off = (f"{investment.name} shows {abs(difference):,.2f} {'more' if difference > 0 else 'less'} than the app has recorded, and it is not interest: ")
+    from .fund_rates import FUNDS
+    then = f" Use “Check with {FUNDS.get(investment.fund, {}).get('short', 'the fund')}” to say what it was."
+    if difference < 0:
+        raise ValidationError(off + "money was taken out, or never reached the fund." + then)
+    paid = _live(investment).filter(SETTLES, occurred_on__gte=end).order_by("-occurred_on").first()
+    if paid:
+        raise ValidationError(off + f"interest is added only at the end of a month, and {paid.occurred_on:%B}'s is already recorded." + then)
+    if not _live(investment).filter(occurred_on__lte=end).exists():
+        raise ValidationError(off + "interest is added only at the end of a month, and the account held nothing at the last one." + then)
+    return end
 
 
 def same_fund_account(investment):
@@ -571,8 +611,7 @@ def app_balance(investment, balance, today=None):
     day = today if today == month_end(today) else today.replace(day=1) - timedelta(days=1)
     # The month starts after the last interest before it (interest recorded for a later month does not count, so a
     # past month can be shared out again).
-    earned = [m.occurred_on for a in accounts for m in _live(a).filter(kind__in=[InvestmentMovement.INTEREST, InvestmentMovement.FEE],
-                                                                       occurred_on__lt=day)]
+    earned = [m.occurred_on for a in accounts for m in _live(a).filter(SETTLES, occurred_on__lt=day)]
     since = max(earned) if earned else min((m.occurred_on for a in accounts for m in _live(a)), default=day)
     since = min(since, day)
     # Money-days of each side over the month the interest is for (it is added only at month end, so within the month
@@ -604,25 +643,6 @@ def app_balance(investment, balance, today=None):
     return {"day": day, "expected": expected, "balance": balance, "interest": interest, "predicted": predicted, "since": since,
             "parts": [{"investment": a.pk, "name": a.name, "amount": amount, "predicted": predicted_parts.get(a.pk)}
                       for a, amount in split_up if amount], "warning": warning}
-
-
-@transaction.atomic
-def record_app_balance(*, investment, user, balance, key, today=None):
-    """Records what the fund's app shows: the interest it credited goes to each account as worked out by app_balance(),
-    as a statement on the month end it was credited."""
-    lock_business()
-    if InvestmentMovement.objects.filter(idempotency_key__startswith=f"{key}:").exists():
-        return app_balance(investment, balance, today)
-    seen = app_balance(investment, balance, today)
-    if not seen["interest"]:
-        raise ValidationError(seen["warning"])
-    note = f"The fund's app showed {seen['balance']:,.2f} on {(today or timezone.localdate()):%d %b %Y}"
-    for part in seen["parts"]:
-        account = Investment.objects.get(pk=part["investment"])
-        guess = {"net": part["predicted"], "since": seen["since"]} if part.get("predicted") is not None else None
-        record_statement(investment=account, user=user, key=f"{key}:{account.pk}", balance=value_on(account, seen["day"]) + part["amount"],
-                         occurred_on=seen["day"], note=note, predicted=guess)
-    return seen
 
 
 MOVED = "investment-business"  # the business's money moved between a place and the investment
@@ -1255,7 +1275,7 @@ def owner_moves_total():
 
 
 @transaction.atomic
-def invest_sold(*, business_fund, user, key, occurred_on=None, commission_from="CASH"):
+def invest_sold(*, business_fund, user, key, occurred_on=None, commission_from="CASH", amount=None):
     """Everything sold and not invested yet goes into the business's account ``business_fund``, the cost of the goods
     and the profit alike, as the business's money (2026-12-03, owner: "when investing all business money goes to
     business account cost of goods and profit too, its me to decide whether to later transfer from business to personal
@@ -1265,7 +1285,10 @@ def invest_sold(*, business_fund, user, key, occurred_on=None, commission_from="
 
     Commission kept in the M-Pesa agency's float or drawer is profit sold too (2026-12-01): invested today, it comes
     out of the agency first (``commission_from``: CASH from its drawer, or FLOAT sent from the float) and goes in with
-    the rest. Invested on an earlier day, it stays in the agency to be invested today."""
+    the rest. Invested on an earlier day, it stays in the agency to be invested today.
+
+    ``amount``: what was really sent to the fund, when not exactly what was held (people send round amounts). Less: the
+    rest stays in the drawer, not invested yet. More: the rest is the owner's own money put into the business."""
     lock_business()
     done = {half: InvestmentMovement.objects.filter(idempotency_key=f"{SOLD}{key}:{half}").first() for half in ("own", "business")}
     if any(done.values()):
@@ -1282,8 +1305,8 @@ def invest_sold(*, business_fund, user, key, occurred_on=None, commission_from="
         raise ValidationError("Nothing sold is waiting to be invested: the drawer, till and bank hold none of the business's money.")
     left = [row for row in _others(None, None, at) if row[2] > 0]
     place, unit = (left[0][0], left[0][1]) if left else ("CASH", None)
-    business = move(investment=business_fund, user=user, kind=InvestmentMovement.DEPOSIT, amount=held, source=BUSINESS_MONEY,
-                    place=place, unit=unit, key=f"{SOLD}{key}:business", occurred_on=day,
+    business = move(investment=business_fund, user=user, kind=InvestmentMovement.DEPOSIT, source=BUSINESS_MONEY,
+                    amount=held if amount in (None, "") else amount, rest_stays=amount not in (None, ""), place=place, unit=unit, key=f"{SOLD}{key}:business", occurred_on=day,
                     note="What was sold: the cost of the goods and the profit, all the business's money")
     return {"own": None, "business": business}
 

@@ -2,6 +2,7 @@ import { BusinessWorth } from "../admin/BusinessWorth";
 import { Pager, usePages } from "../../components/Pager";
 import { NotInvested } from "./NotInvested";
 import { CommissionReminder } from "./InvestmentReminder";
+import { FundCheckForm, FundCheckLine, FundCheckReminder } from "./FundCheck";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../../core/api/client";
@@ -234,6 +235,8 @@ function PutInForm({ investments, start, places = [], onNew, onSaved, onCancel }
   const yes = included === "YES";
   const [amount, setAmount] = useState("");
   const extra = Math.max(Number(amount || 0) - (yes ? waiting : 0), 0);
+  // Less than all of it was sent (people send round amounts): the owner says the rest is still in the drawer, till or bank.
+  const rest = yes && Number(amount) > 0 ? Math.max(Math.round((waiting - Number(amount)) * 100) / 100, 0) : 0;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const include = (next) => {
@@ -242,6 +245,7 @@ function PutInForm({ investments, start, places = [], onNew, onSaved, onCancel }
   };
   // What the amount is, in a plain sum, once the account and the answer are known.
   const sum = !account || !included || !(Number(amount) > 0) ? null
+    : rest > 0 ? <><b>{money(amount)}</b> of the business's money{own ? ", taken by you," : ""} goes into {account.name}; {money(rest)} stays not invested yet.</>
     : yes ? <>{money(waiting)} the business's money{own ? ", taken by you" : ""}{extra > 0.004 && <> + {money(extra)} your own money</>} = <b>{money(amount)}</b>,
         all {own ? "your own money" : "the business's money"} in {account.name}.
         {" "}{own ? "The drawer, till and bank go to zero; the profit stays as it is, and the business has that much less money." : "The drawer, till and bank go to zero."}</>
@@ -256,7 +260,8 @@ function PutInForm({ investments, start, places = [], onNew, onSaved, onCancel }
     const values = Object.fromEntries(new FormData(event.currentTarget));
     const title = `Put ${money(values.amount)} into ${account.name}?`;
     const text = yes
-      ? `${money(waiting)} of it is the business's money (${where})${own ? ", taken by you into your own account" : ""}`
+      ? rest > 0 ? `All of it is the business's money${own ? ", taken by you into your own account" : ""}. The other ${money(rest)} was not sent: it stays in the drawer, till or bank.`
+      : `${money(waiting)} of it is the business's money (${where})${own ? ", taken by you into your own account" : ""}`
         + (extra > 0.004 ? ` and ${money(extra)} is your own money${own ? "" : " put into the business"}.` : ".")
       : own ? "All of it is your own money: nothing in the business changes." : "All of it is your own money, put into the business: it becomes the business's money.";
     if (!(await confirmAction({ title, text, confirmButtonText: "Record money added" }))) return;
@@ -265,7 +270,7 @@ function PutInForm({ investments, start, places = [], onNew, onSaved, onCancel }
     try {
       await api(`/api/v1/accounting/investments/${account.id}/move/`, { method: "POST",
         body: JSON.stringify({ amount: values.amount, occurred_on: values.occurred_on, reference: values.reference, note: values.note, kind: "DEPOSIT",
-          source: own ? OWNER : CAPITAL, with_business: yes, idempotency_key: crypto.randomUUID() }) });
+          source: own ? OWNER : CAPITAL, with_business: yes, rest_stays: rest > 0, idempotency_key: crypto.randomUUID() }) });
       await onSaved();
     } catch (err) {
       setError(err.message);
@@ -290,8 +295,10 @@ function PutInForm({ investments, start, places = [], onNew, onSaved, onCancel }
           <label><input type="radio" name="included" checked={yes} onChange={() => include("YES")} /> Yes, the {money(waiting)} is in it</label>
           <label><input type="radio" name="included" checked={included === "NO"} onChange={() => include("NO")} /> No, it is all my own money</label>
         </fieldset>}
-        <FormField label={`Amount (${businessCurrency()})`} name="amount" type="number" min={yes ? String(waiting) : "0.01"} step="0.01"
+        <FormField label={`Amount sent (${businessCurrency()})`} name="amount" type="number" min="0.01" step="0.01"
           value={amount} onChange={(event) => setAmount(event.target.value)} required />
+        {rest > 0 && <label className="checkRow"><input type="checkbox" required />
+          The other {money(rest)} was not sent: it is still in the drawer, till or bank</label>}
         <FormField label="Date" name="occurred_on" type="date" max={today()} defaultValue={today()} required />
         <FormField label="Reference" name="reference" maxLength={120} autoComplete="off" placeholder="Optional" />
         <FormField label="Note" name="note" maxLength={500} autoComplete="off" placeholder="Optional" />
@@ -471,53 +478,6 @@ const monthEnd = (month) => {
 };
 const thisMonth = () => today().slice(0, 7);
 const monthName = (month) => new Date(`${month}-15T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
-
-// What the fund's own app (e.g. CIC's) shows for the real account: typed in as it reads, the interest the fund added at
-// the month end is worked out and shared between the business's account and your own, whose money earned it.
-function AppBalanceForm({ investment, onSaved, onCancel }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const short = investment.fund?.short || "the fund";
-  const submit = async (event) => {
-    event.preventDefault();
-    const balance = new FormData(event.currentTarget).get("balance");
-    setBusy(true);
-    setError("");
-    try {
-      const seen = await api(`/api/v1/accounting/investments/${investment.id}/app-balance/`, { method: "POST",
-        body: JSON.stringify({ balance, preview: true }) });
-      if (!Number(seen.interest)) { setError(seen.warning); setBusy(false); return; }
-      const parts = seen.parts.map((p) => `${p.name}: ${Number(p.amount) < 0 ? `− ${money(-p.amount)}` : `+ ${money(p.amount)}`}`).join("; ");
-      const ok = await confirmAction({
-        title: `${short} added ${money(seen.interest)} interest on ${date(seen.day)}?`,
-        text: `${money(seen.balance)} in ${short}'s app, against ${money(seen.expected)} put in and recorded here.`
-          + (seen.predicted != null ? ` The app expected ${money(seen.predicted)}.` : "") + ` ${parts}.`
-          + (seen.warning ? ` ${seen.warning}` : ""),
-        confirmButtonText: "Record the interest" });
-      if (!ok) { setBusy(false); return; }
-      await api(`/api/v1/accounting/investments/${investment.id}/app-balance/`, { method: "POST",
-        body: JSON.stringify({ balance, idempotency_key: crypto.randomUUID() }) });
-      await onSaved();
-    } catch (err) {
-      setError(err.message);
-      setBusy(false);
-    }
-  };
-  return (
-    <form className="loanRepay investForm" onSubmit={(event) => void submit(event)} aria-label={`Balance in ${short}'s app`}>
-      <fieldset disabled={busy} className="loanFields">
-        <FormField label={`Balance ${short}'s app shows (${businessCurrency()})`} name="balance" type="number" min="0" step="0.01" required autoFocus />
-        <p className="investHint">Type it exactly as {short}'s app reads. The difference from what is recorded here is the interest {short} added
-          at the month end; it is shared between your accounts at {short} by whose money earned it.</p>
-      </fieldset>
-      <div className="actionRow">
-        <button disabled={busy}>Work out the interest</button>
-        <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
-      </div>
-      <FormError title="Could not record the balance." message={error} />
-    </form>
-  );
-}
 
 // A statement, given either way: the balance it shows on its date (compared with what the app expects that day, so
 // money put in or taken out after the date does not count), or the interest it says was earned for a month.
@@ -768,7 +728,12 @@ function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel
   const kept = commission.reduce((sum, row) => sum + Number(row.amount || 0), 0);
   const [day, setDay] = useState(today());
   const withCommission = kept > 0.004 && day === today();
-  const held = sold + (withCommission ? kept : 0);
+  const held = Math.round((sold + (withCommission ? kept : 0)) * 100) / 100;
+  // What was really sent: all of it unless the owner types another amount (a round one, say).
+  const [typed, setTyped] = useState(null);
+  const sent = typed ?? String(held);
+  const rest = Math.max(Math.round((held - Number(sent || 0)) * 100) / 100, 0);
+  const extra = Math.max(Math.round((Number(sent || 0) - held) * 100) / 100, 0);
   const [side, setSide] = useState("CASH");
   const [business, setBusiness] = useState(businessFunds[0] ? String(businessFunds[0].id) : "");
   const [busy, setBusy] = useState(false);
@@ -776,8 +741,9 @@ function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel
   const name = businessFunds.find((i) => String(i.id) === business)?.name;
   const submit = async (event) => {
     event.preventDefault();
-    if (!(await confirmAction({ title: `Invest ${money(held)} in ${name}?`,
-      text: "The drawer, till and bank are emptied" + (withCommission ? `, and the ${money(kept)} commission comes out of the M-Pesa agency `
+    if (!(await confirmAction({ title: `Invest ${money(sent)} in ${name}?`,
+      text: (rest > 0 ? `The other ${money(rest)} was not sent: it stays in the drawer, till or bank, not invested yet` : "The drawer, till and bank are emptied")
+        + (extra > 0 ? `, and ${money(extra)} is your own money put into the business` : "") + (withCommission ? `, and the ${money(kept)} commission comes out of the M-Pesa agency `
         + (side === "CASH" ? "as cash from its drawer" : "from its float") : "") + ". All of it stays the business's money, the cost of goods and the profit. "
         + "To take some of the profit for yourself later, move it to your own account.",
       confirmButtonText: "Invest it" }))) return;
@@ -785,7 +751,7 @@ function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel
     setError("");
     try {
       await api("/api/v1/accounting/investments/sold/", { method: "POST", body: JSON.stringify({ business_fund: Number(business),
-        occurred_on: day, commission_from: side, idempotency_key: crypto.randomUUID() }) });
+        occurred_on: day, commission_from: side, ...(rest > 0 || extra > 0 ? { amount: sent } : {}), idempotency_key: crypto.randomUUID() }) });
       await onSaved();
     } catch (err) {
       setError(err.message);
@@ -800,7 +766,7 @@ function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel
   return (
     <form className="formCard investForm" onSubmit={(event) => void submit(event)} aria-label="Invest what was sold">
       <h2>Invest what was sold</h2>
-      <p className="muted">{money(held)} was sold and is not invested yet. All of it goes into the business's account.</p>
+      <p className="muted">{money(held)} was sold and is not invested yet. It goes into the business's account.</p>
       <dl className="investSoldParts">
         {sold > 0.004 && <>
           <div><dt>Cost of goods<small>Buys the stock again</small></dt><dd>{money(split.cost)}</dd></div>
@@ -816,6 +782,10 @@ function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel
           <select value={business} onChange={(event) => setBusiness(event.target.value)}>
             {businessFunds.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
         </FormField>
+        <FormField label={`Amount sent (${businessCurrency()})`} type="number" min="0.01" step="0.01" value={sent}
+          onChange={(event) => setTyped(event.target.value)} required />
+        {rest > 0 && <label className="checkRow"><input type="checkbox" required /> The other {money(rest)} was not sent: it is still in the drawer, till or bank</label>}
+        {extra > 0 && <p className="investHint">{money(extra)} of it is your own money put into the business.</p>}
         <FormField label="Date the money went in" name="occurred_on" type="date" max={today()} value={day} onChange={(event) => setDay(event.target.value)} required />
         {withCommission && <FormField label="The commission leaves the agency">
           <select value={side} onChange={(event) => setSide(event.target.value)}>
@@ -909,7 +879,7 @@ function TransferForm({ investment, others, canRename, onSaved, onCancel }) {
   );
 }
 
-function InvestmentCard({ investment, others = [], funds, places = [], preset, month, canMove, canCorrect, canRemove, canRename, onChanged, moneySplit }) {
+function InvestmentCard({ investment, others = [], funds, places = [], preset, month, canMove, canCorrect, canRemove, canRename, onChanged, onCheck, moneySplit }) {
   const [form, setForm] = useState(null);
   // Entries undone by mistake stay on record but are folded away, so the history reads like the fund's statement.
   const [showUndone, setShowUndone] = useState(false);
@@ -1013,7 +983,8 @@ function InvestmentCard({ investment, others = [], funds, places = [], preset, m
       </header>
       <Risk kind={investment.kind} />
       <dl className="loanFigures">
-        <div className="loanFigureWide"><dt>Total invested</dt><dd><strong>{money(investment.value)}</strong> <small>with interest; matches the statement</small></dd></div>
+        <div className="loanFigureWide"><dt>Total invested</dt><dd><strong>{money(investment.value)}</strong> <small>with interest</small>
+          {investment.fund_check && <> <FundCheckLine check={investment.fund_check} short={investment.fund?.short || "the fund"} /></>}</dd></div>
         {Number(investment.value) > 0 && (isOwn(investment) || Number(investment.owner_value) > 0.004) && <div className="loanFigureWide"><dt>Whose it is</dt>
           <dd>Business {money(investment.shop_value)} · Your own {money(investment.owner_value)}</dd></div>}
         {moneySplit && <div className="loanFigureWide"><dt>Of the business's money</dt>
@@ -1078,12 +1049,10 @@ function InvestmentCard({ investment, others = [], funds, places = [], preset, m
       {form === "MONTHLY" ? <MonthlyCheckForm investment={investment} month={month} onCancel={() => setForm(null)} onSaved={done} />
         : form === "STATEMENT"
           ? <StatementForm investment={investment} onCancel={() => setForm(null)} onSaved={done} />
-        : form === "APP_BALANCE"
-          ? <AppBalanceForm investment={investment} onCancel={() => setForm(null)} onSaved={done} />
         : form === "TRANSFER"
           ? <TransferForm investment={investment} others={others} canRename={canRename} onCancel={() => setForm(null)} onSaved={done} />
           : canMove && <div className="actionRow">
-            {investment.fund && <button type="button" onClick={() => setForm("APP_BALANCE")}>{investment.fund.short} app balance</button>}
+            {investment.fund && <button type="button" onClick={() => onCheck(investment.fund.code)}>Check with {investment.fund.short}</button>}
             {!automatic && <button type="button" className={investment.check_due ? undefined : "secondary"} onClick={() => setForm("MONTHLY")}>Monthly check</button>}
             {others.length > 0 && Number(investment.value) > 0 && <button type="button" onClick={() => setForm("TRANSFER")}>Switch to another account</button>}
             <button type="button" className="secondary" onClick={() => setForm("STATEMENT")}>Update from statement</button>
@@ -1127,6 +1096,8 @@ export function InvestmentsPage() {
     ? { amount: Number(params.get("take")), place: params.get("to") || "CASH", unit: params.get("unit") || undefined, back: params.get("back") } : null;
   const [taking, setTaking] = useState(asked);
   const [taken, setTaken] = useState(null);
+  const [checking, setChecking] = useState(null); // the code of the fund whose balances are being checked
+  const [checked, setChecked] = useState("");
   const load = async () => {
     try {
       setData(await api("/api/v1/accounting/investments/"));
@@ -1148,12 +1119,17 @@ export function InvestmentsPage() {
   const earning = data.earning;
   const split = data.not_invested_split;
   const commission = data.agency_commission || [];
+  // Accounts that follow a fund, checked together against the fund's own app; those off, or not checked since money moved.
+  const check = (code) => { setChecked(""); setAdding(false); setChoosing(false); setInvesting(false); setTaking(false); setChecking(code); };
+  const beingChecked = checking ? data.investments.filter((i) => i.fund?.code === checking) : [];
+  const unchecked = data.investments.filter((i) => i.fund && i.fund_check && (Number(i.fund_check.gap) || i.fund_check.since > 0))
+    .map((i) => ({ name: i.name, gap: i.fund_check.gap, fund: i.fund.short, code: i.fund.code }));
   const toInvest = Number(split?.held) > 0.004 || commission.length > 0;
   return (
     <>
       <div className="loanSummary">
         <h1>Investments</h1>
-        {!adding && !choosing && !investing && !taking && <div className="actionRow">
+        {!adding && !choosing && !investing && !taking && !checking && <div className="actionRow">
           {canMove && toInvest && <button type="button" onClick={() => setInvesting(true)}>Invest what was sold</button>}
           {canMove && <button type="button" className={toInvest ? "secondary" : undefined}
             onClick={() => (data.investments.length ? setChoosing(true) : setAdding("deposit"))}>Add money</button>}
@@ -1165,7 +1141,7 @@ export function InvestmentsPage() {
       <p className="muted">The business's account holds the business's money; your own account holds yours.</p>
       <div className="metrics investMetrics">
         <article><span>Total invested</span><strong>{money(data.total_value)}</strong>
-          <small>{money(data.invested)} put in + {money(data.interest_earned)} interest; matches the statement</small></article>
+          <small>{money(data.invested)} put in + {money(data.interest_earned)} interest</small></article>
         {data.worth_today != null && Number(data.worth_today) !== Number(data.total_value) &&
           <article><span>Worth today</span><strong>{money(data.worth_today)}</strong>
             <small>+ {money(data.estimated_interest)} interest since the statement</small></article>}
@@ -1193,6 +1169,11 @@ export function InvestmentsPage() {
         {canMove && <button type="button" onClick={() => setPreset({ id: due[0].id, kind: "MONTHLY", nonce: Date.now() })}>
           Do the check{due.length > 1 ? ` for ${due[0].name}` : ""}</button>}
       </section>}
+      {beingChecked.length > 0 && canMove && <FundCheckForm key={checking} accounts={beingChecked} short={beingChecked[0].fund.short}
+        onCancel={() => setChecking(null)} onSaved={async (text) => { setChecking(null); setChecked(text); await load(); }} />}
+      {checked && <p className="investHint" role="status">{checked}</p>}
+      {!checking && <FundCheckReminder rows={unchecked.filter((row) => row.code === unchecked[0].code)}
+        action={canMove ? <button type="button" onClick={() => check(unchecked[0].code)}>Check with {unchecked[0]?.fund}</button> : <span />} />}
       {commission.length > 0 && !investing && <CommissionReminder rows={commission}
         action={canMove ? <button type="button" onClick={() => setInvesting(true)}>Invest it</button> : <span />} />}
       {investing && <InvestSoldForm key={data.investments.map((i) => `${i.id}${i.holder}`).join()} split={split} commission={commission} investments={data.investments}
@@ -1220,7 +1201,7 @@ export function InvestmentsPage() {
           if (deposit && row?.id) setChoosing({ start: row.id });
         }} />}
       {data.investments.length
-        ? <ul className="loanList investList">{data.investments.map((i) => <InvestmentCard key={i.id} investment={i} moneySplit={accountSplit(i)} others={data.investments.filter((o) => o.id !== i.id)} funds={funds} places={data.business_places || []}
+        ? <ul className="loanList investList">{data.investments.map((i) => <InvestmentCard key={i.id} investment={i} onCheck={check} moneySplit={accountSplit(i)} others={data.investments.filter((o) => o.id !== i.id)} funds={funds} places={data.business_places || []}
           preset={preset?.id === i.id ? preset : null} month={data.this_month}
           canMove={canMove} canCorrect={can("accounting.reverse_cashentry")}
           canRemove={can("accounting.reverse_cashentry") && can("accounting.add_investment")} canRename={can("accounting.add_investment")} onChanged={async () => { setPreset(null); await load(); }} />)}</ul>
