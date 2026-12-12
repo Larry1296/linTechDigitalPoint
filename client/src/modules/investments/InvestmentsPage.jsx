@@ -879,7 +879,7 @@ function TransferForm({ investment, others, canRename, onSaved, onCancel }) {
   );
 }
 
-function InvestmentCard({ investment, others = [], funds, places = [], preset, month, canMove, canCorrect, canRemove, canRename, onChanged, onCheck, moneySplit }) {
+function InvestmentCard({ investment, others = [], funds, places = [], preset, month, canMove, canCorrect, canRemove, canRename, onChanged, moneySplit }) {
   const [form, setForm] = useState(null);
   // Entries undone by mistake stay on record but are folded away, so the history reads like the fund's statement.
   const [showUndone, setShowUndone] = useState(false);
@@ -1052,7 +1052,6 @@ function InvestmentCard({ investment, others = [], funds, places = [], preset, m
         : form === "TRANSFER"
           ? <TransferForm investment={investment} others={others} canRename={canRename} onCancel={() => setForm(null)} onSaved={done} />
           : canMove && <div className="actionRow">
-            {investment.fund && <button type="button" onClick={() => onCheck(investment.fund.code)}>Check with {investment.fund.short}</button>}
             {!automatic && <button type="button" className={investment.check_due ? undefined : "secondary"} onClick={() => setForm("MONTHLY")}>Monthly check</button>}
             {others.length > 0 && Number(investment.value) > 0 && <button type="button" onClick={() => setForm("TRANSFER")}>Switch to another account</button>}
             <button type="button" className="secondary" onClick={() => setForm("STATEMENT")}>Update from statement</button>
@@ -1097,13 +1096,13 @@ export function InvestmentsPage() {
   const [taking, setTaking] = useState(asked);
   const [taken, setTaken] = useState(null);
   const [checking, setChecking] = useState(null); // the code of the fund whose balances are being checked
-  const [checked, setChecked] = useState("");
   const load = async () => {
     try {
       setData(await api("/api/v1/accounting/investments/"));
       setError("");
     } catch (err) {
-      setError(err.message);
+      // A refresh that fails (coming back from the fund's app on a weak network, say) keeps the page and what is typed in it.
+      if (!data) setError(err.message);
     }
   };
   useEffect(() => { void load(); }, []);
@@ -1120,11 +1119,13 @@ export function InvestmentsPage() {
   const split = data.not_invested_split;
   const commission = data.agency_commission || [];
   // Accounts that follow a fund, checked together against the fund's own app; those off, or not checked since money moved.
-  const check = (code) => { setChecked(""); setAdding(false); setChoosing(false); setInvesting(false); setTaking(false); setChecking(code); };
+  const check = (code) => { setAdding(false); setChoosing(false); setInvesting(false); setTaking(false); setChecking(code); };
   const beingChecked = checking ? data.investments.filter((i) => i.fund?.code === checking) : [];
   const surprised = (code) => Boolean(data.fund_checks?.find((f) => f.code === code)?.surprise);
   const unchecked = data.investments.filter((i) => i.fund && i.fund_check && (Number(i.fund_check.gap) || i.fund_check.since > 0 || surprised(i.fund.code)))
     .map((i) => ({ name: i.name, surprise: surprised(i.fund.code), gap: i.fund_check.gap, fund: i.fund.short, code: i.fund.code }));
+  // One check button for a fund, since a check takes every account's balance: in the reminder while it shows, else at the top.
+  const toCheck = [...new Map(data.investments.filter((i) => i.fund).map((i) => [i.fund.code, i.fund.short]))].filter(([code]) => code !== unchecked[0]?.code);
   const toInvest = Number(split?.held) > 0.004 || commission.length > 0;
   return (
     <>
@@ -1136,6 +1137,7 @@ export function InvestmentsPage() {
             onClick={() => (data.investments.length ? setChoosing(true) : setAdding("deposit"))}>Add money</button>}
           {canMove && data.investments.some((i) => Number(i.value) > 0.004) && <button type="button" className="secondary"
             onClick={() => { setTaken(null); setTaking(true); }}>Take money out</button>}
+          {canMove && toCheck.map(([code, short]) => <button key={code} type="button" className="secondary" onClick={() => check(code)}>Check with {short}</button>)}
           {can("accounting.add_investment") && <button type="button" className="secondary" onClick={() => setAdding(true)}>Add investment account</button>}
         </div>}
       </div>
@@ -1171,8 +1173,7 @@ export function InvestmentsPage() {
           Do the check{due.length > 1 ? ` for ${due[0].name}` : ""}</button>}
       </section>}
       {beingChecked.length > 0 && canMove && <FundCheckForm key={checking} accounts={beingChecked} short={beingChecked[0].fund.short} surprise={surprised(checking)}
-        onCancel={() => setChecking(null)} onSaved={async (text) => { setChecking(null); setChecked(text); await load(); }} />}
-      {checked && <p className="investHint" role="status">{checked}</p>}
+        onCancel={() => setChecking(null)} onDone={async () => { setChecking(null); await load(); }} />}
       {!checking && <FundCheckReminder rows={unchecked.filter((row) => row.code === unchecked[0].code)}
         action={canMove ? <button type="button" onClick={() => check(unchecked[0].code)}>Check with {unchecked[0]?.fund}</button> : <span />} />}
       {commission.length > 0 && !investing && <CommissionReminder rows={commission}
@@ -1202,7 +1203,7 @@ export function InvestmentsPage() {
           if (deposit && row?.id) setChoosing({ start: row.id });
         }} />}
       {data.investments.length
-        ? <ul className="loanList investList">{data.investments.map((i) => <InvestmentCard key={i.id} investment={i} onCheck={check} moneySplit={accountSplit(i)} others={data.investments.filter((o) => o.id !== i.id)} funds={funds} places={data.business_places || []}
+        ? <ul className="loanList investList">{data.investments.map((i) => <InvestmentCard key={i.id} investment={i} moneySplit={accountSplit(i)} others={data.investments.filter((o) => o.id !== i.id)} funds={funds} places={data.business_places || []}
           preset={preset?.id === i.id ? preset : null} month={data.this_month}
           canMove={canMove} canCorrect={can("accounting.reverse_cashentry")}
           canRemove={can("accounting.reverse_cashentry") && can("accounting.add_investment")} canRename={can("accounting.add_investment")} onChanged={async () => { setPreset(null); await load(); }} />)}</ul>

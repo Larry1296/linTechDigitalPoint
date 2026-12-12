@@ -402,6 +402,7 @@ const openCheck = async () => {
   render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   const reminder = await screen.findByRole("status", { name: "Check with CIC" });
   expect(reminder).toHaveTextContent("Money was recorded in CIC MMF BUSINESS ACCOUNT since the last check.");
+  expect(screen.getAllByRole("button", { name: "Check with CIC" })).toHaveLength(1);
   fireEvent.click(within(reminder).getByRole("button", { name: "Check with CIC" }));
   const form = () => screen.getByRole("form", { name: "Check with CIC" });
   fireEvent.change(within(form()).getByLabelText("CIC MMF (KSh)"), { target: { value: "391914.01" } });
@@ -428,7 +429,9 @@ it("compares each account with its own balance in CIC's app and makes the app ma
   await act(async () => { fireEvent.click(save); });
   expect(sentChecks()[1]).toEqual(expect.objectContaining({ balances: { 4: "391914.01", 5: "38874" }, moved: true, answers: { 5: "CASH" }, explanation: WHY,
     recorded: { 4: "390014.01", 5: "41877.00" } }));
-  expect(screen.getByText("Every account now holds what CIC shows.")).toBeInTheDocument();
+  const result = screen.getByRole("status", { name: "Result of the check with CIC" });
+  expect(result).toHaveTextContent("The app now matches CIC");
+  expect(result).toHaveTextContent("was KSh 3,003.00 less");
 });
 
 it("asks about each account's whole difference when no money went into the other, or leaves it for now", async () => {
@@ -442,6 +445,7 @@ it("asks about each account's whole difference when no money went into the other
   fireEvent.change(within(form()).getByLabelText("Explain the difference"), { target: { value: WHY } });
   await act(async () => { fireEvent.click(leave); });
   expect(sentChecks()[1]).toEqual(expect.objectContaining({ leave: true, explanation: WHY }));
+  expect(screen.getByRole("status", { name: "Result of the check with CIC" })).toHaveTextContent("CIC and the app still differ");
 });
 
 it("asks for a surprise check, and lists the checks made with their explanations", async () => {
@@ -459,11 +463,34 @@ it("asks for a surprise check, and lists the checks made with their explanations
   expect(screen.getByRole("heading", { name: "Surprise check with CIC" })).toBeInTheDocument();
 });
 
-it("keeps the check when every account agrees", async () => {
+it("keeps the check open with what was typed when a refresh fails", async () => {
+  api.mockImplementation(async () => both);
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Check with CIC" }));
+  fireEvent.change(screen.getByLabelText("CIC MMF (KSh)"), { target: { value: "391914.01" } });
+  api.mockRejectedValue(new Error("No network"));
+  const before = api.mock.calls.length;
+  window.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() => expect(api.mock.calls.length).toBeGreaterThan(before));
+  await act(async () => {});
+  expect(screen.getByLabelText("CIC MMF (KSh)")).toHaveValue(391914.01);
+});
+
+it("has one check button for all the accounts", async () => {
+  api.mockImplementation(async () => ({ ...both, investments: [own, { ...shop, fund_check: own.fund_check }] }));
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
+  expect(await screen.findAllByRole("button", { name: "Check with CIC" })).toHaveLength(1);
+});
+
+it("keeps the result on the screen until OK is clicked when every account agrees", async () => {
   api.mockImplementation(async (path, options) => (options?.method === "POST" ? { ...differ, agrees: true, explain: false, moves: [] } : both));
   await openCheck();
   expect(sentChecks()).toHaveLength(2);
-  expect(screen.getByText("The app and CIC agree on every account.")).toBeInTheDocument();
+  const result = screen.getByRole("status", { name: "Result of the check with CIC" });
+  expect(result).toHaveTextContent("CIC and the app agree");
+  expect(within(result).getByRole("row", { name: /CIC MMF BUSINESS ACCOUNT KSh 38,874\.00/ })).toBeInTheDocument();
+  await act(async () => { fireEvent.click(within(result).getByRole("button", { name: "OK" })); });
+  expect(screen.queryByRole("status", { name: "Result of the check with CIC" })).toBeNull();
 });
 
 it("starts a check of CIC's rate on request when it is missing", async () => {

@@ -20,18 +20,36 @@ const answersFor = (account, left, short) => left < 0
   : [["SOLD", `It is the business's money from the drawer, till or bank${isOwn(account) ? ", taken by me" : ""}`],
     ["MINE", isOwn(account) ? "It is my own money, put in" : "It is my own money, put into the business"]];
 
+// Each account's balance at the fund beside the app's.
+function Compared({ accounts, short }) {
+  return (
+    <table className="loanRepayments stackTable">
+      <thead><tr><th>Account</th><th>{short} shows</th><th>The app has</th><th>Difference</th></tr></thead>
+      <tbody>{accounts.map((a) => (
+        <tr key={a.investment}>
+          <th scope="row" data-label="Account">{a.name}</th><td data-label={`${short} shows`}>{money(a.shown)}</td><td data-label="The app has">{money(a.recorded)}</td>
+          <td data-label="Difference">{!cents(a.gap) ? "Same" : `${money(Math.abs(a.gap))} ${Number(a.gap) < 0 ? "less" : "more"}`}
+            {cents(a.was) !== 0 && <small> · was {money(Math.abs(a.was))} {Number(a.was) < 0 ? "less" : "more"}</small>}
+          {cents(a.interest) > 0 && <small> · interest of {day(a.interest_on)}</small>}</td>
+        </tr>))}</tbody>
+    </table>
+  );
+}
+
 // Each account beside what the fund's own app shows for it (2026-12-12, owner: "align it with the app records and block
 // the loop holes"). A difference is never taken for interest unless the month's interest is due: the owner says what it
 // was, and every account then holds exactly what the fund shows.
 // Any difference, even one left for later, needs an explanation in the owner's words (2026-12-12, owner: "i provide a
 // mandatory meaningful explanation"); interest that was due explains itself.
-export function FundCheckForm({ accounts, short, surprise = false, onSaved, onCancel }) {
+export function FundCheckForm({ accounts, short, surprise = false, onDone, onCancel }) {
   const [shown, setShown] = useState({});
   const [seen, setSeen] = useState(null);
   const [moved, setMoved] = useState(null);
   const [answers, setAnswers] = useState({});
   const [on, setOn] = useState(today());
   const [explanation, setExplanation] = useState("");
+  // What the check found, once it is saved: it stays on the screen until the owner clicks OK.
+  const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const section = useRef(null);
@@ -52,7 +70,7 @@ export function FundCheckForm({ accounts, short, surprise = false, onSaved, onCa
       const result = await send({ preview: true });
       if (result.agrees) {
         await save(result);
-        await onSaved(`The app and ${short} agree on every account.`);
+        setResult({ title: `${short} and the app agree`, text: "Every account is the same. The check is saved.", accounts: result.accounts });
         return;
       }
       setMoved(result.moves.length ? null : true);
@@ -71,13 +89,23 @@ export function FundCheckForm({ accounts, short, surprise = false, onSaved, onCa
     event.preventDefault();
     void run(async () => {
       await save(seen, { explanation, moved, answers: Object.fromEntries(asked.map((a) => [a.investment, answers[a.investment]])), occurred_on: on });
-      await onSaved(`Every account now holds what ${short} shows.`);
+      setResult({ title: `The app now matches ${short}`, text: "The difference is recorded with your explanation, and the check is saved.",
+        accounts: seen.accounts.map((a) => ({ ...a, recorded: a.shown, gap: 0, was: a.gap })) });
     });
   };
   const leave = () => void run(async () => {
     await save(seen, { explanation, leave: true });
-    await onSaved("");
+    setResult({ title: `${short} and the app still differ`, text: "Your explanation is saved. Nothing was changed, and the app keeps reminding you until it is settled.",
+      accounts: seen.accounts });
   });
+  if (result) return (
+    <section ref={section} className="formCard investForm" role="status" aria-label={`Result of the check with ${short}`}>
+      <h2>{result.title}</h2>
+      <Compared accounts={result.accounts} short={short} />
+      <p>{result.text}</p>
+      <div className="actionRow"><button type="button" autoFocus onClick={() => void onDone()}>OK</button></div>
+    </section>
+  );
   if (!seen) return (
     <form ref={section} className="formCard investForm" onSubmit={compare} aria-label={`Check with ${short}`}>
       <h2>{surprise ? `Surprise check with ${short}` : `Check with ${short}`}</h2>
@@ -97,15 +125,7 @@ export function FundCheckForm({ accounts, short, surprise = false, onSaved, onCa
   return (
     <form ref={section} className="formCard investForm" onSubmit={settle} aria-label={`Check with ${short}`}>
       <h2>{short} and the app differ</h2>
-      <table className="loanRepayments stackTable">
-        <thead><tr><th>Account</th><th>{short} shows</th><th>The app has</th><th>Difference</th></tr></thead>
-        <tbody>{seen.accounts.map((a) => (
-          <tr key={a.investment}>
-            <th scope="row" data-label="Account">{a.name}</th><td data-label={`${short} shows`}>{money(a.shown)}</td><td data-label="The app has">{money(a.recorded)}</td>
-            <td data-label="Difference">{!cents(a.gap) ? "Same" : `${money(Math.abs(a.gap))} ${Number(a.gap) < 0 ? "less" : "more"}`}
-              {cents(a.interest) > 0 && <small> · interest of {day(a.interest_on)}</small>}</td>
-          </tr>))}</tbody>
-      </table>
+      <Compared accounts={seen.accounts} short={short} />
       {seen.accounts.filter((a) => a.recent?.length).map((a) => (
         <details key={a.investment} className="investRates">
           <summary>Recorded in {a.name} since the last check ({a.recent.length})</summary>
