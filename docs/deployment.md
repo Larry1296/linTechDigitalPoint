@@ -158,3 +158,15 @@ docker compose up -d app
 
 `https://SITE_DOMAIN/healthz` answers `{"ok": true}` while the app is up and reaching its database. Point an uptime
 monitor at it (DigitalOcean Uptime, or UptimeRobot, free) to get an email if the site goes down.
+
+### Music and video downloads (cyber desk)
+
+`yt-dlp`, `deno` and `ffmpeg` come with `pip install -r requirements.txt`; nothing is installed by hand. Files stay in the
+server's temporary space only until the page has saved them. YouTube often refuses servers in data centres ("Sign in to
+confirm you're not a bot"). If the page says so, set one of these on the server:
+
+- `YTDLP_COOKIES`: the path of a cookies.txt file (on Render, a Secret File such as `/etc/secrets/cookies.txt`). Use a
+  YouTube account made for this only: YouTube may block an account used this way.
+- `YTDLP_PROXY`: the address of a proxy on an ordinary home or office line.
+
+When YouTube changes and downloads stop working, deploy again with the build cache cleared: it takes the newest yt-dlp.

@@ -1,0 +1,85 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../core/api/client", () => ({ api: vi.fn(), apiBlob: vi.fn() }));
+import { api, apiBlob } from "../../core/api/client";
+import { fileNames, readTracks } from "./mediaFiles";
+import { MediaDownloadPage } from "./MediaDownloadPage";
+
+const song = { link: "https://youtu.be/aaaaaaaaaaa", error: "", video: "aaaaaaaaaaa", title: "Vitu Ndogo", artist: "Otile", duration: 200, mixtape: false, tracks: [] };
+const mix = { link: "https://youtu.be/bbbbbbbbbbb", error: "", video: "bbbbbbbbbbb", title: "Gospel Mix 2026", artist: "DJ Juma", duration: 3600, mixtape: true,
+  tracks: [{ title: "First", artist: "Ann", start: 0, end: 200 }, { title: "Second", artist: "Ben", start: 200, end: 400 }] };
+const SOON = { timeout: 8000 }; // the page asks the server every second and a half
+let folder, written, found;
+const directory = (name, files = {}) => ({ name, files, requestPermission: async () => "granted", removeEntry: async () => {},
+  getDirectoryHandle: async (inner) => directory(inner, files),
+  getFileHandle: async (file, options) => {
+    if (!options?.create && !(file in files)) throw new DOMException("none", "NotFoundError");
+    return { createWritable: async () => ({ write: async () => { files[file] = (files[file] || 0) + 1; }, close: async () => { written.push(file); }, abort: async () => {} }) };
+  } });
+
+beforeEach(() => {
+  written = [];
+  folder = directory("Music");
+  window.showDirectoryPicker = vi.fn(async () => folder);
+  let last;
+  api.mockImplementation(async (path, options) => {
+    if (options?.method === "POST") { last = JSON.parse(options.body); return { id: "j1", wrong: [] }; }
+    if (options?.method === "DELETE") return undefined;
+    return last.links ? { state: "done", items: found, files: [] } : { state: "done", items: [], files: (last.tracks.length ? last.tracks : [1]).map(() => ({ size: 4 })) };
+  });
+  apiBlob.mockImplementation(async () => new Blob(["abcd"]));
+});
+afterEach(() => { delete window.showDirectoryPicker; });
+
+const check = async () => {
+  render(<MediaDownloadPage />);
+  fireEvent.change(screen.getByLabelText("YouTube links"), { target: { value: "https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb" } });
+  fireEvent.click(screen.getByRole("button", { name: "Check links" }));
+};
+const fetched = () => api.mock.calls.filter(([path]) => path.endsWith("/fetch/")).map(([, options]) => JSON.parse(options.body));
+
+it("names files with their number, title and artist, safely and without repeats", () => {
+  const files = [{ title: "A/B: C?", artist: "X", format: "mp3" }, { title: "Same", artist: "", format: "mp3" }, { title: "Same", artist: "", format: "mp3" }];
+  expect(fileNames(files, { numbered: true })).toEqual(["1 A B C - X.mp3", "2 Same.mp3", "3 Same.mp3"]);
+  expect(fileNames(files, { numbered: false }).slice(1)).toEqual(["Same.mp3", "Same (2).mp3"]);
+  expect(fileNames(Array(10).fill(files[0]), { numbered: true })[0]).toBe("01 A B C - X.mp3");
+});
+
+it("reads song times pasted by hand", () => {
+  expect(readTracks("1. 0:00 Ann - First\n[3:20] Ben - Second\nthanks for watching\n1:00:05 Third", 4000)).toEqual([
+    { start: 0, end: 200, title: "First", artist: "Ann" }, { start: 200, end: 3605, title: "Second", artist: "Ben" }, { start: 3605, end: 4000, title: "Third", artist: "" }]);
+});
+
+it("asks how a mixtape is wanted, splits it, and saves every file numbered in a new folder", { timeout: 20000 }, async () => {
+  found = [song, mix];
+  await check();
+  fireEvent.click(await screen.findByRole("button", { name: "Each of the 2 songs, separately" }, SOON));
+  expect(screen.getByLabelText(/New folder inside it/)).toHaveValue("Gospel Mix 2026");
+  expect(screen.getByText(/1 Vitu Ndogo - Otile\.mp3/)).toBeInTheDocument();
+  // The mixtape moved to the top takes the first numbers.
+  fireEvent.click(screen.getByRole("button", { name: "Move Gospel Mix 2026 up" }));
+  fireEvent.click(screen.getByRole("button", { name: "Download" }));
+  expect(await screen.findByText("3 files saved in “Gospel Mix 2026”.", {}, SOON)).toBeInTheDocument();
+  expect(written).toEqual(["1 First - Ann.mp3", "2 Second - Ben.mp3", "3 Vitu Ndogo - Otile.mp3"]);
+  expect(fetched().map((job) => [job.video, job.format, job.tracks.length])).toEqual([["bbbbbbbbbbb", "mp3", 2], ["aaaaaaaaaaa", "mp3", 0]]);
+});
+
+it("keeps a mixtape whole, as a video, and never writes over a file already there", { timeout: 20000 }, async () => {
+  found = [mix];
+  folder.files["Gospel Mix 2026 - DJ Juma.mp4"] = 1;
+  await check();
+  fireEvent.click(await screen.findByRole("button", { name: "The whole mixtape as one file" }, SOON));
+  fireEvent.change(within(screen.getByRole("region", { name: "To download" })).getByLabelText("Format"), { target: { value: "mp4" } });
+  fireEvent.click(screen.getByLabelText("Number the files in this order"));
+  fireEvent.click(screen.getByRole("button", { name: "Download" }));
+  await waitFor(() => expect(written).toEqual(["Gospel Mix 2026 - DJ Juma (2).mp4"]), SOON);
+  expect(fetched()[0].tracks).toEqual([]);
+});
+
+it("offers the songs of a playlist, and says which links did not work", { timeout: 20000 }, async () => {
+  found = [{ ...song, list: { title: "Praise", songs: [song, { ...song, video: "ccccccccccc", title: "Other" }] } }, { link: "https://youtu.be/ddddddddddd", error: "This video is private." }];
+  await check();
+  fireEvent.click(await screen.findByRole("button", { name: "Each of the 2 songs, separately" }, SOON));
+  expect(screen.getByText(/2 Other - Otile\.mp3/)).toBeInTheDocument();
+  expect(screen.getByText(/ddddddddddd: This video is private/)).toBeInTheDocument();
+});

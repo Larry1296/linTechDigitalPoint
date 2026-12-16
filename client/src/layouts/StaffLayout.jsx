@@ -36,7 +36,7 @@ import {
   Coins,
   Store,
   Briefcase,
-  Users, UsersRound, BedDouble, ChefHat, TabletSmartphone, ClipboardList, ConciergeBell, UtensilsCrossed, BookUser, Handshake, ScanLine } from "lucide-react";
+  Users, UsersRound, BedDouble, ChefHat, TabletSmartphone, ClipboardList, ConciergeBell, UtensilsCrossed, BookUser, Handshake, Music, ScanLine } from "lucide-react";
 import { Outlet } from "react-router-dom";
 import { useKeyboardShortcuts } from "../core/ui/keyboardShortcuts";
 import { SubscriptionBanner } from "../modules/billing/SubscriptionBanner";
@@ -121,6 +121,7 @@ const businessLinks = [links[6], { to: "/admin/to-buy", label: "To buy", icon: C
 const cyberLinks = [
   { to: "/admin/cyber", label: "Service Desk", icon: MonitorCog, permission: "cyber.view_cyberjob", end: true },
   { to: "/admin/cyber/income", label: "Income by service", icon: Coins, permission: "cyber.view_cyberjob" },
+  { to: "/admin/cyber/downloads", label: "Music & video downloads", icon: Music, permission: "cyber.add_cyberjob" },
   { to: "/admin/cyber/workers", label: "Workers", icon: UsersRound, permission: "cyber.change_serviceworker" },
 ];
 // A hotel's rooms and its kitchen: the front desk and guests, then the menu and what the kitchen used.
