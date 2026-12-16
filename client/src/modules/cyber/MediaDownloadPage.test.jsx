@@ -79,7 +79,7 @@ it("keeps a mixtape whole, as a video, and never writes over a file already ther
 it("offers the songs of a playlist, and says which links did not work", { timeout: 20000 }, async () => {
   found = [{ ...song, list: { title: "Praise", songs: [song, { ...song, video: "ccccccccccc", title: "Other" }] } }, { link: "https://youtu.be/ddddddddddd", error: "This video is private." }];
   await check();
-  fireEvent.click(await screen.findByRole("button", { name: "Each of the 2 songs, separately" }, SOON));
+  fireEvent.click(await screen.findByRole("button", { name: "All 2 songs" }, SOON));
   expect(screen.getByText(/2 Other - Otile\.mp3/)).toBeInTheDocument();
   expect(screen.getByText(/ddddddddddd: This video is private/)).toBeInTheDocument();
 });
@@ -101,4 +101,25 @@ it("when YouTube refuses the server, the same links are checked through this com
   expect(await screen.findByText(/1 Vitu Ndogo - Otile\.mp3/, {}, SOON)).toBeInTheDocument();
   expect(api).not.toHaveBeenCalled();
   expect(own.mock.calls.map(([path]) => path)).toContain("http://127.0.0.1:8717/own1/");
+});
+
+it("downloads only the songs ticked in a playlist or a mixtape", { timeout: 20000 }, async () => {
+  const songs = Array.from({ length: 12 }, (_, n) => ({ ...song, video: `song0000${String(n).padStart(3, "0")}`, title: `Praise ${n + 1}` }));
+  found = [{ link: "x", error: "", list: { title: "Praise", songs } }, mix];
+  await check();
+  const list = within(await screen.findByRole("region", { name: "Praise" }, SOON));
+  fireEvent.click(list.getByRole("button", { name: "Choose songs" }));
+  expect(list.getByRole("button", { name: "Tick the songs you want" })).toBeDisabled();
+  fireEvent.click(list.getByLabelText("All 12 songs"));
+  expect(list.getByRole("button", { name: "Add the 12 chosen" })).toBeEnabled();
+  fireEvent.click(list.getByLabelText("All 12 songs"));
+  fireEvent.click(list.getByLabelText(/^7\. Praise 7/));
+  fireEvent.change(list.getByLabelText("Find a song"), { target: { value: "praise 3" } });
+  fireEvent.click(list.getByLabelText(/^3\. Praise 3/));
+  fireEvent.click(list.getByRole("button", { name: "Add the 2 chosen" }));
+  const tape = within(screen.getByRole("region", { name: "Gospel Mix 2026" }));
+  fireEvent.click(tape.getByRole("button", { name: "Choose songs" }));
+  fireEvent.click(tape.getByLabelText(/^2\. Second/));
+  fireEvent.click(tape.getByRole("button", { name: "Add the 1 chosen" }));
+  for (const name of [/^1 Praise 3 - Otile\.mp3/, /^2 Praise 7 - Otile\.mp3/, /^3 Second - Ben\.mp3/]) expect(screen.getByText(name)).toBeInTheDocument();
 });

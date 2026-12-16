@@ -26,3 +26,7 @@
 }
 .mediaCommand { white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; padding: .8rem; border-radius: .6rem; background: #0b1f3a; color: #fff; }
 .mediaWhere { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; margin-bottom: 1rem; }
+.mediaChoose ul { list-style: none; margin: .6rem 0; padding: 0 .4rem 0 0; max-height: 24rem; overflow-y: auto; }
+.mediaChoose li .mediaCheck { padding: .45rem 0; cursor: pointer; }
+.mediaChoose .mediaCheck span { min-width: 0; overflow-wrap: anywhere; }
+.mediaChoose .mediaCheck input { flex: none; }

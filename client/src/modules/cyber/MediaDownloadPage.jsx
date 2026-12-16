@@ -77,10 +77,38 @@ function ThisComputer({ on, refused, disabled, onUse, onStop }) {
 const row = (song, format) => ({ key: crypto.randomUUID(), video: song.video, title: song.title, artist: song.artist, duration: song.duration,
   mixtape: song.mixtape, tracks: song.tracks || [], split: false, format, state: "", note: "" });
 
+// The songs of a playlist or a mixtape, to tick the ones wanted.
+function ChooseSongs({ songs, onChosen, onBack }) {
+  const [ticked, setTicked] = useState(() => new Set());
+  const [search, setSearch] = useState("");
+  const words = search.trim().toLowerCase();
+  const shown = songs.map((song, n) => ({ song, n })).filter(({ song }) => `${song.title} ${song.artist}`.toLowerCase().includes(words));
+  const all = shown.length > 0 && shown.every(({ n }) => ticked.has(n));
+  const tick = (numbers, on) => setTicked((now) => {
+    const next = new Set(now);
+    numbers.forEach((n) => (on ? next.add(n) : next.delete(n)));
+    return next;
+  });
+  return (
+    <div className="mediaChoose">
+      {songs.length > 10 && <FormField label="Find a song" type="search" value={search} autoComplete="off" onChange={(event) => setSearch(event.target.value)} />}
+      <label className="mediaCheck"><input type="checkbox" checked={all} onChange={() => tick(shown.map(({ n }) => n), !all)} /> <b>{words ? `All ${shown.length} found` : `All ${songs.length} songs`}</b></label>
+      <ul>{shown.map(({ song, n }) => (
+        <li key={n}><label className="mediaCheck"><input type="checkbox" checked={ticked.has(n)} onChange={() => tick([n], !ticked.has(n))} />
+          <span>{n + 1}. {song.title}{song.artist && <small> · {song.artist}</small>}{" "}<small>{clock(song.duration ?? song.end - song.start)}</small></span></label></li>))}</ul>
+      <div className="actionRow">
+        <button type="button" disabled={!ticked.size} onClick={() => onChosen(songs.filter((_, n) => ticked.has(n)))}>{ticked.size ? `Add the ${ticked.size} chosen` : "Tick the songs you want"}</button>
+        <button type="button" className="secondary" onClick={onBack}>Back</button>
+      </div>
+    </div>
+  );
+}
+
 // A mixtape or a playlist: whether it is wanted whole or song by song.
 function Question({ found, onAnswer }) {
   const [list, setList] = useState("");
   const [times, setTimes] = useState("");
+  const [choosing, setChoosing] = useState(false);
   const { item } = found;
   const songs = item.list?.songs || [];
   const typed = readTracks(times, item.duration);
@@ -89,11 +117,12 @@ function Question({ found, onAnswer }) {
       <section className="formCard mediaAsk" aria-label={item.list.title || "Playlist"}>
         <h2>{item.list.title || "Playlist"}</h2>
         <p>This link is a list of {songs.length} songs. Which do you want?</p>
-        <div className="actionRow">
-          <button type="button" onClick={() => onAnswer(songs.map((song) => ({ song })))}>Each of the {songs.length} songs, separately</button>
+        {choosing ? <ChooseSongs songs={songs} onBack={() => setChoosing(false)} onChosen={(some) => onAnswer(some.map((song) => ({ song })))} /> : <div className="actionRow">
+          <button type="button" onClick={() => onAnswer(songs.map((song) => ({ song })))}>All {songs.length} songs</button>
+          <button type="button" onClick={() => setChoosing(true)}>Choose songs</button>
           {item.video && <button type="button" className="secondary" onClick={() => (item.mixtape ? setList("one") : onAnswer([{ song: item }]))}>Only “{item.title}”</button>}
           <button type="button" className="secondary" onClick={() => onAnswer([])}>None of it</button>
-        </div>
+        </div>}
       </section>
     );
   }
@@ -101,11 +130,12 @@ function Question({ found, onAnswer }) {
     <section className="formCard mediaAsk" aria-label={item.title}>
       <h2>{item.title}</h2>
       <p>This is a mixtape ({clock(item.duration)}){item.tracks.length ? ` of ${item.tracks.length} songs` : ""}. How do you want it?</p>
-      <div className="actionRow">
+      {choosing ? <ChooseSongs songs={item.tracks} onBack={() => setChoosing(false)} onChosen={(tracks) => onAnswer([{ song: item, tracks }])} /> : <div className="actionRow">
         <button type="button" onClick={() => onAnswer([{ song: item }])}>The whole mixtape as one file</button>
         {item.tracks.length > 0 && <button type="button" onClick={() => onAnswer([{ song: item, tracks: item.tracks }])}>Each of the {item.tracks.length} songs, separately</button>}
+        {item.tracks.length > 0 && <button type="button" onClick={() => setChoosing(true)}>Choose songs</button>}
         <button type="button" className="secondary" onClick={() => onAnswer([])}>Leave it out</button>
-      </div>
+      </div>}
       {!item.tracks.length && <>
         <p className="muted">YouTube lists no songs for this one, so it cannot be split by itself. If you have the song times (often in the comments), paste them here.</p>
         <label className="mediaTimes">Song times<textarea rows={4} value={times} onChange={(event) => setTimes(event.target.value)} placeholder={"0:00 Artist - Song\n3:45 Artist - Song"} /></label>
