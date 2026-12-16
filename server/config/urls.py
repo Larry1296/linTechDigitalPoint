@@ -18,7 +18,11 @@ def health(request):
     return JsonResponse({"ok": True})
 
 
+from apps.cyber.media import HelperView
+
 urlpatterns = [
+    # A program fetched from a terminal, which is not signed in; it holds nothing private.
+    path("api/programs/dukaflow-downloads.py", HelperView.as_view()),
     path("healthz", health),
     path("platform-admin/", admin.site.urls),
     path("api/v1/", include("api.urls")),

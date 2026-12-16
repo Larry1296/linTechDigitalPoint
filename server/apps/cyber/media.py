@@ -7,12 +7,10 @@ Only YouTube addresses are ever fetched: the video and list ids are read out of 
 """
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -25,53 +23,16 @@ from rest_framework.views import APIView
 from apps.core.permissions import HasLinTechPermission
 from apps.tenancy.context import organization_id
 
+from .media_worker import MOST_LINKS, PIECE, read, read_links, status, sweep
+
 ROOT = Path(os.environ.get("MEDIA_DOWNLOADS_DIR") or Path(tempfile.gettempdir()) / "lintech-downloads")
 WORKER = Path(__file__).with_name("media_worker.py")
-PIECE = 8 * 1024 * 1024  # a file is sent in pieces, so no request is long enough to be cut off
-KEPT = 2 * 60 * 60
-SILENT = 60  # seconds without a sign of life before a running job counts as stopped (e.g. the server restarted)
 ROOM = 1024 ** 3  # free space that must be left before another download starts
-MOST_LINKS, MOST_JOBS = 50, 4
-LINK = re.compile(r"(?:https?://)?(?:www\.|m\.|music\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be)/\S+", re.I)
-VIDEO = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/|/embed/)([\w-]{11})(?![\w-])", re.I)
-LIST = re.compile(r"[?&]list=([\w-]{2,80})", re.I)
-
-
-def read_links(text):
-    """The YouTube links in what was pasted, each once: ([{link, video, list}], [what is not one])."""
-    found, wrong, seen = [], [], set()
-    for word in str(text or "").replace(",", " ").split():
-        match = LINK.fullmatch(word)
-        video, songs = (VIDEO.search(word), LIST.search(word)) if match else (None, None)
-        key = (video and video[1], songs and songs[1])
-        if not any(key):
-            if "." in word or "/" in word:
-                wrong.append(word[:200])
-        elif key not in seen:
-            seen.add(key)
-            found.append({"link": word[:300], "video": key[0] or "", "list": key[1] or ""})
-    return found, wrong
-
-
-def sweep():
-    for folder in ROOT.glob("*-*"):
-        try:
-            if folder.is_dir() and time.time() - (folder / "seen").stat().st_mtime > KEPT:
-                shutil.rmtree(folder, ignore_errors=True)
-        except FileNotFoundError:
-            pass
-
-
-def read(folder):
-    try:
-        return json.loads((folder / "status.json").read_text())
-    except FileNotFoundError:
-        return {"state": "waiting", "step": "", "percent": 0, "items": [], "files": [], "error": ""}
-
+MOST_JOBS = 4
 
 def start(request, work):
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-    sweep()
+    sweep(ROOT)
     mine = [f for f in ROOT.glob(f"{organization_id()}-*") if read(f)["state"] in ("waiting", "working") and status(f)["state"] != "failed"]
     if len(mine) >= MOST_JOBS:
         raise ValidationError("Other downloads of this business are still running. Wait for one to finish, then try again.")
@@ -98,18 +59,6 @@ def mine(request, job):
     except FileNotFoundError:
         raise Http404("This download is no longer on the server. Start it again.")
     return folder
-
-
-def status(folder):
-    data = read(folder)
-    if data["state"] in ("waiting", "working"):
-        try:
-            silent = time.time() - (folder / "beat").stat().st_mtime
-        except FileNotFoundError:
-            silent = SILENT + 1
-        if silent > SILENT:
-            data.update(state="failed", error="The server stopped in the middle of this one. Try it again.")
-    return data
 
 
 class LookInput(serializers.Serializer):
@@ -171,6 +120,16 @@ class JobView(MediaView):
     def delete(self, request, job):
         shutil.rmtree(mine(request, job), ignore_errors=True)  # the worker sees it gone and stops
         return Response(status=204)
+
+
+class HelperView(APIView):
+    """The downloads program for the person's own computer: media_worker.py itself. It holds nothing private, and it is
+    fetched from a terminal, which is not signed in."""
+    permission_classes = []
+    authentication_classes = []
+
+    def get(self, request):
+        return HttpResponse(WORKER.read_bytes(), content_type="text/x-python; charset=utf-8")
 
 
 class FileView(MediaView):

@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, FolderOpen, X } from "lucide-react";
-import { api } from "../../core/api/client";
+import { apiUrl } from "../../core/api/client";
 import { FormField } from "../../components/forms/FormField";
 import { FormError, FormSuccess } from "../../components/forms/FormNotice";
-import { canChooseFolder, fileNames, filesOf, readTracks, safeName, saveFile } from "./mediaFiles";
+import { canChooseFolder, COMPUTER, computerReady, fileNames, filesOf, readTracks, rememberComputer, safeName, saveFile, SERVER, usesComputer } from "./mediaFiles";
 import "./media.css";
 
-const MEDIA = "/api/v1/cyber/media/";
 const FORMATS = [["mp3", "MP3 (music, 320 kbps)"], ["mp4", "MP4 (video, up to 1080p)"]];
 const clock = (seconds) => {
   const s = Math.round(Number(seconds) || 0);
@@ -18,18 +17,18 @@ const wait = (ms, signal) => new Promise((resolve, reject) => {
   const timer = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, ms);
   if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true });
 });
-const remove = (id) => api(`${MEDIA}${id}/`, { method: "DELETE" }).catch(() => {});
+const remove = (source, id) => source.send(`${id}/`, { method: "DELETE" }).catch(() => {});
 
 // Starts a job on the server and follows it to its end. A job that is stopped or fails is deleted there.
-async function run(path, body, signal, onStatus) {
-  const started = await api(MEDIA + path, { method: "POST", body: JSON.stringify(body) });
+async function run(source, path, body, signal, onStatus) {
+  const started = await source.send(path, { method: "POST", body: JSON.stringify(body) });
   let missed = 0;
   try {
     for (;;) {
       await wait(1500, signal);
       let now;
       try {
-        now = await api(`${MEDIA}${started.id}/`, { signal });
+        now = await source.send(`${started.id}/`, { signal });
         missed = 0;
       } catch (err) {
         // The internet dropping for a moment does not end it: the server carries on meanwhile.
@@ -41,9 +40,38 @@ async function run(path, body, signal, onStatus) {
       if (now.state === "done") return { ...now, id: started.id, wrong: started.wrong };
     }
   } catch (err) {
-    void remove(started.id);
+    void remove(source, started.id);
     throw err;
   }
+}
+
+// Downloading through this computer's own internet line: a small program to start, once.
+function ThisComputer({ on, refused, disabled, onUse, onStop }) {
+  const [trying, setTrying] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const program = new URL(apiUrl("/api/programs/dukaflow-downloads.py"), window.location.href).href;
+  const command = `python3 -m venv ~/.dukaflow && ~/.dukaflow/bin/pip install -U "yt-dlp[default]" deno imageio-ffmpeg && curl -fsSL ${program} -o ~/.dukaflow/dukaflow-downloads.py && ~/.dukaflow/bin/python ~/.dukaflow/dukaflow-downloads.py --always`;
+  const use = async () => {
+    setTrying(true);
+    const ready = await computerReady();
+    setTrying(false);
+    setMissing(!ready);
+    if (ready) onUse();
+  };
+  if (on) return <p className="formNotice formNoticeSuccess mediaWhere" role="status">Downloading through this computer&apos;s own internet line. <button type="button" className="secondary" disabled={disabled} onClick={onStop}>Use the server instead</button></p>;
+  return (
+    <section className="formCard" aria-label="Use this computer">
+      <h2>{refused ? "YouTube refused our server" : "Download through this computer"}</h2>
+      <p>YouTube often refuses servers, but not your own internet line. A small program on this computer does the downloading there with yt-dlp; this page works the same.</p>
+      <div className="actionRow"><button type="button" disabled={disabled || trying} onClick={() => void use()}>{trying ? "Looking for it…" : "Use this computer"}</button></div>
+      {missing && <>
+        <p><b>The program is not running here yet.</b> Copy this into the terminal of this computer, once (Linux or WSL). It then starts by itself whenever the computer does. Running it again later also brings the newest yt-dlp. If the browser asks to reach apps on this device, allow it.</p>
+        <pre className="mediaCommand">{command}</pre>
+        <div className="actionRow"><button type="button" className="secondary" onClick={() => void navigator.clipboard?.writeText(command)}>Copy</button></div>
+        <p className="muted">Then press “Use this computer” again.</p>
+      </>}
+    </section>
+  );
 }
 
 const row = (song, format) => ({ key: crypto.randomUUID(), video: song.video, title: song.title, artist: song.artist, duration: song.duration,
@@ -101,8 +129,18 @@ export function MediaDownloadPage() {
   const [problems, setProblems] = useState([]);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [own, setOwn] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const source = own ? COMPUTER : SERVER;
   const stop = useRef(null);
   const working = busy || Boolean(looking);
+  // A computer that did the downloading before does it again, when its program is running.
+  useEffect(() => {
+    let live = true;
+    if (usesComputer()) void computerReady().then((ready) => { if (live && ready) setOwn(true); });
+    return () => { live = false; };
+  }, []);
+  const choose = (on) => { rememberComputer(on); setOwn(on); setRefused(false); setProblems([]); setError(""); };
   // Leaving the page stops what is running; the browser asks first when the tab is being closed.
   useEffect(() => () => stop.current?.abort(), []);
   useEffect(() => {
@@ -128,14 +166,18 @@ export function MediaDownloadPage() {
     setDone("");
     setProblems([]);
     try {
-      const found = await run("look/", { links }, stop.current.signal, setLooking);
-      void remove(found.id);
-      const good = found.items.filter((item) => !item.error);
+      const found = await run(source, "look/", { links }, stop.current.signal, setLooking);
+      void remove(source, found.id);
+      // Every link keeps its place in what was pasted, also one that is asked about first.
+      const base = Date.now();
+      const good = found.items.map((item, n) => ({ ...item, at: base + n })).filter((item) => !item.error);
       const ready = good.filter((item) => !item.list && !item.mixtape);
-      setItems((all) => [...all, ...ready.map((song) => row(song, format))]);
+      setItems((all) => [...all, ...ready.map((song) => ({ ...row(song, format), at: song.at }))]);
       setAsks((all) => [...all, ...good.filter((item) => item.list || item.mixtape).map((item) => ({ key: crypto.randomUUID(), item, format }))]);
       setProblems([...(found.wrong || []).map((link) => `${link}: not a YouTube link.`), ...found.items.filter((item) => item.error).map((item) => `${item.link}: ${item.error}`)]);
-      setLinks("");
+      const turnedAway = !own && found.items.some((item) => /YouTube is refusing/.test(item.error));
+      setRefused(turnedAway);
+      if (!turnedAway) setLinks("");
     } catch (err) {
       if (err.name !== "AbortError") setError(err.message);
     } finally {
@@ -145,7 +187,12 @@ export function MediaDownloadPage() {
 
   const answer = (found, chosen) => {
     setAsks((all) => all.filter((ask) => ask.key !== found.key));
-    setItems((all) => [...all, ...chosen.map(({ song, tracks }) => ({ ...row(song, found.format), ...(tracks ? { split: true, tracks } : {}) }))]);
+    const { at } = found.item;
+    const added = chosen.map(({ song, tracks }) => ({ ...row(song, found.format), at, ...(tracks ? { split: true, tracks } : {}) }));
+    setItems((all) => {
+      const next = all.findIndex((item) => item.at > at);
+      return next < 0 ? [...all, ...added] : [...all.slice(0, next), ...added, ...all.slice(next)];
+    });
     // A mixtape's songs belong together: a folder of their own is suggested, named after it.
     if (chosen.length === 1 && chosen[0].tracks && !inside) setInside(safeName(chosen[0].song.title));
   };
@@ -178,25 +225,26 @@ export function MediaDownloadPage() {
       }
       for (const item of items) {
         if (item.state === "done") continue;
-        const own = files.flatMap((file, n) => (file.item === item.key ? [names[n]] : []));
+        const called = files.flatMap((file, n) => (file.item === item.key ? [names[n]] : []));
         const tell = (note) => change(item.key, { state: "working", note });
         try {
           tell("Starting");
           const { video, title, artist } = item;
           const tracks = item.split ? item.tracks.map(({ title: t, artist: a, start, end }) => ({ title: t || "Untitled", artist: a, start, end })) : [];
-          const job = await run("fetch/", { video, format: item.format, title: title || "Untitled", artist, tracks }, signal,
+          const job = await run(source, "fetch/", { video, format: item.format, title: title || "Untitled", artist, tracks }, signal,
             (now) => tell(now.state === "waiting" ? "Waiting for its turn" : `${now.step || "Nearly done"} ${now.percent ? `${now.percent}%` : ""}`));
           try {
             for (const [n, file] of job.files.entries()) {
-              await saveFile({ path: `${MEDIA}${job.id}/files/${n}/`, size: file.size, name: own[n], folder: place, signal,
+              await saveFile({ source, path: `${job.id}/files/${n}/`, size: file.size, name: called[n], folder: place, signal,
                 onProgress: (percent) => tell(`Saving ${job.files.length > 1 ? `${n + 1} of ${job.files.length} ` : ""}${percent}%`) });
               saved += 1;
             }
-          } finally { void remove(job.id); }
+          } finally { void remove(source, job.id); }
           change(item.key, { state: "done", note: "Saved" });
         } catch (err) {
           if (signal.aborted) { change(item.key, { state: "", note: "Stopped" }); break; }
           failed += 1;
+          if (!own && /YouTube is refusing/.test(err.message)) { setRefused(true); change(item.key, { state: "failed", note: err.message }); break; }
           change(item.key, { state: "failed", note: err.message });
         }
       }
@@ -229,6 +277,8 @@ export function MediaDownloadPage() {
         <p className="muted">Download only what is yours to copy, or what its owner allows.</p>
         {problems.length > 0 && <ul className="mediaProblems">{problems.map((text) => <li key={text}>{text}</li>)}</ul>}
       </section>
+
+      <ThisComputer on={own} refused={refused} disabled={working} onUse={() => choose(true)} onStop={() => choose(false)} />
 
       {asks.map((found) => <Question key={found.key} found={found} onAnswer={(chosen) => answer(found, chosen)} />)}
 

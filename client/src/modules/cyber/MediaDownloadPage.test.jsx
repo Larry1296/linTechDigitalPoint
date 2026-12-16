@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-vi.mock("../../core/api/client", () => ({ api: vi.fn(), apiBlob: vi.fn() }));
+vi.mock("../../core/api/client", () => ({ api: vi.fn(), apiBlob: vi.fn(), apiUrl: (path) => path }));
 import { api, apiBlob } from "../../core/api/client";
 import { fileNames, readTracks } from "./mediaFiles";
 import { MediaDownloadPage } from "./MediaDownloadPage";
@@ -29,7 +29,7 @@ beforeEach(() => {
   });
   apiBlob.mockImplementation(async () => new Blob(["abcd"]));
 });
-afterEach(() => { delete window.showDirectoryPicker; });
+afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); delete window.showDirectoryPicker; });
 
 const check = async () => {
   render(<MediaDownloadPage />);
@@ -65,14 +65,14 @@ it("asks how a mixtape is wanted, splits it, and saves every file numbered in a 
 });
 
 it("keeps a mixtape whole, as a video, and never writes over a file already there", { timeout: 20000 }, async () => {
-  found = [mix];
+  found = [mix, song];
   folder.files["Gospel Mix 2026 - DJ Juma.mp4"] = 1;
   await check();
   fireEvent.click(await screen.findByRole("button", { name: "The whole mixtape as one file" }, SOON));
-  fireEvent.change(within(screen.getByRole("region", { name: "To download" })).getByLabelText("Format"), { target: { value: "mp4" } });
+  fireEvent.change(within(screen.getByRole("region", { name: "To download" })).getAllByLabelText("Format")[0], { target: { value: "mp4" } });
   fireEvent.click(screen.getByLabelText("Number the files in this order"));
   fireEvent.click(screen.getByRole("button", { name: "Download" }));
-  await waitFor(() => expect(written).toEqual(["Gospel Mix 2026 - DJ Juma (2).mp4"]), SOON);
+  await waitFor(() => expect(written).toEqual(["Gospel Mix 2026 - DJ Juma (2).mp4", "Vitu Ndogo - Otile.mp3"]), SOON);
   expect(fetched()[0].tracks).toEqual([]);
 });
 
@@ -82,4 +82,23 @@ it("offers the songs of a playlist, and says which links did not work", { timeou
   fireEvent.click(await screen.findByRole("button", { name: "Each of the 2 songs, separately" }, SOON));
   expect(screen.getByText(/2 Other - Otile\.mp3/)).toBeInTheDocument();
   expect(screen.getByText(/ddddddddddd: This video is private/)).toBeInTheDocument();
+});
+
+it("when YouTube refuses the server, the same links are checked through this computer", { timeout: 20000 }, async () => {
+  found = [{ link: "https://youtu.be/aaaaaaaaaaa", error: "YouTube is refusing this internet connection: it asks it to sign in." }];
+  await check();
+  expect(await screen.findByRole("heading", { name: "YouTube refused our server" }, SOON)).toBeInTheDocument();
+  const own = vi.fn(async () => { throw new TypeError("Failed to fetch"); });
+  vi.stubGlobal("fetch", own);
+  fireEvent.click(screen.getByRole("button", { name: "Use this computer" }));
+  expect(await screen.findByText(/dukaflow-downloads\.py --always/)).toBeInTheDocument();
+  // Once the program is started, everything goes through it; the links are still there to check again.
+  own.mockImplementation(async (path, options) => new Response(JSON.stringify(options?.method === "POST" ? { id: "own1", wrong: [] } : { state: "done", items: [song], files: [] })));
+  fireEvent.click(screen.getByRole("button", { name: "Use this computer" }));
+  expect(await screen.findByText(/through this computer's own internet line/)).toBeInTheDocument();
+  api.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Check links" }));
+  expect(await screen.findByText(/1 Vitu Ndogo - Otile\.mp3/, {}, SOON)).toBeInTheDocument();
+  expect(api).not.toHaveBeenCalled();
+  expect(own.mock.calls.map(([path]) => path)).toContain("http://127.0.0.1:8717/own1/");
 });

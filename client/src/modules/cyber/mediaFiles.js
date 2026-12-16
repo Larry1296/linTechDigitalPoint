@@ -1,5 +1,34 @@
 // Names, numbers and saving for the songs and videos downloaded at the cyber desk.
-import { apiBlob } from "../../core/api/client";
+import { api, apiBlob } from "../../core/api/client";
+
+// Where the downloading is done. YouTube refuses servers in data centres but not a home or shop line, so a small
+// program on this computer can do it instead (server/apps/cyber/media_worker.py); both answer the same questions.
+const MEDIA = "/api/v1/cyber/media/";
+const OWN = "http://127.0.0.1:8717/";
+const REMEMBER = "dukaflow.ownDownloads";
+
+export const SERVER = { own: false, send: (path, options) => api(MEDIA + path, options), piece: (path, signal) => apiBlob(MEDIA + path, signal) };
+
+async function ask(path, options) {
+  let answer;
+  try {
+    answer = await fetch(OWN + path, options);
+  } catch (err) {
+    if (err?.name === "AbortError") throw err;
+    throw new Error("The downloads program on this computer is not answering. Start it again, then press “Use this computer”.", { cause: err });
+  }
+  if (!answer.ok) throw Object.assign(new Error((await answer.json().catch(() => ({}))).detail || "It did not work."), { status: answer.status });
+  return answer;
+}
+export const COMPUTER = { own: true,
+  send: async (path, options) => { const answer = await ask(path, options); return answer.status === 204 ? undefined : answer.json(); },
+  piece: async (path, signal) => (await ask(path, { signal })).blob() };
+
+export const usesComputer = () => { try { return localStorage.getItem(REMEMBER) === "1"; } catch { return false; } };
+export function rememberComputer(on) {
+  try { if (on) localStorage.setItem(REMEMBER, "1"); else localStorage.removeItem(REMEMBER); } catch { /* asked again next time */ }
+}
+export const computerReady = () => ask("", {}).then(() => true, () => false);
 
 const tidy = (text) => String(text || "").replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim(); // eslint-disable-line no-control-regex
 
@@ -53,10 +82,10 @@ async function freeName(folder, name) {
 
 // Brings a finished file from the server piece by piece into the chosen folder, or into the browser's own Downloads
 // where a folder cannot be chosen (phones, Firefox, Safari). Returns the name it was saved under.
-export async function saveFile({ path, size, name, folder, signal, onProgress }) {
+export async function saveFile({ source, path, size, name, folder, signal, onProgress }) {
   const pieces = async (write) => {
     for (let at = 0; at < size;) {
-      const piece = await apiBlob(`${path}?from=${at}`, signal);
+      const piece = await source.piece(`${path}?from=${at}`, signal);
       if (!piece.size) throw new Error("The file stopped halfway. Try it again.");
       await write(piece);
       at += piece.size;

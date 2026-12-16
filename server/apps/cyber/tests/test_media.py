@@ -38,7 +38,7 @@ def test_a_mixtape_is_told_from_a_song():
     mix = media_worker.video_row({"id": "b", "title": "Praise - Worship", "channel": "DJ Juma", "duration": 3600, "chapters": chapters})
     assert mix["mixtape"] and [(t["title"], t["artist"]) for t in mix["tracks"]] == [("Song 1", "Ann"), ("Song 2", "Ann"), ("Song 3", "Ann")]
     assert media_worker.video_row({"id": "c", "title": "Gospel NONSTOP", "duration": 3600})["mixtape"]  # no songs listed: asked all the same
-    assert "cookies" in media_worker.plain("ERROR: [youtube] x: Sign in to confirm you’re not a bot")
+    assert "Use this computer" in media_worker.plain("ERROR: [youtube] x: Sign in to confirm you’re not a bot")
 
 
 def test_a_download_is_fetched_in_pieces_by_the_one_who_started_it(cyber, jobs, monkeypatch):  # noqa: F811
@@ -65,7 +65,7 @@ def test_a_stopped_job_says_so_and_old_ones_are_cleared(cyber, jobs):  # noqa: F
     body = {"links": "https://youtu.be/dQw4w9WgXcQ"}
     made = till.post(f"{BASE}look/", body, format="json").json()
     folder = jobs[0][0]
-    old = time.time() - media.KEPT - 5
+    old = time.time() - media_worker.KEPT - 5
     os.utime(folder / "beat", (old, old))
     assert till.get(f"{BASE}{made['id']}/").json()["state"] == "failed"
     os.utime(folder / "seen", (old, old))
@@ -80,3 +80,44 @@ def test_only_those_who_do_services_may_download(cyber, jobs):  # noqa: F811
     from rest_framework.test import APIClient
     assert APIClient().post(f"{BASE}look/", {"links": "https://youtu.be/dQw4w9WgXcQ"}, format="json").status_code in (401, 403)
     assert not jobs
+
+
+def test_the_program_for_the_persons_own_computer_answers_only_this_apps_page(tmp_path, monkeypatch, client):
+    """2026-12-16, owner: YouTube refused the server; the page must work as yt-dlp does on their own computer."""
+    import threading
+    import urllib.error
+    import urllib.request
+    given = client.get("/api/programs/dukaflow-downloads.py")
+    assert given.status_code == 200 and b"def serve()" in given.content
+    monkeypatch.setattr(media_worker, "OWN", tmp_path)
+    started = []
+    monkeypatch.setattr(media_worker.subprocess, "Popen", lambda command, **options: started.append(media.Path(command[-1])))
+    desk = media_worker.ThreadingHTTPServer(("127.0.0.1", 0), media_worker.Desk)
+    threading.Thread(target=desk.serve_forever, daemon=True).start()
+
+    def ask(path, body=None, method=None, origin="https://dukaflow.co.ke", **headers):
+        request = urllib.request.Request(f"http://127.0.0.1:{desk.server_port}{path}", data=json.dumps(body).encode() if body else None, method=method,
+                                         headers={"Origin": origin, **headers})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as answer:
+                assert answer.headers["Access-Control-Allow-Origin"] == origin
+                return answer.status, answer.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.read()
+
+    try:
+        song = {"video": "dQw4w9WgXcQ", "format": "mp3", "title": "T"}
+        assert ask("/")[0] == 200
+        assert ask("/", origin="https://evil.example")[0] == 403 and ask("/fetch/", song, origin="https://evil.example")[0] == 403
+        assert ask("/", Host="evil.example")[0] == 403
+        assert ask("/fetch/", {**song, "video": "../../etc/pw"})[0] == 400 and ask("/look/", {"links": "https://example.com/a"})[0] == 400
+        assert not started
+        code, made = ask("/fetch/", song)
+        at = f"/{json.loads(made)['id']}/"
+        assert code == 201 and json.loads(ask(at)[1])["state"] == "waiting"
+        (started[0] / "0.mp3").write_bytes(b"abcdef")
+        (started[0] / "status.json").write_text(json.dumps({"state": "done", "items": [], "files": [{"size": 6}], "error": ""}))
+        assert ask(f"{at}files/0/?from=4") == (200, b"ef") and ask(f"{at}files/1/")[0] == 404 and ask(f"{at}files/job/")[0] == 404
+        assert ask(at, method="DELETE")[0] == 204 and ask(at)[0] == 404
+    finally:
+        desk.shutdown()
