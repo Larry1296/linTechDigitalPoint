@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.http import Http404, HttpResponse
 from rest_framework import serializers
@@ -86,7 +86,7 @@ def start(request, work):
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "TMPDIR", "LD_LIBRARY_PATH") or k.startswith(("YTDLP_", "SSL_"))}
     subprocess.Popen([sys.executable, str(WORKER), str(folder)], start_new_session=True, env=env, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return Response({"id": folder.name.rsplit("-", 1)[1]}, status=201)
+    return Response({"id": str(UUID(folder.name.rsplit("-", 1)[1]))}, status=201)  # as its address takes it, with dashes
 
 
 def mine(request, job):

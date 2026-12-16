@@ -2,7 +2,6 @@
 import json
 import os
 import time
-from uuid import UUID
 
 import pytest
 
@@ -33,6 +32,8 @@ def test_links_are_read_once_each_and_only_from_youtube():
 def test_a_mixtape_is_told_from_a_song():
     song = media_worker.video_row({"id": "a", "title": "Otile Brown - Vitu Ndogo (Official Video)", "channel": "OtileVEVO", "duration": 200})
     assert (song["title"], song["artist"], song["mixtape"]) == ("Vitu Ndogo", "Otile Brown", False)
+    for title in ("WILBERFORCE MUSYOKA Skiza *811*274#", "WILBERFORCE MUSYOKA [ Skiza 9045427 ]", "WILBERFORCE MUSYOKA (SMS SKIZA 9045427 TO 811)", "WILBERFORCE MUSYOKA sms skiza 9045427 to 811"):
+        assert media_worker.song_name(title, "X") == ("WILBERFORCE MUSYOKA", "X")
     chapters = [{"title": "<Untitled Chapter 1>", "start_time": 0, "end_time": 10}, *({"title": f"{n}. Ann - Song {n}", "start_time": n * 100, "end_time": n * 100 + 100} for n in (1, 2, 3))]
     mix = media_worker.video_row({"id": "b", "title": "Praise - Worship", "channel": "DJ Juma", "duration": 3600, "chapters": chapters})
     assert mix["mixtape"] and [(t["title"], t["artist"]) for t in mix["tracks"]] == [("Song 1", "Ann"), ("Song 2", "Ann"), ("Song 3", "Ann")]
@@ -47,7 +48,7 @@ def test_a_download_is_fetched_in_pieces_by_the_one_who_started_it(cyber, jobs, 
     assert made.status_code == 201, made.content
     folder, options = jobs[0]
     assert not {"DB_PASSWORD", "SECRET_KEY"} & set(options["env"])
-    at = f"{BASE}{UUID(made.json()['id'])}/"
+    at = f"{BASE}{made.json()['id']}/"
     assert till.get(at).json()["state"] == "waiting"
     assert owner.get(at).status_code == 404
     assert till.get(f"{at}files/0/").status_code == 404  # not finished yet
@@ -66,7 +67,7 @@ def test_a_stopped_job_says_so_and_old_ones_are_cleared(cyber, jobs):  # noqa: F
     folder = jobs[0][0]
     old = time.time() - media.KEPT - 5
     os.utime(folder / "beat", (old, old))
-    assert till.get(f"{BASE}{UUID(made['id'])}/").json()["state"] == "failed"
+    assert till.get(f"{BASE}{made['id']}/").json()["state"] == "failed"
     os.utime(folder / "seen", (old, old))
     for _ in range(media.MOST_JOBS):
         assert till.post(f"{BASE}look/", body, format="json").status_code == 201

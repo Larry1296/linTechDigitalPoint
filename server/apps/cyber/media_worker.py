@@ -20,6 +20,8 @@ ABANDONED = 15 * 60  # seconds nobody has asked about a running job (the page wa
 LIST_LIMIT = 100  # songs read from one playlist
 MIX_WORDS = re.compile(r"\b(mix|mixx+|mixtape|mix tape|megamix|non ?-?stop|nonstop|dj set|medley|compilation|full album)\b", re.I)
 JUNK = re.compile(r"\s*[\(\[][^\)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|4k|hd|hq|mv|m/v)\b[^\)\]]*[\)\]]", re.I)
+# Ringtone codes in Kenyan titles: "Skiza *811*274#", "[ Skiza 9045427 ]", "(SMS SKIZA 123 to 811)".
+SKIZA = re.compile(r"\s*[\(\[][^\)\]]*\bskiza\b[^\)\]]*[\)\]]|\s*[-|]?\s*\b(?:sms\s+|dial\s+)?skiza\b(?:\s+(?:code|tune))?[\s:]*[*#\d]+(?:\s+to\s+811)?", re.I)
 UNNAMED = re.compile(r"^<untitled", re.I)
 
 
@@ -29,7 +31,7 @@ def tidy(text):
 
 def song_name(title, channel=""):
     """("Title", "Artist") out of a video's title, usually "Artist - Title (Official Video)"; else the channel is the artist."""
-    clean = tidy(JUNK.sub("", str(title or ""))) or tidy(title)
+    clean = tidy(SKIZA.sub("", JUNK.sub("", str(title or "")))) or tidy(title)
     parts = re.split(r"\s+[-–—]\s+", clean, maxsplit=1)
     if len(parts) == 2 and all(parts):
         return tidy(parts[1]), tidy(parts[0])
