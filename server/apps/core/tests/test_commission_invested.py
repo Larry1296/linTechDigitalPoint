@@ -82,3 +82,44 @@ def test_commission_taken_as_cash_comes_out_of_the_drawer_and_needs_an_open_shif
     with organization_context(org):
         from apps.mpesa.services import session_balances
         assert session_balances(session) == (D("7362.00"), D("22638.00"))  # the cash left the drawer, the float keeps the commission
+
+
+@pytest.mark.parametrize("source", ["CAPITAL", "BUSINESS"])
+def test_money_taken_out_into_the_float_tops_it_up_and_waits_nowhere_else(kept, source):
+    """2026-12-16, owner: 20,000 taken out of CIC for float was left in the till as if waiting to be invested again."""
+    client, org, session, business = kept
+    from apps.accounting import statements
+    from apps.accounting.money_check import places
+    from apps.mpesa.models import MpesaSession, MpesaTransaction
+    from apps.mpesa.services import session_balances
+    account = business
+    if source == "CAPITAL":
+        account = client.post("/api/v1/accounting/investments/", {"name": "CIC MMF", "holder": "OWN"}, format="json").json()["id"]
+    move = lambda **data: client.post(f"/api/v1/accounting/investments/{account}/move/", data, format="json")
+    assert move(kind="DEPOSIT", amount="50000", source="OWNER" if source == "CAPITAL" else "CAPITAL", idempotency_key="in").status_code == 201
+    out = move(kind="WITHDRAWAL", amount="20000", source=source, place="AGENCY_FLOAT", speed="STANDARD", idempotency_key="float")
+    assert out.status_code == 201, out.content
+    assert move(kind="WITHDRAWAL", amount="20000", source=source, place="AGENCY_FLOAT", speed="STANDARD", idempotency_key="float").status_code == 201
+    assert D(str(out.json()["value"])) == D("30000")
+    with organization_context(org):
+        assert session_balances(session) == (D("10000"), D("42638"))  # once, however often it is sent
+        assert all(p["expected"] == 0 for p in places())
+        assert statements.balances().get("1400", {"balance": 0})["balance"] == (D("30000") if source == "BUSINESS" else 0)
+        top_up = MpesaTransaction.objects.get(transaction_type="FLOAT_TOPUP")
+    assert client.post(f"/api/v1/mpesa/transactions/{top_up.pk}/reverse/", {"reason": "x", "idempotency_key": "r"}, format="json").status_code == 400
+
+    taken = next(m for m in out.json()["movements"] if m["kind"] == "WITHDRAWAL")["id"]
+    undo = lambda: client.post(f"/api/v1/accounting/investments/movements/{taken}/undo/", {"reason": "Wrong"}, format="json")
+    with organization_context(org):
+        MpesaSession.objects.filter(pk=session.pk).update(status=MpesaSession.CLOSED)
+    assert undo().status_code == 400  # the shift was counted with it
+    assert move(kind="WITHDRAWAL", amount="5", source=source, place="AGENCY_FLOAT", idempotency_key="shut").status_code == 400
+    with organization_context(org):
+        MpesaSession.objects.filter(pk=session.pk).update(status=MpesaSession.OPEN)
+    assert undo().status_code == 200
+    with organization_context(org):
+        assert session_balances(session) == (D("10000"), D("22638"))
+        assert all(p["expected"] == 0 for p in places())
+        from apps.accounting.investments import value
+        from apps.accounting.models import Investment
+        assert value(Investment.objects.get(pk=account)) == D("50000")

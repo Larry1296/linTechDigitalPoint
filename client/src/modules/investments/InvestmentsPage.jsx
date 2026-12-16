@@ -30,8 +30,9 @@ const BUSINESS_ACCOUNT = "BUSINESS";
 const OWN_ACCOUNT = "OWN";
 const isOwn = (investment) => investment.holder === OWN_ACCOUNT;
 const PLACES = [["MPESA", "Lipa na M-Pesa till"], ["CASH", "Cash drawer"], ["BANK", "Bank"], ["OTHER", "Other money"]];
-const placeName = (key) => (key === CAPITAL ? "your own money put in" : PLACES.find(([value]) => value === key)?.[1] || key).toLowerCase();
-const APART = "The M-Pesa agency's cash and float are never used.";
+// Money taken out can also top up the M-Pesa agency's float at once, so it is never left in the till as not invested yet.
+const FLOAT = "AGENCY_FLOAT";
+const placeName = (key) => (key === FLOAT ? "M-Pesa agency's float" : key === CAPITAL ? "your own money put in" : PLACES.find(([value]) => value === key)?.[1] || key).toLowerCase();
 const KIND = { DEPOSIT: "Put in", WITHDRAWAL: "Taken out", INTEREST: "Interest", FEE: "Fees or loss" };
 const money = (value) => `${businessCurrency()} ${Number(value || 0).toLocaleString()}`;
 
@@ -360,6 +361,7 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
   // money in hand. It becomes your own money put into the business.
   const intoBusiness = !putIn && whose === CAPITAL;
   const toPlace = business || intoBusiness;
+  const hasAgency = parts.some((each) => each.key === "MPESA");
   const holds = business ? investment.shop_value : investment.owner_value;
   const [amount, setAmount] = useState(preset?.amount ?? (putIn ? "" : String(Math.max(Number(holds) || 0, 0))));
   const [place, setPlace] = useState(preset?.place || "MPESA");
@@ -388,7 +390,10 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
       : intoBusiness ? `Take ${sum} of your own money out of ${investment.name} into the business's ${placeName(place)}?`
       : whose === CAPITAL ? `Put ${sum} of your own money into the business, in ${investment.name}?`
       : (putIn ? `Add ${sum} of your own money to ${investment.name}?` : `Take ${sum} of your own money out of ${investment.name} to you?`);
-    const text = (business
+    const toFloat = !putIn && toPlace && place === FLOAT;
+    const text = (toFloat
+      ? `The float goes up by ${sum} in today's M-Pesa shift, as a top-up. Do not record the top-up again on the M-Pesa page. Nothing is left in the till or drawer, and sales and profit stay as they are.`
+      : business
       ? (putIn
         ? `It is the business's money, kept in the investment: ${least > 0 ? `${holding.map((p) => `the ${p.label.toLowerCase()} (${money(p.expected)})`).join(", ")} ${holding.length > 1 ? "are" : "is"} emptied` : "nothing was waiting in the drawer, till or bank"}, and the business's money, sales and profit stay as they are.`
           + (Number(values.amount) > least ? ` The other ${money(Number(values.amount) - least)} is your own money put into the business: it becomes the business's money too.` : "")
@@ -420,7 +425,7 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
             The business's money, back to its drawer, till or bank<small>{money(investment.shop_value)}</small></label>}
           {Number(investment.owner_value) > 0.004 && <>
             <label><input type="radio" name="whose" checked={intoBusiness} onChange={() => choose(CAPITAL)} />
-              My own money, into the business (to pay a cost)<small>{money(investment.owner_value)}</small></label>
+              My own money, into the business (to pay a cost or top up the float)<small>{money(investment.owner_value)}</small></label>
             <label><input type="radio" name="whose" checked={whose === OWNER} onChange={() => choose(OWNER)} />
               My own money, to me<small>{money(investment.owner_value)}</small></label>
           </>}
@@ -441,9 +446,10 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
         {toPlace && <FormField label={putIn ? "From" : "To"}>
           <select value={place} onChange={(event) => setPlace(event.target.value)}>
             {PLACES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {!putIn && hasAgency && <option value={FLOAT}>M-Pesa agency&apos;s float (top-up)</option>}
           </select>
         </FormField>}
-        {toPlace && parts.length > 1 && <FormField label="Part">
+        {toPlace && place !== FLOAT && parts.length > 1 && <FormField label="Part">
           <select name="unit" value={part} onChange={(event) => setPart(event.target.value)}>{parts.map((part) => <option key={part.key} value={part.key}>{part.name}</option>)}</select>
         </FormField>}
         <FormField label={`Amount (${businessCurrency()})`} name="amount" type="number" min={least > 0 ? String(least) : "0.01"} step="0.01"
@@ -955,7 +961,7 @@ function InvestmentCard({ investment, others = [], funds, places = [], preset, m
   };
   const undo = async (m) => {
     const values = await askForm({ title: `Undo this ${KIND[m.kind].toLowerCase()} of ${money(m.amount)}?`,
-      text: `The investment's value goes back to what it was${m.kind === "INTEREST" || m.kind === "FEE" ? ", and the business's profit with it" : ""}. ${APART}`,
+      text: `The investment's value goes back to what it was${m.kind === "INTEREST" || m.kind === "FEE" ? ", and the business's profit with it" : ""}. If it topped up the M-Pesa float, that top-up is undone too.`,
       confirmButtonText: "Undo", fields: [{ name: "reason", label: "Reason", required: true, placeholder: "e.g. entered twice" }] });
     if (!values) return;
     setError("");

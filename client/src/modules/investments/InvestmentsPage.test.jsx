@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
+const auth = vi.hoisted(() => ({ organization: undefined }));
 vi.mock("../../core/api/client", () => ({ api: vi.fn() }));
 vi.mock("../../core/ui/alerts", () => ({ confirmAction: vi.fn(async () => true), askForm: vi.fn(async () => ({ reason: "Entered twice" })) }));
-vi.mock("../../core/auth/AuthContext", () => ({ useAuth: () => ({ user: { permissions: [
+vi.mock("../../core/auth/AuthContext", () => ({ useAuth: () => ({ user: { organization: auth.organization, permissions: [
   "accounting.view_investment", "accounting.add_investment", "accounting.add_investmentmovement", "accounting.reverse_cashentry"] } }) }));
 import { api } from "../../core/api/client";
 import { businessInterestSoFar, InvestmentsPage } from "./InvestmentsPage";
@@ -35,6 +36,7 @@ const listing = (investment) => ({ investments: [{ ...investment, shop_value: "1
     funds: FUNDS, kinds: KINDS, earning: { day: investment.earning?.day.net ?? "0", month: investment.earning?.month.net ?? "0", year: investment.earning?.year.net ?? "0" } });
 beforeEach(() => {
   vi.clearAllMocks();
+  auth.organization = undefined;
   api.mockImplementation(async (path, options) => (options?.method === "POST" ? {} : listing(mmf)));
 });
 
@@ -212,6 +214,22 @@ it("a cost bigger than the money in hand opens Take money out with your own mone
   expect(sent()).toEqual([["/api/v1/accounting/investments/3/move/", expect.objectContaining({ kind: "WITHDRAWAL", amount: "3500", source: "CAPITAL", place: "CASH", speed: "STANDARD" })]]);
   expect(await screen.findByRole("link", { name: "Back to expenses" })).toHaveAttribute("href", "/admin/expenses");
   void form;
+});
+
+it("money taken out can top up the M-Pesa agency's float at once, where there is an agency", async () => {
+  const { MONEY_PARTS } = await import("../../core/organization/MoneyModeChoice");
+  auth.organization = { enabled_modules: MONEY_PARTS.filter((p) => ["SHOP", "MPESA"].includes(p.key)).flatMap((p) => p.modules) };
+  twoAccounts();
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Take money out" }));
+  fireEvent.click(screen.getByLabelText(/Sanlam MMF · the business's account/));
+  const form = screen.getByRole("form", { name: "Take money out" });
+  fireEvent.click(within(form).getByLabelText(/My own money, into the business/));
+  fireEvent.change(within(form).getByLabelText("To"), { target: { value: "AGENCY_FLOAT" } });
+  expect(within(form).queryByLabelText("Part")).not.toBeInTheDocument();
+  fireEvent.click(within(form).getByLabelText(/Standard/));
+  await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money taken out" })); });
+  expect(sent()).toEqual([["/api/v1/accounting/investments/3/move/", expect.objectContaining({ kind: "WITHDRAWAL", source: "CAPITAL", place: "AGENCY_FLOAT" })]]);
 });
 
 it("analyses the investments: interest each month with the money that earned it, and money taken out by how", async () => {

@@ -456,6 +456,9 @@ def reverse_transaction(*, original, user, idempotency_key, reason, allow_invest
         raise ValidationError("A reversal cannot itself be reversed.")
     if original.transaction_type == "INVESTMENT" and not allow_investment:
         raise ValidationError("Money moved to or from an investment is corrected on the Investments page, so the investment stays right.")
+    from apps.accounting.investments import TO_FLOAT
+    if original.idempotency_key.startswith(TO_FLOAT) and not allow_investment:
+        raise ValidationError("This float came out of an investment. Undo it on the Investments page, so the account stays right too.")
     if original.transaction_type == "EXPENSE" and not allow_expense:
         raise ValidationError("A cost paid from the agency is corrected on the Expenses page, by cancelling the expense.")
     if original.transaction_type == "COMMISSION" and not allow_commission:

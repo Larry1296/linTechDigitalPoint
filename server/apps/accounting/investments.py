@@ -39,7 +39,7 @@ CAPITAL = "CAPITAL"
 SOURCES = {OWNER, BUSINESS_MONEY}
 PLACE_WORDS = {"CASH": "the cash drawer", "MPESA": "the Lipa na M-Pesa till", "BANK": "the bank", "OTHER": "other money"}
 APART = ("Say whose money it is: the business's, from or back to its cash drawer, till, bank or other money, or your own. "
-         "The M-Pesa agency's cash and float are never used.")
+         "Only money taken out can go into the M-Pesa agency's float.")
 # Kinds of investment and how risky each is, from 1 (safest) to 5. A money market fund lends short term to the
 # government and banks, so its value rarely falls; shares can fall a lot. It is the kind's risk, not a rating of the
 # fund manager: a fund's own fact sheet gives its risk profile.
@@ -420,6 +420,54 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
     return movement
 
 
+TO_FLOAT = "agency-float:"  # the key of money taken out into the M-Pesa agency's float, and of its top-up there
+
+
+@transaction.atomic
+def into_agency_float(*, investment, user, amount, source, key, occurred_on=None, reference="", note="", speed="", charge=None):
+    """Money taken out straight into the M-Pesa agency's float (2026-12-16, owner: 20,000 taken out for float was also
+    left in the till as if waiting to be invested again, because the form had no float to send it to). One record does
+    both: the account goes down and the float goes up through the open shift, as a top-up. The owner's own money is
+    money from outside the business; the business's own passes through "other money" in the same moment, so no place is
+    left holding it, and the agency owes it back to that part like any other part's money. Undoing it undoes both."""
+    from apps.mpesa.models import MpesaSession
+    from apps.mpesa.services import post_transaction
+    from .money_mode import business_parts
+    lock_business()
+    label = f"{TO_FLOAT}{key}"[:100]
+    done = InvestmentMovement.objects.filter(idempotency_key=label).first()
+    if done:
+        return done
+    if _day(occurred_on) != timezone.localdate():
+        raise ValidationError("Money goes into the float through today's M-Pesa shift, so the date must be today.")
+    shift = MpesaSession.objects.filter(status=MpesaSession.OPEN).order_by("-opened_at").first()
+    if not shift:
+        raise ValidationError("No M-Pesa shift is open. Open today's shift first: the float goes up through it, so its count stays right.")
+    business = str(source or OWNER).upper() == BUSINESS_MONEY
+    part = next((p for p in ("SHOP", "CYBER") if p in business_parts()), None) if business else None
+    if business and not part:
+        raise ValidationError("Choose the cash drawer, till or bank: this business has no other part whose money could go into the float.")
+    words = f"{str(note or '').strip()} · into the M-Pesa agency's float".lstrip(" ·")
+    movement = move(investment=investment, user=user, kind=InvestmentMovement.WITHDRAWAL, amount=amount, source=BUSINESS_MONEY if business else OWNER,
+                    place="OTHER" if business else None, unit=part, key=label, occurred_on=occurred_on, reference=reference, note=words,
+                    speed=speed, charge=charge)
+    post_transaction(session=shift, transaction_type="FLOAT_TOPUP", transaction_amount=movement.amount, user=user, idempotency_key=label,
+                     paid_by=f"{part}:OTHER" if business else "OUTSIDE", notes=f"Taken out of {investment.name}")
+    return movement
+
+
+def _out_of_float(movement, user, reason):
+    """Undoing money taken out into the float: its top-up is undone first, while its shift is still open."""
+    from apps.mpesa.models import MpesaSession, MpesaTransaction
+    from apps.mpesa.services import reverse_transaction
+    top_up = MpesaTransaction.objects.filter(idempotency_key=movement.idempotency_key, reversal__isnull=True).select_related("session").first()
+    if not top_up:
+        return
+    if top_up.session.status != MpesaSession.OPEN:
+        raise ValidationError("This money went into the M-Pesa agency's float in a shift that has closed, so it can no longer be undone.")
+    reverse_transaction(original=top_up, user=user, idempotency_key=f"undo:{top_up.pk}:{TO_FLOAT}", reason=reason, allow_investment=True)
+
+
 SPEEDS = {"", "STANDARD", "INSTANT"}
 INSTANT = "INSTANT"
 INSTANT_CHARGE = Decimal("100")  # CIC's charge for an instant withdrawal
@@ -707,6 +755,8 @@ def undo(*, movement, user, reason):
         raise ValidationError("Say why this is being undone.")
     if movement.reversed_at:
         return movement
+    if movement.idempotency_key.startswith(TO_FLOAT):
+        _out_of_float(movement, user, reason)
     pair = _transfer_pair(movement)
     if pair:
         # One half of money moved between two accounts: both halves are undone together, the money going back first.
