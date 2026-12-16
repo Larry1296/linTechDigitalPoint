@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, FolderOpen, X } from "lucide-react";
 import { apiUrl } from "../../core/api/client";
 import { FormField } from "../../components/forms/FormField";
 import { FormError, FormSuccess } from "../../components/forms/FormNotice";
-import { canChooseFolder, COMPUTER, computerReady, fileNames, filesOf, readTracks, rememberComputer, safeName, saveFile, SERVER, usesComputer } from "./mediaFiles";
+import { canChooseFolder, COMPUTER, computerReady, fileNames, filesOf, NEWEST, partDone, readTracks, rememberComputer, safeName, saveFile, SERVER, totalDone, usesComputer } from "./mediaFiles";
 import "./media.css";
 
 const FORMATS = [["mp3", "MP3 (music, 320 kbps)"], ["mp4", "MP4 (video, up to 1080p)"]];
@@ -25,7 +25,7 @@ async function run(source, path, body, signal, onStatus) {
   let missed = 0;
   try {
     for (;;) {
-      await wait(1500, signal);
+      await wait(source.own ? 600 : 1500, signal);
       let now;
       try {
         now = await source.send(`${started.id}/`, { signal });
@@ -46,7 +46,7 @@ async function run(source, path, body, signal, onStatus) {
 }
 
 // Downloading through this computer's own internet line: a small program to start, once.
-function ThisComputer({ on, refused, disabled, onUse, onStop }) {
+function ThisComputer({ on, old, refused, disabled, onUse, onStop }) {
   const [trying, setTrying] = useState(false);
   const [missing, setMissing] = useState(false);
   const program = new URL(apiUrl("/api/programs/dukaflow-downloads.py"), window.location.href).href;
@@ -56,9 +56,14 @@ function ThisComputer({ on, refused, disabled, onUse, onStop }) {
     const ready = await computerReady();
     setTrying(false);
     setMissing(!ready);
-    if (ready) onUse();
+    if (ready) onUse(ready);
   };
-  if (on) return <p className="formNotice formNoticeSuccess mediaWhere" role="status">Downloading through this computer&apos;s own internet line. <button type="button" className="secondary" disabled={disabled} onClick={onStop}>Use the server instead</button></p>;
+  if (on) return <>{old && <section className="formCard" aria-label="Newer program">
+    <h2>A faster version is ready</h2>
+    <p>Run this once more in the terminal of this computer, then refresh this page. Until then it works as before.</p>
+    <pre className="mediaCommand">{command}</pre>
+    <div className="actionRow"><button type="button" className="secondary" onClick={() => void navigator.clipboard?.writeText(command)}>Copy</button></div>
+  </section>}<p className="formNotice formNoticeSuccess mediaWhere" role="status">Downloading through this computer&apos;s own internet line. <button type="button" className="secondary" disabled={disabled} onClick={onStop}>Use the server instead</button></p></>;
   return (
     <section className="formCard" aria-label="Use this computer">
       <h2>{refused ? "YouTube refused our server" : "Download through this computer"}</h2>
@@ -159,7 +164,8 @@ export function MediaDownloadPage() {
   const [problems, setProblems] = useState([]);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
-  const [own, setOwn] = useState(false);
+  const [version, setVersion] = useState(0); // of the program on this computer; 0 while the server is used
+  const own = version > 0;
   const [refused, setRefused] = useState(false);
   const source = own ? COMPUTER : SERVER;
   const stop = useRef(null);
@@ -167,10 +173,10 @@ export function MediaDownloadPage() {
   // A computer that did the downloading before does it again, when its program is running.
   useEffect(() => {
     let live = true;
-    if (usesComputer()) void computerReady().then((ready) => { if (live && ready) setOwn(true); });
+    if (usesComputer()) void computerReady().then((ready) => { if (live) setVersion(ready); });
     return () => { live = false; };
   }, []);
-  const choose = (on) => { rememberComputer(on); setOwn(on); setRefused(false); setProblems([]); setError(""); };
+  const choose = (now) => { rememberComputer(now > 0); setVersion(now); setRefused(false); setProblems([]); setError(""); };
   // Leaving the page stops what is running; the browser asks first when the tab is being closed.
   useEffect(() => () => stop.current?.abort(), []);
   useEffect(() => {
@@ -253,31 +259,38 @@ export function MediaDownloadPage() {
         if (await place.requestPermission?.({ mode: "readwrite" }) === "denied") throw new Error("The browser was not allowed to save in that folder. Choose it again.");
         if (inside.trim()) place = await place.getDirectoryHandle(safeName(inside), { create: true });
       }
-      for (const item of items) {
-        if (item.state === "done") continue;
+      let turnedAway = false;
+      const one = async (item) => {
         const called = files.flatMap((file, n) => (file.item === item.key ? [names[n]] : []));
-        const tell = (note) => change(item.key, { state: "working", note });
+        // It only ever goes forward: a video comes as picture then sound, each counted from zero by YouTube.
+        const tell = (note, part = 0) => change(item.key, (now) => ({ state: "working", note, progress: Math.max(now.progress || 0, part) }));
         try {
-          tell("Starting");
+          change(item.key, { state: "working", note: "Starting", progress: 0 });
           const { video, title, artist } = item;
           const tracks = item.split ? item.tracks.map(({ title: t, artist: a, start, end }) => ({ title: t || "Untitled", artist: a, start, end })) : [];
           const job = await run(source, "fetch/", { video, format: item.format, title: title || "Untitled", artist, tracks }, signal,
-            (now) => tell(now.state === "waiting" ? "Waiting for its turn" : `${now.step || "Nearly done"} ${now.percent ? `${now.percent}%` : ""}`));
+            (now) => tell(now.state === "waiting" ? "Waiting for its turn" : `${now.step || "Nearly done"} ${now.percent ? `${now.percent}%` : ""}`, partDone(now)));
           try {
             for (const [n, file] of job.files.entries()) {
               await saveFile({ source, path: `${job.id}/files/${n}/`, size: file.size, name: called[n], folder: place, signal,
-                onProgress: (percent) => tell(`Saving ${job.files.length > 1 ? `${n + 1} of ${job.files.length} ` : ""}${percent}%`) });
+                onProgress: (percent) => tell(`Saving ${job.files.length > 1 ? `${n + 1} of ${job.files.length} ` : ""}${percent}%`, 0.9 + (0.1 * (n + percent / 100)) / job.files.length) });
               saved += 1;
             }
           } finally { void remove(source, job.id); }
           change(item.key, { state: "done", note: "Saved" });
         } catch (err) {
-          if (signal.aborted) { change(item.key, { state: "", note: "Stopped" }); break; }
+          if (signal.aborted) { change(item.key, { state: "", note: "Stopped", progress: 0 }); return; }
           failed += 1;
-          if (!own && /YouTube is refusing/.test(err.message)) { setRefused(true); change(item.key, { state: "failed", note: err.message }); break; }
-          change(item.key, { state: "failed", note: err.message });
+          if (!own && /YouTube is refusing/.test(err.message)) { turnedAway = true; setRefused(true); }
+          change(item.key, { state: "failed", note: err.message, progress: 0 });
         }
-      }
+      };
+      // On this computer three run together: while one is made into an MP3, the next already comes in. The order and the
+      // numbers were settled before, so it does not matter which is finished first. On the server, one after another.
+      const waiting = items.filter((item) => item.state !== "done");
+      await Promise.all(Array.from({ length: own ? 3 : 1 }, async () => {
+        while (waiting.length && !signal.aborted && !turnedAway) await one(waiting.shift());
+      }));
       const where = place ? `in “${place.name}”` : "in your browser's Downloads";
       if (saved) setDone(`${saved} ${saved === 1 ? "file" : "files"} saved ${where}.`);
       if (failed) setError(`${failed} could not be downloaded. The reason is beside each one; press Download to try ${failed === 1 ? "it" : "them"} again.`);
@@ -289,6 +302,7 @@ export function MediaDownloadPage() {
   };
 
   const left = items.filter((item) => item.state !== "done").length;
+  const total = totalDone(items);
   return (
     <section className="mediaPage">
       <span className="eyebrow">Services</span>
@@ -308,7 +322,7 @@ export function MediaDownloadPage() {
         {problems.length > 0 && <ul className="mediaProblems">{problems.map((text) => <li key={text}>{text}</li>)}</ul>}
       </section>
 
-      <ThisComputer on={own} refused={refused} disabled={working} onUse={() => choose(true)} onStop={() => choose(false)} />
+      <ThisComputer on={own} old={version < NEWEST} refused={refused} disabled={working} onUse={choose} onStop={() => choose(0)} />
 
       {asks.map((found) => <Question key={found.key} found={found} onAnswer={(chosen) => answer(found, chosen)} />)}
 
@@ -322,7 +336,7 @@ export function MediaDownloadPage() {
                 <div className="mediaItem">
                   <label>{item.split ? "Mixtape" : "Title"}<input value={item.title} maxLength={200} disabled={busy} onChange={(event) => change(item.key, { title: event.target.value })} /></label>
                   <label>Artist<input value={item.artist} maxLength={200} disabled={busy} onChange={(event) => change(item.key, { artist: event.target.value })} /></label>
-                  <label>Format<select value={item.format} disabled={busy} onChange={(event) => change(item.key, { format: event.target.value, state: "", note: "" })}>
+                  <label>Format<select value={item.format} disabled={busy} onChange={(event) => change(item.key, { format: event.target.value, state: "", note: "", progress: 0 })}>
                     {FORMATS.map(([id]) => <option key={id} value={id}>{id.toUpperCase()}</option>)}</select></label>
                   <div className="mediaMoves">
                     <button type="button" className="secondary" aria-label={`Move ${item.title} up`} disabled={busy || !index} onClick={() => move(index, -1)}><ArrowUp size={16} /></button>
@@ -364,6 +378,10 @@ export function MediaDownloadPage() {
           {busy ? <button type="button" className="secondary" onClick={() => stop.current?.abort()}>Stop</button>
             : <button type="button" className="secondary" onClick={() => { setItems([]); setInside(""); setDone(""); setError(""); }}>Clear the list</button>}
         </div>
+        {(busy || total > 0) && <div className="mediaTotal">
+          <div><b>{total}%</b> <span>{items.length - left} of {items.length} finished</span></div>
+          <progress max="100" value={total} aria-label="Total downloaded">{total}%</progress>
+        </div>}
         {busy && <p className="muted">Keep this page open until it is done.</p>}
       </section>}
       <FormSuccess message={done} />

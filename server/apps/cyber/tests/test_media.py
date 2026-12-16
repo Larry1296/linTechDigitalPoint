@@ -121,3 +121,21 @@ def test_the_program_for_the_persons_own_computer_answers_only_this_apps_page(tm
         assert ask(at, method="DELETE")[0] == 204 and ask(at)[0] == 404
     finally:
         desk.shutdown()
+
+
+def test_a_long_recording_made_in_parts_sounds_exactly_like_one_made_whole(tmp_path, monkeypatch):
+    """2026-12-16, owner: make it faster. The joins must not be heard."""
+    import subprocess
+    tool, folder = media_worker.ffmpeg(), tmp_path / "own-1"
+    folder.mkdir()
+    (folder / "job.json").write_text("{}")
+    source, whole = folder / "source.wav", tmp_path / "whole.mp3"
+    subprocess.run([tool, "-loglevel", "error", "-f", "lavfi", "-i", "aevalsrc=0.4*sin(t*(800+t*90))|0.3*sin(t*(1200+t*70)):s=44100:d=20", str(source)], check=True)
+    job = media_worker.Job(folder)
+    job.cores = 4
+    joined = job.together(source, job.seconds(source))
+    subprocess.run([tool, "-loglevel", "error", "-i", str(source), "-ar", "48000", "-c:a", "libmp3lame", "-b:a", "320k", "-reservoir", "0", "-write_xing", "0",
+                    "-id3v2_version", "0", "-map_metadata", "-1", str(whole)], check=True)
+    sound = [subprocess.run([tool, "-loglevel", "error", "-i", str(path), "-f", "s16le", "-"], capture_output=True, check=True).stdout for path in (joined, whole)]
+    assert len(sound[0]) > 19 * 48000 * 4 and sound[0] == sound[1]
+    assert not list(folder.glob("part*.mp3"))

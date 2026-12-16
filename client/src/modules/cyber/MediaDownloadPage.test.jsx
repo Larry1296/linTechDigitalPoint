@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("../../core/api/client", () => ({ api: vi.fn(), apiBlob: vi.fn(), apiUrl: (path) => path }));
 import { api, apiBlob } from "../../core/api/client";
-import { fileNames, readTracks } from "./mediaFiles";
+import { fileNames, partDone, readTracks, totalDone } from "./mediaFiles";
 import { MediaDownloadPage } from "./MediaDownloadPage";
 
 const song = { link: "https://youtu.be/aaaaaaaaaaa", error: "", video: "aaaaaaaaaaa", title: "Vitu Ndogo", artist: "Otile", duration: 200, mixtape: false, tracks: [] };
@@ -60,6 +60,8 @@ it("asks how a mixtape is wanted, splits it, and saves every file numbered in a 
   fireEvent.click(screen.getByRole("button", { name: "Move Gospel Mix 2026 up" }));
   fireEvent.click(screen.getByRole("button", { name: "Download" }));
   expect(await screen.findByText("3 files saved in “Gospel Mix 2026”.", {}, SOON)).toBeInTheDocument();
+  expect(screen.getByRole("progressbar", { name: "Total downloaded" })).toHaveValue(100);
+  expect(screen.getByText("2 of 2 finished")).toBeInTheDocument();
   expect(written).toEqual(["1 First - Ann.mp3", "2 Second - Ben.mp3", "3 Vitu Ndogo - Otile.mp3"]);
   expect(fetched().map((job) => [job.video, job.format, job.tracks.length])).toEqual([["bbbbbbbbbbb", "mp3", 2], ["aaaaaaaaaaa", "mp3", 0]]);
 });
@@ -122,4 +124,40 @@ it("downloads only the songs ticked in a playlist or a mixtape", { timeout: 2000
   fireEvent.click(tape.getByLabelText(/^2\. Second/));
   fireEvent.click(tape.getByRole("button", { name: "Add the 1 chosen" }));
   for (const name of [/^1 Praise 3 - Otile\.mp3/, /^2 Praise 7 - Otile\.mp3/, /^3 Second - Ben\.mp3/]) expect(screen.getByText(name)).toBeInTheDocument();
+});
+
+it("the total counts a long mixtape for more than a song, and is 100 only when all is saved", () => {
+  expect(partDone({ state: "working", step: "Getting it from YouTube", percent: 50 })).toBeCloseTo(0.35);
+  expect(partDone({ state: "working", step: "Making the MP3", percent: 0 })).toBeCloseTo(0.7);
+  const done = { state: "done", duration: 200 };
+  expect(totalDone([done, { state: "working", duration: 1800, progress: 0.5 }])).toBe(55);
+  expect(totalDone([done, { state: "working", duration: 1800, progress: 0.999 }])).toBe(99);
+  expect(totalDone([done, { ...done, duration: 1800 }])).toBe(100);
+  expect(totalDone([done, { state: "failed", duration: 200, progress: 0 }])).toBe(50);
+});
+
+it("on this computer three songs come in together, still numbered in order, and an older program is said to be old", { timeout: 20000 }, async () => {
+  localStorage.setItem("dukaflow.ownDownloads", "1");
+  const songs = [1, 2, 3, 4].map((n) => ({ ...song, video: `song000000${n}`, title: `Praise ${n}` }));
+  let running = 0;
+  let most = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url, options) => {
+    const path = url.replace("http://127.0.0.1:8717/", "");
+    const json = (body) => new Response(JSON.stringify(body));
+    if (!path) return json({ ready: true });
+    if (options?.method === "DELETE") { if (path !== "look/") running -= 1; return new Response(null, { status: 204 }); }
+    if (path === "look/" && options?.method === "POST") return json({ id: "look", wrong: [] });
+    if (path === "fetch/") { running += 1; most = Math.max(most, running); return json({ id: JSON.parse(options.body).video }); }
+    if (path.includes("/files/")) return new Response("abcd");
+    return json({ state: "done", items: path.startsWith("look") ? songs : [], files: [{ size: 4 }] });
+  }));
+  render(<MediaDownloadPage />);
+  expect(await screen.findByRole("heading", { name: "A faster version is ready" })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("YouTube links"), { target: { value: "https://youtu.be/aaaaaaaaaaa" } });
+  fireEvent.click(screen.getByRole("button", { name: "Check links" }));
+  await screen.findByText(/^4 Praise 4/, {}, SOON);
+  fireEvent.click(screen.getByRole("button", { name: "Download" }));
+  expect(await screen.findByText("4 files saved in “Music”.", {}, SOON)).toBeInTheDocument();
+  expect(most).toBe(3);
+  expect([...written].sort()).toEqual([1, 2, 3, 4].map((n) => `${n} Praise ${n} - Otile.mp3`));
 });

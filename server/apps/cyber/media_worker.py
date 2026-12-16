@@ -18,6 +18,7 @@ import sys
 import threading
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -28,10 +29,13 @@ try:
 except ImportError:  # Windows: one person's computer needs no queue
     fcntl = None
 
+VERSION = 2  # raised when the program on people's own computers is worth getting again; the page asks them to
 ABANDONED = 15 * 60  # seconds nobody has asked about a running job (the page was closed) before it is given up
 LIST_LIMIT = 100  # songs read from one playlist
 PIECE = 8 * 1024 * 1024  # a file is sent in pieces, so no request is long enough to be cut off
 KEPT = 2 * 60 * 60
+FRAME, SAMPLES, FRAME_BYTES = 0.024, 1152, 960  # one MP3 frame at 48 kHz and 320 kbps: 24 ms, always 960 bytes
+LONG = 10 * 60  # seconds from which one file is made in parts, all the processor's cores together
 SILENT = 60  # seconds without a sign of life before a running job counts as stopped (e.g. the server restarted)
 MOST_LINKS = 50
 LINK = re.compile(r"(?:https?://)?(?:www\.|m\.|music\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be)/\S+", re.I)
@@ -62,6 +66,12 @@ def read_links(text):
 
 def sweep(root):
     """Clears the jobs nobody has asked about for two hours."""
+    for known in (root / "cache").glob("*.info.json"):
+        try:
+            if time.time() - known.stat().st_mtime > KEPT:
+                known.unlink()
+        except FileNotFoundError:
+            pass
     for folder in root.glob("*-*"):
         try:
             if folder.is_dir() and time.time() - (folder / "seen").stat().st_mtime > KEPT:
@@ -154,6 +164,11 @@ def ffmpeg():
 class Job:
     def __init__(self, folder):
         self.folder = Path(folder)
+        self.cache = self.folder.parent / "cache"
+        self.cache.mkdir(exist_ok=True)
+        # How many run at once: one on the server, which must keep its strength for the tills; more on a person's own computer.
+        self.slots = max(int(os.environ.get("MEDIA_SLOTS") or 1), 1)
+        self.cores = os.cpu_count() or 1
         self.work = json.loads((self.folder / "job.json").read_text())
         self.status = {"state": "waiting", "step": "", "percent": 0, "items": [], "files": [], "error": ""}
         self.lock = threading.Lock()
@@ -183,7 +198,7 @@ class Job:
     def youtube(self, **options):
         import yt_dlp
         base = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "socket_timeout": 20, "retries": 5,
-                "fragment_retries": 5, "cachedir": str(self.folder.parent / "cache"), "ffmpeg_location": ffmpeg(), "color": "never"}
+                "fragment_retries": 5, "cachedir": str(self.cache), "ffmpeg_location": ffmpeg(), "color": "never"}
         deno = shutil.which("deno", path=f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}")
         if deno:  # YouTube's own scripts are run with it
             base["js_runtimes"] = {"deno": {"path": deno}}
@@ -196,22 +211,50 @@ class Job:
 
     def look(self):
         links = self.work["links"]
-        for n, link in enumerate(links):
-            self.say(state="working", step=f"Checking link {n + 1} of {len(links)}", percent=round(100 * n / len(links)))
-            item = {"link": link["link"], "error": ""}
-            try:
-                if link["video"]:
-                    info = self.youtube().extract_info(f"https://www.youtube.com/watch?v={link['video']}", download=False)
-                    if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
-                        raise ValueError("live")
-                    item.update(video_row(info))
-                if link["list"]:
-                    item["list"] = self.songs(link)
-            except Exception as error:
-                if "video" not in item:  # the song itself was read: only its list could not be
-                    item["error"] = "This is live now: download it once it has ended." if str(error) == "live" else plain(error)
-            self.say(items=[*self.status["items"], item])
+        with ThreadPoolExecutor(self.slots + 1 if self.slots > 1 else 1) as pool:
+            self.say(state="working", step=f"Checking link 1 of {len(links)}")
+            for n, item in enumerate(pool.map(self.look_at, links), 1):  # in the order pasted
+                self.say(items=[*self.status["items"], item], step=f"Checking link {min(n + 1, len(links))} of {len(links)}", percent=round(100 * n / len(links)))
         self.say(state="done", step="", percent=100)
+
+    def look_at(self, link):
+        item = {"link": link["link"], "error": ""}
+        try:
+            if link["video"]:
+                tool = self.youtube()
+                info = tool.extract_info(f"https://www.youtube.com/watch?v={link['video']}", download=False)
+                if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
+                    raise ValueError("live")
+                item.update(video_row(info))
+                # Kept for the download, so YouTube is not asked the same thing twice.
+                part = self.cache / f"{link['video']}.{uuid4().hex}"
+                part.write_text(json.dumps(tool.sanitize_info(info)))
+                part.replace(self.known(link["video"]))
+            if link["list"]:
+                item["list"] = self.songs(link)
+        except Exception as error:
+            if "video" not in item:  # the song itself was read: only its list could not be
+                item["error"] = "This is live now: download it once it has ended." if str(error) == "live" else plain(error)
+        return item
+
+    def known(self, video):
+        return self.cache / f"{video}.info.json"
+
+    def get(self, tool):
+        """Downloads with what checking the link already learnt, if that is fresh; else YouTube is asked."""
+        known = self.known(self.work["video"])
+        try:
+            fresh = time.time() - known.stat().st_mtime < KEPT
+        except FileNotFoundError:
+            fresh = False
+        if fresh:
+            info = json.loads(known.read_text())
+            known.unlink(missing_ok=True)  # once: if YouTube refuses these addresses, the next try asks for new ones
+            for old in ("requested_formats", "requested_downloads", "requested_subtitles", "format", "format_id", "filepath", "_filename"):
+                info.pop(old, None)
+            tool.process_ie_result(info, download=True)
+        else:
+            tool.extract_info(f"https://www.youtube.com/watch?v={self.work['video']}", download=True)
 
     def songs(self, link):
         address = (f"https://www.youtube.com/watch?v={link['video']}&list={link['list']}" if link["video"]
@@ -237,7 +280,7 @@ class Job:
         tool = self.youtube(outtmpl=str(self.folder / "source.%(ext)s"), progress_hooks=[progress], max_filesize=4 * 1024 ** 3, **choice)
         for left in (2, 1, 0):
             try:
-                tool.extract_info(f"https://www.youtube.com/watch?v={self.work['video']}", download=True)
+                self.get(tool)
                 break
             except Exception as error:
                 # YouTube now and then refuses the file it just offered: asked afresh, it gives a new address.
@@ -252,13 +295,18 @@ class Job:
             raise ValueError("larger than max-filesize")
         tracks = self.work["tracks"]
         pieces = tracks or [self.work]
-        for n, piece in enumerate(pieces):
-            self.say(step=f"Cutting song {n + 1} of {len(pieces)}" if tracks else "Making the MP3" if audio else "Finishing the video",
-                     percent=round(100 * n / len(pieces)))
+        self.say(step=f"Cutting {len(pieces)} songs" if tracks else "Making the MP3" if audio else "Finishing the video", percent=0)
+
+        def one(n):
             made = self.folder / f"{n}.{self.work['format']}"
-            self.make(source, made, piece, n + 1 if tracks else None, audio)
-            self.say(files=[*self.status["files"], {"size": made.stat().st_size}])
+            self.make(source, made, pieces[n], n + 1 if tracks else None, audio)
+            return made.stat().st_size
+        with ThreadPoolExecutor(self.cores if tracks and audio else 1) as pool:
+            for size in pool.map(one, range(len(pieces))):
+                files = [*self.status["files"], {"size": size}]
+                self.say(files=files, percent=round(100 * len(files) / len(pieces)))
         source.unlink()
+        (self.folder / "joined.mp3").unlink(missing_ok=True)
         self.say(state="done", step="", percent=100)
 
     def make(self, source, made, piece, number, audio):
@@ -267,23 +315,90 @@ class Job:
         if number:
             tags += ["-metadata", f"album={self.work['title']}", "-metadata", f"track={number}"]
         how = ["-vn", "-c:a", "libmp3lame", "-b:a", "320k", "-id3v2_version", "3"] if audio else ["-c", "copy", "-movflags", "+faststart"]
+        if audio and not number and self.cores >= 4:
+            seconds = self.seconds(source)
+            if seconds >= LONG:
+                source, how = self.together(source, seconds), ["-c", "copy", "-id3v2_version", "3"]
         # The last song may end a little after the sound does, so nothing here depends on the exact end.
-        done = subprocess.run([ffmpeg(), "-y", "-nostdin", "-loglevel", "error", *cut, "-i", str(source), "-map_metadata", "-1", "-map_chapters", "-1",
-                               *tags, *how, str(made)], capture_output=True, text=True)
-        if done.returncode or not made.exists() or not made.stat().st_size:
+        self.tool(*cut, "-i", str(source), "-map_metadata", "-1", "-map_chapters", "-1", *tags, *how, str(made))
+        if not made.exists() or not made.stat().st_size:
+            raise RuntimeError("the file could not be made")
+
+    def tool(self, *words):
+        done = subprocess.run([ffmpeg(), "-y", "-nostdin", "-loglevel", "error", *words], capture_output=True, text=True)
+        if done.returncode:
             raise RuntimeError(f"the file could not be made ({done.stderr.strip()[-150:]})")
+
+    def seconds(self, source):
+        said = subprocess.run([ffmpeg(), "-nostdin", "-hide_banner", "-i", str(source)], capture_output=True, text=True).stderr
+        time_ = re.search(r"Duration: (\d+):(\d+):([\d.]+)", said)
+        return int(time_[1]) * 3600 + int(time_[2]) * 60 + float(time_[3]) if time_ else 0
+
+    def together(self, source, seconds):
+        """A long recording as MP3 sound, its parts made at the same time, one on each core, and joined without a gap.
+
+        MP3 is a row of frames, and at 320 kbps each stands on its own (no bit reservoir) and is exactly 960 bytes. Every
+        part starts a few frames early, so the encoder is already settled where the part begins; those frames are then
+        left out, and what is joined is what one long encoding would have given."""
+        early = 20
+        each = int(seconds / FRAME / self.cores) + 1
+        made = [self.folder / f"part{n}.mp3" for n in range(self.cores)]
+
+        def one(n):
+            start = max(n * each - early, 0)
+            # Counted in samples, not sought by time: the source's times are rounded, which shifts a part by a millisecond.
+            end = "" if n == self.cores - 1 else f":end_sample={((n + 1) * each + early) * SAMPLES}"
+            self.tool("-i", str(source), "-af", f"aresample=48000,atrim=start_sample={start * SAMPLES}{end},asetpts=PTS-STARTPTS", "-vn", "-map_metadata", "-1", "-ar", "48000", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "320k", "-reservoir", "0",
+                      "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", str(made[n]))
+        with ThreadPoolExecutor(self.cores) as pool:
+            for n, _ in enumerate(pool.map(one, range(self.cores)), 1):
+                self.say(percent=round(90 * n / self.cores))
+        joined = self.folder / "joined.mp3"
+        with joined.open("wb") as out:
+            for n, part in enumerate(made):
+                with part.open("rb") as sound:
+                    sound.seek((n * each - max(n * each - early, 0)) * FRAME_BYTES)
+                    left = each * FRAME_BYTES if n < self.cores - 1 else -1
+                    if left > 0:
+                        shutil.copyfileobj(_Only(sound, left), out)
+                    else:
+                        shutil.copyfileobj(sound, out)
+                part.unlink()
+        return joined
+
+    def turn(self):
+        """Waits for one of the places there are; it is given back when the process ends, however it ends."""
+        while True:
+            for n in range(self.slots):
+                place = open(self.folder.parent / f"{self.work['kind']}-{n}.lock", "w")
+                try:
+                    if fcntl:
+                        fcntl.flock(place, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return place
+                except BlockingIOError:
+                    place.close()
+            time.sleep(0.5)
 
     def run(self):
         threading.Thread(target=self.beat, daemon=True).start()
         self.say()
-        # One download at a time on the server (and one lookup), so it keeps its strength for the tills.
-        with open(self.folder.parent / f"{self.work['kind']}.lock", "w") as turn:
-            if fcntl:
-                fcntl.flock(turn, fcntl.LOCK_EX)
+        with self.turn():
             try:
                 self.look() if self.work["kind"] == "look" else self.fetch()
             except Exception as error:
                 self.say(state="failed", step="", error=plain(error))
+
+
+class _Only:
+    """The next ``left`` bytes of a file, as a file."""
+
+    def __init__(self, file, left):
+        self.file, self.left = file, left
+
+    def read(self, size=-1):
+        data = self.file.read(min(size, self.left) if size >= 0 else self.left)
+        self.left -= len(data)
+        return data
 
 
 PORT = 8717
@@ -342,7 +457,7 @@ class Desk(BaseHTTPRequestHandler):
         if not self.ours():
             return None
         if urlsplit(self.path).path == "/":
-            return self.send(200, {"ready": True})
+            return self.send(200, {"ready": True, "version": VERSION})
         folder, rest = self.job()
         if not folder:
             return None
@@ -383,7 +498,7 @@ class Desk(BaseHTTPRequestHandler):
         (folder / "job.json").write_text(json.dumps(work))
         for sign in ("seen", "beat"):
             (folder / sign).touch()
-        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(folder)], start_new_session=True, stdin=subprocess.DEVNULL,
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(folder)], start_new_session=True, env={**os.environ, "MEDIA_SLOTS": "3"}, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return self.send(201, {"id": str(job), "wrong": wrong})
 

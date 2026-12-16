@@ -28,9 +28,25 @@ export const usesComputer = () => { try { return localStorage.getItem(REMEMBER) 
 export function rememberComputer(on) {
   try { if (on) localStorage.setItem(REMEMBER, "1"); else localStorage.removeItem(REMEMBER); } catch { /* asked again next time */ }
 }
-export const computerReady = () => ask("", {}).then(() => true, () => false);
+export const NEWEST = 2; // VERSION in media_worker.py: an older program still works, but slower
+// The program's version, or 0 when it is not running.
+export const computerReady = () => ask("", {}).then((answer) => answer.json()).then((data) => data.version || 1, () => 0);
 
 const tidy = (text) => String(text || "").replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim(); // eslint-disable-line no-control-regex
+
+// How far one song is, 0 to 1: most of the time goes to getting it from YouTube, then making the file, then saving it.
+export function partDone({ state, step, percent }) {
+  if (state === "done") return 0.9;
+  const part = (Number(percent) || 0) / 100;
+  return state !== "working" ? 0 : /^Getting/.test(step) ? part * 0.7 : /^(Cutting|Making|Finishing)/.test(step) ? 0.7 + part * 0.2 : 0;
+}
+
+// The whole list, 0 to 100: a long mixtape counts for more than a song, and 100 only once everything is saved.
+export function totalDone(items) {
+  const size = (item) => Math.max(Number(item.duration) || 0, 60);
+  const all = items.reduce((sum, item) => sum + size(item), 0);
+  return all ? Math.floor((100 * items.reduce((sum, item) => sum + size(item) * (item.state === "done" ? 1 : item.progress || 0), 0)) / all + 1e-6) : 0;
+}
 
 // A name every computer and phone accepts: no forbidden signs, not too long, no dot at its end.
 export const safeName = (text) => tidy(text).slice(0, 140).replace(/[. ]+$/, "") || "Untitled";
