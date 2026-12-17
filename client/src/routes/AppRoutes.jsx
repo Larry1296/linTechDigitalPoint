@@ -48,6 +48,7 @@ const CyberDashboardPage = page(() => import("../modules/cyber/CyberDashboardPag
 const CyberIncomePage = page(() => import("../modules/cyber/CyberIncomePage"), "CyberIncomePage");
 const CyberServiceIncomePage = page(() => import("../modules/cyber/CyberIncomePage"), "CyberServiceIncomePage");
 const MediaDownloadPage = page(() => import("../modules/cyber/MediaDownloadPage"), "MediaDownloadPage");
+const PdfToolsPage = page(() => import("../modules/cyber/PdfToolsPage"), "PdfToolsPage");
 const WorkersPage = page(() => import("../modules/cyber/WorkersPage"), "WorkersPage");
 const MpesaDashboardPage = page(() => import("../modules/mpesa/MpesaDashboardPage"), "MpesaDashboardPage");
 const MpesaCommissionPage = page(() => import("../modules/mpesa/MpesaCommissionPage"), "MpesaCommissionPage");
@@ -135,6 +136,7 @@ export function AppRoutes() {
         <Route path="cyber/income" element={<CyberIncomePage />} />
         <Route path="cyber/income/:serviceId" element={<CyberServiceIncomePage />} />
         <Route path="cyber/downloads" element={<MediaDownloadPage />} />
+        <Route path="cyber/pdf" element={<PdfToolsPage />} />
         <Route path="cyber/workers" element={<WorkersPage />} />
         <Route path="chama" element={<ChamaHomePage />} />
         <Route path="chama/setup" element={<ChamaSetupPage />} />

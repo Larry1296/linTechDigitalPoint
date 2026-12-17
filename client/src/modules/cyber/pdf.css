@@ -1,0 +1,15 @@
+.pdfFiles { display: grid; gap: 1rem; padding-left: 1.4rem; margin: 1rem 0; }
+.pdfFiles > li { padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.pdfFiles > li.bad .mediaNote, .pdfFiles > li.locked .mediaNote { color: #b42318; }
+.pdfFile { display: flex; justify-content: space-between; align-items: center; gap: .8rem; }
+.pdfFile b { min-width: 0; overflow-wrap: anywhere; }
+.pdfFile small { font-weight: 400; color: var(--muted); }
+.pdfFile .mediaMoves { flex: none; }
+.pdfChoose, .pdfLocked { display: flex; gap: .6rem; align-items: end; margin: .6rem 0; }
+.pdfChoose label, .pdfLocked label { display: grid; gap: .25rem; flex: 1; min-width: 0; max-width: 24rem; }
+.pdfChoose input, .pdfLocked input { width: 100%; min-width: 0; }
+.pdfPages { list-style: none; padding: .3rem; margin: .6rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9rem, 42%), 1fr)); gap: .7rem; max-height: 34rem; overflow-y: auto; }
+.pdfPages button { width: 100%; display: grid; gap: .3rem; justify-items: center; padding: .4rem; border: 2px solid var(--line); border-radius: .6rem; background: var(--surface); color: var(--text); opacity: .65; }
+.pdfPages button[aria-pressed="true"] { border-color: #16a34a; opacity: 1; }
+.pdfPages canvas { width: 100%; height: auto; aspect-ratio: auto 210 / 297; background: #fff; }
+.pdfSave input { min-width: min(20rem, 70vw); }
