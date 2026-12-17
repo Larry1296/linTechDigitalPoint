@@ -157,9 +157,11 @@ function waitForUnlock(signal) {
   });
 }
 // Every request; a save (a changing request after a form is submitted) also ends in a full-screen outcome (see outcome.js).
-export async function api(path, options = {}) {
+// lookOnly: a POST that only compares or works something out. It saves nothing, so no "Saved" follows it and the page
+// stays where it is.
+export async function api(path, { lookOnly = false, ...options } = {}) {
   const method = (options.method || "GET").toUpperCase();
-  const tracked = !["GET", "HEAD", "OPTIONS"].includes(method) && mutationStarted(path);
+  const tracked = !lookOnly && !["GET", "HEAD", "OPTIONS"].includes(method) && mutationStarted(path);
   // A page opening stays behind the loading screen until what it reads has arrived (pageLoad.js).
   const answered = method === "GET" ? requestStarted() : () => {};
   try {

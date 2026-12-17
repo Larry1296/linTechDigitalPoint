@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { api } from "../../core/api/client";
 import { businessCurrency } from "../../core/organization/presentation";
 import { FormField } from "../../components/forms/FormField";
@@ -59,10 +59,8 @@ export function FundCheckForm({ accounts, short, surprise = false, onDone, onCan
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const section = useRef(null);
-  useEffect(() => { section.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); }, []);
   const url = `/api/v1/accounting/investments/${accounts[0].id}/fund-check/`;
-  const send = (body) => api(url, { method: "POST", body: JSON.stringify({ balances: shown, ...body }) });
+  const send = (body) => api(url, { method: "POST", lookOnly: Boolean(body.preview), body: JSON.stringify({ balances: shown, ...body }) });
   const save = (result, extra = {}) => send({ recorded: Object.fromEntries(result.accounts.map((a) => [a.investment, a.recorded])),
     idempotency_key: crypto.randomUUID(), ...extra });
   const run = async (work) => {
@@ -108,7 +106,7 @@ export function FundCheckForm({ accounts, short, surprise = false, onDone, onCan
       accounts: seen.accounts });
   });
   if (result) return (
-    <section ref={section} className="formCard investForm" role="status" aria-label={`Result of the check with ${short}`}>
+    <section className="formCard investForm" role="status" aria-label={`Result of the check with ${short}`}>
       <h2>{result.title}</h2>
       <Compared accounts={result.accounts} short={short} />
       <p>{result.text}</p>
@@ -116,7 +114,7 @@ export function FundCheckForm({ accounts, short, surprise = false, onDone, onCan
     </section>
   );
   if (!seen) return (
-    <form ref={section} className="formCard investForm" onSubmit={compare} aria-label={`Check with ${short}`}>
+    <form className="formCard investForm" onSubmit={compare} aria-label={`Check with ${short}`}>
       <h2>{surprise ? `Surprise check with ${short}` : `Check with ${short}`}</h2>
       <p className="investHint">Type each balance exactly as {short}'s app reads now.</p>
       <fieldset disabled={busy} className="loanFields">
@@ -132,7 +130,7 @@ export function FundCheckForm({ accounts, short, surprise = false, onDone, onCan
     </form>
   );
   return (
-    <form ref={section} className="formCard investForm" onSubmit={settle} aria-label={`Check with ${short}`}>
+    <form className="formCard investForm" onSubmit={settle} aria-label={`Check with ${short}`}>
       <h2>{short} and the app differ</h2>
       <Compared accounts={seen.accounts} short={short} />
       {seen.accounts.filter((a) => a.recent?.length).map((a) => (

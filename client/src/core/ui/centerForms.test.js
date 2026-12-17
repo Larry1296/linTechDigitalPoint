@@ -38,3 +38,46 @@ it("keeps the field the form focused itself", async () => {
   expect(scrolled).toHaveBeenCalled();
   expect(document.activeElement.id).toBe("second");
 });
+
+it("brings a card that opens without a form into view", async () => {
+  window.dispatchEvent(new Event("pointerdown"));
+  open("<section class='formCard'><h2>Take money out</h2><input type='radio' name='account'></section>");
+  await settle();
+  expect(scrolled).toHaveBeenCalledTimes(1);
+});
+
+it("follows an open form to its next step, but not while someone types or scrolls away", async () => {
+  open("<form><h2>Check with CIC</h2><button>Compare</button></form>");
+  await settle();
+  const form = document.querySelector("form");
+  const press = () => form.querySelector("button").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  press();
+  form.querySelector("h2").textContent = "CIC and the app differ";
+  await settle();
+  expect(scrolled).toHaveBeenCalledTimes(1);
+  press();
+  window.dispatchEvent(new Event("wheel"));
+  form.querySelector("h2").textContent = "Another step";
+  await settle();
+  press();
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "5" }));
+  form.querySelector("h2").textContent = "And another";
+  await settle();
+  expect(scrolled).toHaveBeenCalledTimes(1);
+});
+
+it("shows what an answer adds to a form only when it is off the screen", async () => {
+  open("<form><h2>Take money out</h2><input type='radio'></form>");
+  await settle();
+  const form = document.querySelector("form");
+  const add = async (bottom) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: bottom - 40, bottom, height: 40 });
+    form.querySelector("input").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    form.insertAdjacentHTML("beforeend", "<label>Charge<input name='charge'></label>");
+    await settle();
+  };
+  await add(window.innerHeight - 50);
+  expect(scrolled).not.toHaveBeenCalled();
+  await add(window.innerHeight + 200);
+  expect(scrolled).toHaveBeenCalledTimes(1);
+});

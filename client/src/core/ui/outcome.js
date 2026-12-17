@@ -57,7 +57,7 @@ const live = () => pending && Date.now() - pending.at < WINDOW;
 const heading = (form) => form?.querySelector("h1, h2, h3, legend")?.textContent?.trim() || form?.getAttribute("aria-label") || "";
 
 function start(form) {
-  pending = { form, at: Date.now(), where: address() };
+  pending = { form, at: Date.now(), where: address(), title: heading(form) };
   inflight = 0;
   failed = false;
   clearTimeout(timer);
@@ -86,11 +86,12 @@ function overlay(icon, title, text) {
 }
 
 async function succeed(title, text) {
-  const { form, where } = pending;
+  const { form, where, title: step } = pending;
   pending = null;
   clearTimeout(timer);
   await overlay("success", title, text);
-  if (form?.isConnected) {
+  // A form that has moved on to its next step is still being filled in: it keeps its fields and its place on the screen.
+  if (form?.isConnected && heading(form) === step) {
     form.reset();
     form.dispatchEvent(new Event("outcome-reset"));
     goToPageRoot(form, where);

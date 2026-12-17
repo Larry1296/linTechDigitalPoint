@@ -25,6 +25,19 @@ it("covers the screen when a submitted form saves, then clears the form", async 
   expect(form.querySelector("input").value).toBe("");
 });
 
+it("leaves a form that moved on to its next step where it is", async () => {
+  window.scrollTo = vi.fn();
+  window.history.pushState({}, "", "/admin/investments");
+  submit();
+  mutationStarted("/api/v1/accounting/investments/4/fund-check/");
+  form.querySelector("h2").textContent = "CIC and the app differ";
+  mutationFinished(true);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(window.scrollTo).not.toHaveBeenCalled();
+  expect(form.querySelector("input").value).toBe("4200");
+  window.history.pushState({}, "", "/");
+});
+
 it("shows the page's own success message instead of a plain one", async () => {
   submit();
   mutationStarted("/api/v1/mpesa/transactions/");
