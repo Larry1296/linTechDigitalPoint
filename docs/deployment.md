@@ -165,7 +165,8 @@ monitor at it (DigitalOcean Uptime, or UptimeRobot, free) to get an email if the
 server's temporary space only until the page has saved them. YouTube often refuses servers in data centres ("Sign in to
 confirm you're not a bot"). The page then
 offers **Use this computer**: the same `media_worker.py`, run on the person's own computer, downloads through their own
-line. To make the server itself work, set one of these on it:
+line. It is set up once on each computer and starts with it; inside Windows (WSL) a shortcut in the Windows Startup folder
+starts Linux at sign-in and keeps it open, because Windows otherwise closes it with the last terminal. To make the server itself work, set one of these on it:
 
 - `YTDLP_COOKIES`: the path of a cookies.txt file (on Render, a Secret File such as `/etc/secrets/cookies.txt`). Use a
   YouTube account made for this only: YouTube may block an account used this way.

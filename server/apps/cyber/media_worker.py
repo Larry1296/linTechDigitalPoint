@@ -143,6 +143,8 @@ def plain(error):
     if "not a bot" in low or "http error 429" in low or "too many requests" in low:
         return ("YouTube is refusing this internet connection: it asks it to sign in. It does this to servers, not to ordinary home and shop lines. "
                 "Press “Use this computer” to download through your own line.")
+    if "failed to extract any player response" in low:
+        return "YouTube is refusing to answer from here. Try again in a moment, or press “Use this computer” to download through your own line."
     for words, said in (("private video", "This video is private."), ("confirm your age", "YouTube only shows this video to signed-in adults."),
                         ("members-only", "This video is only for the channel's paying members."), ("not available in your country", "This video is blocked in the server's country."),
                         ("copyright", "This video was taken down over copyright."), ("playlist does not exist", "This playlist does not exist or is private."),
@@ -515,16 +517,40 @@ class Desk(BaseHTTPRequestHandler):
         return {"kind": "fetch", "video": asked["video"], "format": asked["format"], **words(asked), "tracks": tracks}, []
 
 
+def with_windows():
+    """Inside Windows (WSL), Linux only runs while something in Windows uses it: it is not started when the person signs
+    in, and is closed again soon after the last terminal is. So a shortcut in Windows' own Startup folder, without a
+    window, starts it at sign-in and keeps it open. Returns whether that is in place."""
+    distro = os.environ.get("WSL_DISTRO_NAME")
+    if not distro:
+        return False
+    # The lock lets only one of them stay, however often this is set up.
+    held = f'-d "{distro}" --exec flock -n "{Path(__file__).resolve().parent / "awake.lock"}" sleep infinity'
+    quoted = held.replace("'", "''")
+    script = ("$ErrorActionPreference = 'Stop'; $at = Join-Path ([Environment]::GetFolderPath('Startup')) 'DukaFlow downloads.lnk'; "
+              "$link = (New-Object -ComObject WScript.Shell).CreateShortcut($at); $link.TargetPath = \"$env:SystemRoot\\System32\\conhost.exe\"; "
+              f"$link.Arguments = '--headless wsl.exe {quoted}'; $link.Save(); Start-Process $at")
+    shell = shutil.which("powershell.exe") or "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+    try:
+        subprocess.run([shell, "-NoProfile", "-Command", script], check=True, timeout=60, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        print("Windows did not let this start by itself. After Windows starts, open the Linux terminal and leave it open while downloading.")
+        return False
+    return True
+
+
 def always():
-    """Starts by itself from now on, each time this computer does (Linux with systemd)."""
+    """Starts by itself from now on, each time this computer does (Linux with systemd, also inside Windows)."""
     unit = Path.home() / ".config/systemd/user/dukaflow-downloads.service"
     unit.parent.mkdir(parents=True, exist_ok=True)
     unit.write_text(f"[Unit]\nDescription=DukaFlow downloads\n[Service]\nExecStart=\"{sys.executable}\" \"{Path(__file__).resolve()}\"\nRestart=on-failure\n"
                     "[Install]\nWantedBy=default.target\n")
     for command in (["daemon-reload"], ["enable", unit.name], ["restart", unit.name]):
         subprocess.run(["systemctl", "--user", *command], check=True)
+    windows = with_windows()
     print("Ready, and it will start by itself from now on. Go back to the downloads page.\n"
-          "To remove it: systemctl --user disable --now dukaflow-downloads")
+          "To remove it: systemctl --user disable --now dukaflow-downloads"
+          + (", and delete “DukaFlow downloads” from the Windows Startup folder (Windows+R, shell:startup)" if windows else ""))
 
 
 def serve():

@@ -161,3 +161,17 @@ it("on this computer three songs come in together, still numbered in order, and 
   expect(most).toBe(3);
   expect([...written].sort()).toEqual([1, 2, 3, 4].map((n) => `${n} Praise ${n} - Otile.mp3`));
 });
+
+it("a computer set up before is waited for and connects by itself, without the setup being asked again", { timeout: 20000 }, async () => {
+  localStorage.setItem("dukaflow.ownDownloads", "1");
+  let runs = false;
+  vi.stubGlobal("fetch", vi.fn(async () => {
+    if (!runs) throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify({ ready: true, version: 2 }));
+  }));
+  render(<MediaDownloadPage />);
+  expect(await screen.findByRole("heading", { name: "Connecting to this computer" })).toBeInTheDocument();
+  expect(screen.queryByText(/--always/)).not.toBeInTheDocument();
+  runs = true;
+  expect(await screen.findByText(/through this computer's own internet line/, {}, SOON)).toBeInTheDocument();
+});

@@ -15,7 +15,7 @@ async function ask(path, options) {
     answer = await fetch(OWN + path, options);
   } catch (err) {
     if (err?.name === "AbortError") throw err;
-    throw new Error("The downloads program on this computer is not answering. Start it again, then press “Use this computer”.", { cause: err });
+    throw new Error("The downloads program on this computer is not answering. This page connects to it again by itself as soon as it runs.", { cause: err });
   }
   if (!answer.ok) throw Object.assign(new Error((await answer.json().catch(() => ({}))).detail || "It did not work."), { status: answer.status });
   return answer;

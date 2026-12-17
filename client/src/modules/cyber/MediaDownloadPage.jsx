@@ -45,10 +45,33 @@ async function run(source, path, body, signal, onStatus) {
   }
 }
 
-// Downloading through this computer's own internet line: a small program to start, once.
+const LOOK_AGAIN = 3000;
+const LATE = 7; // times not found before saying more than "connecting": the computer may only just have started
+
+// Downloading through this computer's own internet line: a small program, set up once. Where it was set up before, the
+// page waits for it and connects by itself, and never asks for the setup again as if it was new.
 function ThisComputer({ on, old, refused, disabled, onUse, onStop }) {
   const [trying, setTrying] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [tries, setTries] = useState(0);
+  const known = !on && usesComputer();
+  const waiting = !on && !disabled && (known || missing);
+  const connect = useRef(onUse);
+  useEffect(() => { connect.current = onUse; });
+  useEffect(() => {
+    if (!waiting) return undefined;
+    let live = true;
+    let timer;
+    const look = async () => {
+      const ready = await computerReady();
+      if (!live) return;
+      if (ready) { setMissing(false); setTries(0); connect.current(ready); return; }
+      setTries((n) => n + 1);
+      timer = setTimeout(look, LOOK_AGAIN);
+    };
+    void look();
+    return () => { live = false; clearTimeout(timer); };
+  }, [waiting]);
   const program = new URL(apiUrl("/api/programs/dukaflow-downloads.py"), window.location.href).href;
   const command = `python3 -m venv ~/.dukaflow && ~/.dukaflow/bin/pip install -U "yt-dlp[default]" deno imageio-ffmpeg && curl -fsSL ${program} -o ~/.dukaflow/dukaflow-downloads.py && ~/.dukaflow/bin/python ~/.dukaflow/dukaflow-downloads.py --always`;
   const use = async () => {
@@ -64,16 +87,29 @@ function ThisComputer({ on, old, refused, disabled, onUse, onStop }) {
     <pre className="mediaCommand">{command}</pre>
     <div className="actionRow"><button type="button" className="secondary" onClick={() => void navigator.clipboard?.writeText(command)}>Copy</button></div>
   </section>}<p className="formNotice formNoticeSuccess mediaWhere" role="status">Downloading through this computer&apos;s own internet line. <button type="button" className="secondary" disabled={disabled} onClick={onStop}>Use the server instead</button></p></>;
+  const setup = <>
+    <pre className="mediaCommand">{command}</pre>
+    <div className="actionRow"><button type="button" className="secondary" onClick={() => void navigator.clipboard?.writeText(command)}>Copy</button></div>
+  </>;
+  if (known) return (
+    <section className="formCard" aria-label="Use this computer">
+      <h2>Connecting to this computer</h2>
+      <p role="status">{tries < LATE ? "The downloads program is already set up here. Waiting for it to start…"
+        : "The downloads program is set up here but has not started. On Windows, open the Linux (WSL) terminal once; this page then connects by itself."}</p>
+      {tries >= LATE && <details><summary>It still does not connect</summary>
+        <p>Run this in the terminal of this computer. It repairs the program and makes it start with the computer.</p>{setup}</details>}
+      <div className="actionRow"><button type="button" className="secondary" disabled={disabled} onClick={onStop}>Use the server instead</button></div>
+    </section>
+  );
   return (
     <section className="formCard" aria-label="Use this computer">
       <h2>{refused ? "YouTube refused our server" : "Download through this computer"}</h2>
       <p>YouTube often refuses servers, but not your own internet line. A small program on this computer does the downloading there with yt-dlp; this page works the same.</p>
       <div className="actionRow"><button type="button" disabled={disabled || trying} onClick={() => void use()}>{trying ? "Looking for it…" : "Use this computer"}</button></div>
       {missing && <>
-        <p><b>The program is not running here yet.</b> Copy this into the terminal of this computer, once (Linux or WSL). It then starts by itself whenever the computer does. Running it again later also brings the newest yt-dlp. If the browser asks to reach apps on this device, allow it.</p>
-        <pre className="mediaCommand">{command}</pre>
-        <div className="actionRow"><button type="button" className="secondary" onClick={() => void navigator.clipboard?.writeText(command)}>Copy</button></div>
-        <p className="muted">Then press “Use this computer” again.</p>
+        <p><b>The program is not running here yet.</b> Copy this into the terminal of this computer, once (Linux or WSL). It is done only once on each computer: from then on it starts by itself whenever the computer does. If the browser asks to reach apps on this device, allow it.</p>
+        {setup}
+        <p className="muted">This page connects by itself as soon as the program runs.</p>
       </>}
     </section>
   );
@@ -170,12 +206,6 @@ export function MediaDownloadPage() {
   const source = own ? COMPUTER : SERVER;
   const stop = useRef(null);
   const working = busy || Boolean(looking);
-  // A computer that did the downloading before does it again, when its program is running.
-  useEffect(() => {
-    let live = true;
-    if (usesComputer()) void computerReady().then((ready) => { if (live) setVersion(ready); });
-    return () => { live = false; };
-  }, []);
   const choose = (now) => { rememberComputer(now > 0); setVersion(now); setRefused(false); setProblems([]); setError(""); };
   // Leaving the page stops what is running; the browser asks first when the tab is being closed.
   useEffect(() => () => stop.current?.abort(), []);
@@ -216,6 +246,7 @@ export function MediaDownloadPage() {
       if (!turnedAway) setLinks("");
     } catch (err) {
       if (err.name !== "AbortError") setError(err.message);
+      if (own && !(await computerReady())) setVersion(0); // it stopped: the page waits for it again
     } finally {
       setLooking(null);
     }

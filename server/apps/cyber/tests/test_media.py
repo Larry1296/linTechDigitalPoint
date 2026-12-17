@@ -139,3 +139,16 @@ def test_a_long_recording_made_in_parts_sounds_exactly_like_one_made_whole(tmp_p
     sound = [subprocess.run([tool, "-loglevel", "error", "-i", str(path), "-f", "s16le", "-"], capture_output=True, check=True).stdout for path in (joined, whole)]
     assert len(sound[0]) > 19 * 48000 * 4 and sound[0] == sound[1]
     assert not list(folder.glob("part*.mp3"))
+
+
+def test_inside_windows_the_program_also_starts_with_windows(monkeypatch):
+    """2026-12-17, owner: set up once on a computer, not every time. Windows closes Linux with its last terminal."""
+    ran = []
+    monkeypatch.setattr(media_worker.subprocess, "run", lambda command, **options: ran.append(command))
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+    assert media_worker.with_windows() is False and not ran
+    monkeypatch.setenv("WSL_DISTRO_NAME", "Ubuntu")
+    assert media_worker.with_windows() is True
+    assert "GetFolderPath('Startup')" in ran[0][-1] and '-d "Ubuntu" --exec flock -n' in ran[0][-1]
+    monkeypatch.setattr(media_worker.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError()))
+    assert media_worker.with_windows() is False
