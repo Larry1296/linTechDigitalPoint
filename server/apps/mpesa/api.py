@@ -264,7 +264,11 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
             return Response(data)  # what each transaction earned is the owner's to see
         outlet_ids = {row.outlet_id for row in rows if row.transaction_type in ("CUSTOMER_DEPOSIT", "CUSTOMER_WITHDRAWAL", "AIRTIME_SALE")}
         results = earned(*learn(outlet_ids)) if outlet_ids else {}
+        from .topup_cost import costs
+        paid = costs([row.pk for row in rows if row.transaction_type == "FLOAT_TOPUP"])
         for item in data:
+            if item["transaction_type"] == "FLOAT_TOPUP":
+                item["transaction_cost"] = paid.get(item["id"])  # what buying the float cost on top of it
             value, source = results.get(item["id"], (None, None))
             item["commission_earned"], item["commission_source"] = value, source
         return Response(data)
@@ -282,7 +286,7 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
         entry, created = post_transaction(session=session, transaction_type=request.data.get("transaction_type"), transaction_amount=request.data.get("amount"), user=request.user, idempotency_key=request.data.get("idempotency_key"), provider_reference=request.data.get("provider_reference"), customer_reference=request.data.get("customer_reference", ""), notes=request.data.get("notes", ""), cash_delta=request.data.get("cash_delta"), float_delta=request.data.get("float_delta"),
             customer_name=request.data.get("customer_name", ""), customer_phone=request.data.get("customer_phone", ""), customer_id_number=request.data.get("customer_id_number", ""), paid_by=request.data.get("paid_by", ""),
             commission_balance=request.data.get("commission_balance"), return_from=request.data.get("return_from", ""),
-            already_in_float=request.data.get("already_in_float", False))
+            already_in_float=request.data.get("already_in_float", False), transaction_cost=request.data.get("transaction_cost"))
         return Response(self.get_serializer(entry).data, status=201 if created else 200)
 
     @action(detail=False, methods=["get"], url_path="commission-advice")
@@ -315,7 +319,7 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
         entry = correct_transaction(original=self.get_object(), user=request.user, key=str(data.get("idempotency_key") or ""), reason=str(data.get("reason") or ""),
                                     amount=data.get("amount"), customer_phone=data.get("customer_phone"), customer_id_number=data.get("customer_id_number"),
                                     provider_reference=data.get("provider_reference"), paid_by=data.get("paid_by"),
-                                    commission_balance=data.get("commission_balance"))
+                                    commission_balance=data.get("commission_balance"), transaction_cost=data.get("transaction_cost"))
         return Response(self.get_serializer(entry).data, status=201)
 
     @action(detail=True, methods=["post"])

@@ -36,7 +36,7 @@ import { PartBooks } from "../admin/PartBooks";
 import { CashCounter, countFrom, countPayload, countTotal, emptyCount } from "./CashCounter";
 import { OpeningCheck, emptyOpening, openingGaps } from "./OpeningCheck";
 import { useLiveRefresh } from "../../core/data/liveRefresh";
-import { sourceChoices } from "./topUp";
+import { sourceChoices, USUAL_TOPUP_COST } from "./topUp";
 import { MoneyCheckForm, MoneyChecks, shiftState, when } from "./MoneyCheck";
 
 const figure = (value) => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -400,14 +400,15 @@ export function MpesaDashboardPage() {
     const values = await askForm({
       title: topUp ? "Record float top-up" : "Record cash rebalance",
       text: topUp
-        ? "Electronic float added to the agent line. Say where the money came from: the agency's own drawer cash turned into float lowers its cash; another part's money, such as the shop's, is lent to the agency and owed back to it until you return it; money from outside the business is the owner's money put in. If the shop's money went onto the line before it was recorded and is already in the float, say so: the float stays as it is and only whose money it is gets recorded."
+        ? "Electronic float added to the agent line. The transaction cost leaves the same place on top of the float: 20,000 of float with a cost of 50 takes 20,050 out of the drawer. It is recorded as a cost of the agency. Say where the money came from: the agency's own drawer cash turned into float lowers its cash; another part's money, such as the shop's, is lent to the agency and owed back to it until you return it; money from outside the business is the owner's money put in. If the shop's money went onto the line before it was recorded and is already in the float, say so: the float stays as it is and only whose money it is gets recorded."
         : "Cash brought into the agency drawer. Say where it came from: another part's money, such as the shop's, is lent to the agency and owed back to it until you return it; money from outside the business is the owner's money put in.",
       confirmButtonText: "Record transaction",
       fields: [
         { name: "source", label: "Paid from", type: "select", required: true,
           options: sourceChoices(dashboard.sources, amount, { withDrawer: topUp }) },
         { name: "amount", label: topUp ? "Float bought" : "Cash received", type: "number", required: true },
-        ...(topUp ? [{ name: "already", label: "Is this money already in the float?", type: "select", value: "NO",
+        ...(topUp ? [{ name: "cost", label: "Transaction cost, on top of the float", type: "number", value: USUAL_TOPUP_COST, placeholder: "Empty when it was free" },
+          { name: "already", label: "Is this money already in the float?", type: "select", value: "NO",
           options: [["NO", "No, it goes onto the agent line now"], ["YES", "Yes, it is already in the float that was counted"]] }] : []),
         { name: "reference", label: "Reference, e.g. the M-Pesa code" },
         { name: "notes", label: "Notes", placeholder: topUp ? "e.g. bought from the bank agent" : "e.g. brought from the shop" },
@@ -420,6 +421,7 @@ export function MpesaDashboardPage() {
         transaction_type: type,
         amount: values.amount,
         paid_by: values.source,
+        transaction_cost: topUp ? values.cost : undefined,
         already_in_float: topUp && values.already === "YES",
         provider_reference: values.reference || undefined,
         notes: values.notes,
@@ -689,7 +691,8 @@ export function MpesaDashboardPage() {
                   {entry.provider_reference || entry.internal_reference}
                 </span>
                 <span>{entry.transaction_type === "PART_RETURN" ? "MONEY RETURNED" : entry.transaction_type.replaceAll("_", " ")}</span>
-                <span>{businessCurrency()} {figure(entry.amount)}</span>
+                <span>{businessCurrency()} {figure(entry.amount)}
+                  {Number(entry.transaction_cost) > 0 && <small className="muted"> + {figure(entry.transaction_cost)} transaction cost</small>}</span>
                 <span>{signedFigure(entry.cash_delta)}</span>
                 <span>{signedFigure(entry.float_delta)}</span>
                 {!employee && <span title={entry.commission_source === "learned" ? "Worked out by the app from earlier readings" : undefined}>{earnedLabel(entry)}</span>}

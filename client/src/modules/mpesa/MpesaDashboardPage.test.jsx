@@ -274,3 +274,18 @@ it("asks for the day's shift to be closed once 11 pm has passed, before anything
   expect(alert).toHaveTextContent("This shift ended at 11 pm on Monday");
   expect(alert).toHaveTextContent("Nothing more can be recorded on it");
 });
+
+it("a float top-up asks for its transaction cost, 50 unless changed, and the list shows it", async () => {
+  api.getMpesaDashboard.mockResolvedValue({ ...dashboard, session: { id: 5, outlet: 1, opening_cash: "23975", opening_float: "8772" },
+    cash: "23975.00", float: "8772.00", in_operation: { total: 32747, opening: 32747 } });
+  api.getMpesaTransactions.mockResolvedValue([{ id: 9, session: 5, transaction_type: "FLOAT_TOPUP", amount: "20000.00", cash_delta: "-20000.00",
+    float_delta: "20000.00", transaction_cost: "50.00", internal_reference: "MPA-9", occurred_at: "2026-12-17T07:00:00Z" }]);
+  api.postMpesaTransaction.mockResolvedValue({});
+  alerts.askForm.mockResolvedValue({ source: "DRAWER", amount: "20000", cost: "100", already: "NO", reference: "", notes: "" });
+  render(<MpesaDashboardPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Float top-up" }));
+  await waitFor(() => expect(api.postMpesaTransaction).toHaveBeenCalledWith(expect.objectContaining({
+    transaction_type: "FLOAT_TOPUP", amount: "20000", paid_by: "DRAWER", transaction_cost: "100" })));
+  expect(alerts.askForm.mock.lastCall[0].fields.find((field) => field.name === "cost")).toMatchObject({ value: "50", type: "number" });
+  expect(await screen.findByText(/\+ 50(\.00)? transaction cost/)).toBeInTheDocument();
+});

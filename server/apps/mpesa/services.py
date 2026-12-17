@@ -313,8 +313,9 @@ def record_commission_balance(*, session, user, value):
 @transaction.atomic
 def post_transaction(*, session, transaction_type, transaction_amount, user, idempotency_key, provider_reference=None, customer_reference="", notes="", cash_delta=None, float_delta=None,
                      customer_name="", customer_phone="", customer_id_number="", paid_by="", commission_balance=None, return_from="", already_in_float=False,
-                     occurred_at=None):
-    """``occurred_at``: when it happened, within the shift (now when not given)."""
+                     occurred_at=None, transaction_cost=None):
+    """``occurred_at``: when it happened, within the shift (now when not given). ``transaction_cost``: what buying the
+    float cost on top of a float top-up, out of the same source (topup_cost.py)."""
     lock_business()
     if not idempotency_key:
         raise ValidationError("An idempotency key is required.")
@@ -333,6 +334,8 @@ def post_transaction(*, session, transaction_type, transaction_amount, user, ide
         # Bringing float or cash into the agency moves the business's money between its places: the owner's to do.
         raise ValidationError("Only the business owner tops up the float, brings in cash or returns another part's money. Ask them to record it.")
     value = amount(transaction_amount)
+    from . import topup_cost
+    cost = topup_cost.parse(transaction_cost) if transaction_type == "FLOAT_TOPUP" else Decimal("0")
     customer = customer_details(transaction_type, customer_name, customer_phone, customer_id_number)
     provider_reference = (provider_reference or "").strip().upper() or None
     commission_balance = commission_reading(transaction_type, commission_balance)
@@ -356,11 +359,11 @@ def post_transaction(*, session, transaction_type, transaction_amount, user, ide
         paid_by = "OUTSIDE"  # recorded before the source was asked
     if paid_by in PART_SOURCES and transaction_type in {"FLOAT_TOPUP", "CASH_REBALANCE"}:
         available = _source_available(paid_by)
-        if value > available:
+        if value + cost > available:
             label = next((row["label"] for row in agency_sources() if row["value"] == paid_by), paid_by)
             if is_employee(user):  # the other parts' money is the owner's to see
                 raise ValidationError(f"{label} does not have that much. Choose another source, or ask the business owner.")
-            raise ValidationError(f"{label} is only {available:,.2f}, less than {value:,.2f}. Choose another source, or record the money that came in first.")
+            raise ValidationError(f"{label} is only {available:,.2f}, less than {value + cost:,.2f}{' with the transaction cost' if cost else ''}. Choose another source, or record the money that came in first.")
     cash_effect, float_effect = deltas(transaction_type, value, cash_delta=cash_delta, float_delta=float_delta, privileged=privileged, paid_by=paid_by,
                                        return_from=str(return_from or "").upper(), already_in=already_in_float is True or str(already_in_float).lower() == "true")
     when = timezone.now() if occurred_at is None else occurred_at
@@ -371,6 +374,8 @@ def post_transaction(*, session, transaction_type, transaction_amount, user, ide
         side, has = ("cash", current_cash) if cash_effect else ("float", current_float)
         raise ValidationError(f"The agency's {side} is only {has:,.2f}, less than {value:,.2f}. Return less now, or return it from the "
                               f"{'float' if side == 'cash' else 'cash'}.")
+    if cost and paid_by == "DRAWER" and current_cash + cash_effect - cost < 0:
+        raise ValidationError(f"The agency's cash is only {current_cash:,.2f}, less than the {value:,.2f} top-up and its {cost:,.2f} transaction cost.")
     if current_cash + cash_effect < 0:
         raise ValidationError("Insufficient physical cash for this operation.")
     if current_float + float_effect < 0 or (transaction_type == "AIRTIME_SALE" and current_float < value):
@@ -419,6 +424,7 @@ def post_transaction(*, session, transaction_type, transaction_amount, user, ide
              key=f"agency-source:{entry.pk}", user=user, occurred_at=entry.occurred_at, branch=session.outlet.store)
     action = {"CUSTOMER_DEPOSIT": "MPESA_DEPOSIT_POSTED", "CUSTOMER_WITHDRAWAL": "MPESA_WITHDRAWAL_POSTED", "FLOAT_TOPUP": "MPESA_FLOAT_TOPUP", "ADJUSTMENT": "MPESA_ADJUSTMENT", "INVESTMENT": "MPESA_INVESTMENT_TRANSFER", "COMMISSION": "MPESA_COMMISSION_RECEIVED", "AIRTIME_SALE": "MPESA_AIRTIME_SOLD", "PART_RETURN": "MPESA_PART_RETURN", "EXPENSE": "MPESA_EXPENSE_PAID"}.get(transaction_type, "MPESA_REBALANCE")
     audit(action, entry, user, after={"amount": str(value), "cash": str(current_cash + cash_effect), "float": str(current_float + float_effect)})
+    topup_cost.record(entry, cost, user)
     return entry, True
 
 
@@ -445,7 +451,7 @@ def add_provider_reference(*, entry, reference, user):
 
 
 @transaction.atomic
-def reverse_transaction(*, original, user, idempotency_key, reason, allow_investment=False, allow_commission=False, allow_expense=False):
+def reverse_transaction(*, original, user, idempotency_key, reason, allow_investment=False, allow_commission=False, allow_expense=False, allow_cost=False):
     lock_business()
     if not reason.strip():
         raise ValidationError("A reversal reason is required.")
@@ -461,6 +467,9 @@ def reverse_transaction(*, original, user, idempotency_key, reason, allow_invest
         raise ValidationError("This float came out of an investment. Undo it on the Investments page, so the account stays right too.")
     if original.transaction_type == "EXPENSE" and not allow_expense:
         raise ValidationError("A cost paid from the agency is corrected on the Expenses page, by cancelling the expense.")
+    from . import topup_cost
+    if original.idempotency_key.startswith(topup_cost.BROUGHT_IN) and not allow_cost:
+        raise ValidationError("This cash paid the transaction cost of a float top-up. Correct or reverse the top-up itself, and this follows it.")
     if original.transaction_type == "COMMISSION" and not allow_commission:
         raise ValidationError("Commission is corrected on the Commission page, so the agency's income stays right.")
     session = MpesaSession.objects.select_for_update().get(pk=original.session_id)
@@ -469,6 +478,8 @@ def reverse_transaction(*, original, user, idempotency_key, reason, allow_invest
     # An employee cancels only what they recorded themselves, while the shift is open.
     if not (is_business_manager(user) or is_employee(user) and original.performed_by_id == user.id):
         raise ValidationError("Manager or Owner permission is required to reverse an M-Pesa agency transaction.")
+    if original.transaction_type == "FLOAT_TOPUP":
+        topup_cost.undo(original, user, reason)
     current_cash, current_float = session_balances(session)
     if current_cash - original.cash_delta < 0 or current_float - original.float_delta < 0:
         raise ValidationError("The reversal would create a negative operational balance.")
@@ -496,7 +507,7 @@ def reverse_transaction(*, original, user, idempotency_key, reason, allow_invest
 
 @transaction.atomic
 def correct_transaction(*, original, user, key, reason, amount, customer_phone=None, customer_id_number=None, provider_reference=None, paid_by=None,
-                        commission_balance=None):
+                        commission_balance=None, transaction_cost=None):
     """Fixes a mistake in a recorded transaction (amount, customer details, transaction ID) in one step: the wrong
     entry is reversed and the right one recorded, linked to it. Nothing is overwritten, so cash, float, the books and
     the monthly report all show what happened and why. Managers and owners, while the shift is open."""
@@ -514,6 +525,8 @@ def correct_transaction(*, original, user, key, reason, amount, customer_phone=N
     code = (original.provider_reference if provider_reference is None else str(provider_reference or "").strip().upper()) or None
     phone = original.customer_phone if customer_phone is None else customer_phone
     id_number = original.customer_id_number if customer_id_number is None else customer_id_number
+    from . import topup_cost
+    cost = topup_cost.costs([original.pk]).get(original.pk) if transaction_cost is None else transaction_cost
     reverse_transaction(original=original, user=user, idempotency_key=f"{key}-reversal", reason=f"Corrected: {reason.strip()}")
     if code and code == original.provider_reference:
         # The transaction ID belongs to the corrected entry now; the reversed one keeps it in its notes and the audit log.
@@ -523,7 +536,7 @@ def correct_transaction(*, original, user, key, reason, amount, customer_phone=N
                                     idempotency_key=f"{key}-corrected", provider_reference=code, customer_name=original.customer_name,
                                     customer_phone=phone, customer_id_number=id_number, paid_by=paid_by or original.paid_by or ("DRAWER" if original.transaction_type == "FLOAT_TOPUP" else "OUTSIDE" if original.transaction_type == "CASH_REBALANCE" else ""),
                                     commission_balance=original.commission_balance if commission_balance is None else commission_balance,
-                                    notes=f"Correction of {original.internal_reference}: {reason.strip()}")
+                                    transaction_cost=cost, notes=f"Correction of {original.internal_reference}: {reason.strip()}")
     MpesaTransaction.objects.filter(pk=corrected.pk).update(corrects=original)
     corrected.refresh_from_db()
     audit("MPESA_TRANSACTION_CORRECTED", corrected, user, before={"reference": original.internal_reference, "amount": str(original.amount),

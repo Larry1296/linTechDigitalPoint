@@ -47,6 +47,8 @@ export function CorrectTransaction({ entry, onDone, employee = false }) {
         {deposit && <label>ID number (optional)<TextBox name="customer_id_number" defaultValue={entry.customer_id_number} /></label>}
         {airtime && <label>Sent to (optional)<input name="customer_phone" type="tel" defaultValue={localPhone(entry.customer_phone)} /></label>}
         {airtime && <label>Paid by<select name="paid_by" defaultValue={entry.paid_by}>{AIRTIME_PAID_BY.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}
+        {topUp && <label>Transaction cost ({businessCurrency()}, on top of the float)<input name="transaction_cost" type="number" inputMode="decimal" min="0" step="0.01"
+          defaultValue={entry.transaction_cost == null ? "" : Number(entry.transaction_cost)} placeholder="Empty when it was free" /></label>}
         {topUp && <label>Money from<select name="paid_by" defaultValue={entry.paid_by || "DRAWER"}>{[...TOPUP_SOURCES, ...(entry.paid_by && !TOPUP_SOURCES.some(([id]) => id === entry.paid_by)
           ? [[entry.paid_by, `Same as before: ${entry.paid_by.replace(":", "'s money, ").toLowerCase()}`]] : [])].map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
         {!employee && (deposit || airtime || entry.transaction_type === "CUSTOMER_WITHDRAWAL") && <label>Commission balance after (optional)

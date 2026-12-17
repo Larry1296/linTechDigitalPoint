@@ -111,7 +111,8 @@ export function PastShifts() {
                   <div key={entry.id} role="row">
                     <span role="rowheader">{clock(entry.occurred_at)}</span>
                     <span role="cell">{entry.transaction_type === "PART_RETURN" ? "money returned" : entry.transaction_type.replaceAll("_", " ").toLowerCase()}</span>
-                    <span role="cell">{businessCurrency()} {figure(entry.amount)}</span>
+                    <span role="cell">{businessCurrency()} {figure(entry.amount)}
+                      {Number(entry.transaction_cost) > 0 && <small className="muted"> + {figure(entry.transaction_cost)} transaction cost</small>}</span>
                     <span role="cell">{signed(entry.cash_delta)}</span>
                     <span role="cell">{signed(entry.float_delta)}</span>
                     <span role="cell">{entry.provider_reference || entry.internal_reference}</span>

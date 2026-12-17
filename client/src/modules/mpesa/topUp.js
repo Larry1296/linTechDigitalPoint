@@ -6,6 +6,9 @@ export const TOPUP_SOURCES = [
   ["OUTSIDE", "Outside the business (owner's pocket, a loan)"],
 ];
 
+// Buying float usually costs this much on top of it (sometimes 100): filled in, and changed or cleared when it was different.
+export const USUAL_TOPUP_COST = "50";
+
 // The choices for a float top-up (with the agency's own drawer cash) or a cash rebalance (without it), with each other
 // part's money and how much it has now.
 export function sourceChoices(sources, amount, { withDrawer }) {

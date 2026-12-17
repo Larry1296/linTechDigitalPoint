@@ -191,6 +191,8 @@ def cancel_expense(*, expense, user, reason):
     if withdrawal:
         undo(movement=withdrawal, user=user, reason=f"The expense it paid was cancelled: {reason}")
     put_back(expense, user, reason)
+    from apps.mpesa.topup_cost import send_back
+    send_back(expense, user, reason)
     return expense
 
 
