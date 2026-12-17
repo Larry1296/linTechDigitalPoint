@@ -196,8 +196,9 @@ class MoveInput(serializers.Serializer):
     reference = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     note = serializers.CharField(required=False, allow_blank=True, default="")
     session_id = serializers.IntegerField(required=False, allow_null=True)
-    # Money taken out: STANDARD (to the bank, free) or INSTANT, with its charge (100 when not given).
-    speed = serializers.ChoiceField(choices=["", "STANDARD", "INSTANT"], required=False, default="")
+    # Money taken out: STANDARD (to the bank, free), PHONE (standard, to the mobile phone) or INSTANT, the last two with
+    # their charge (CIC's 13 and 100 when not given).
+    speed = serializers.ChoiceField(choices=["", "STANDARD", "PHONE", "INSTANT"], required=False, default="")
     charge = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0"), required=False, allow_null=True)
     # Money put in: the amount includes everything sold and not invested yet (the business's money), whichever account.
     with_business = serializers.BooleanField(required=False, default=False)

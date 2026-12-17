@@ -20,6 +20,13 @@ const answersFor = (account, left, short) => left < 0
   : [["SOLD", `It is the business's money from the drawer, till or bank${isOwn(account) ? ", taken by me" : ""}`],
     ["MINE", isOwn(account) ? "It is my own money, put in" : "It is my own money, put into the business"]];
 
+// The fund's charge for money sent to the phone, when that is exactly what is missing: [how many withdrawals, words].
+function phoneCharge(account, left, short) {
+  const each = cents(account.phone?.charge), sent = account.phone?.sent || [], count = each ? -left / each : 0;
+  if (!(count >= 1 && Number.isInteger(count) && count <= sent.length)) return null;
+  return `${short}'s ${money(account.phone.charge)} charge for sending ${sent.slice(0, count).map((m) => `${money(m.amount)} (${day(m.occurred_on)})`).join(" and ")} straight to the phone`;
+}
+
 // Each account's balance at the fund beside the app's.
 function Compared({ accounts, short }) {
   return (
@@ -83,13 +90,15 @@ export function FundCheckForm({ accounts, short, surprise = false, onDone, onCan
   for (const a of seen?.accounts || []) left[a.investment] = cents(a.left);
   if (moved) for (const m of seen?.moves || []) { left[m.from] += cents(m.amount); left[m.to] -= cents(m.amount); }
   const asked = seen && moved !== null ? seen.accounts.filter((a) => left[a.investment]) : [];
-  const explained = !seen?.explain || explanation.trim().length >= 15;
+  // The charge for money sent to the phone explains itself.
+  const known = asked.length > 0 && !(moved && seen.moves.length) && asked.every((a) => answers[a.investment] === "PHONE");
+  const explained = known || !seen?.explain || explanation.trim().length >= 15;
   const ready = explained && moved !== null && asked.every((a) => answers[a.investment]);
   const settle = (event) => {
     event.preventDefault();
     void run(async () => {
       await save(seen, { explanation, moved, answers: Object.fromEntries(asked.map((a) => [a.investment, answers[a.investment]])), occurred_on: on });
-      setResult({ title: `The app now matches ${short}`, text: "The difference is recorded with your explanation, and the check is saved.",
+      setResult({ title: `The app now matches ${short}`, text: known ? "The charge is recorded with its withdrawal, and the check is saved." : "The difference is recorded with your explanation, and the check is saved.",
         accounts: seen.accounts.map((a) => ({ ...a, recorded: a.shown, gap: 0, was: a.gap })) });
     });
   };
@@ -141,14 +150,14 @@ export function FundCheckForm({ accounts, short, surprise = false, onDone, onCan
           {asked.map((a) => (
             <fieldset key={`${a.investment}-${moved}`} className="investWhose">
               <legend>{a.name}: {short} has {money(Math.abs(left[a.investment]) / 100)} {left[a.investment] < 0 ? "less" : "more"}. What was it?</legend>
-              {answersFor(a, left[a.investment], short).map(([value, label]) => (
+              {[...(phoneCharge(a, left[a.investment], short) ? [["PHONE", phoneCharge(a, left[a.investment], short)]] : []), ...answersFor(a, left[a.investment], short)].map(([value, label]) => (
                 <label key={value}><input type="radio" name={`answer-${a.investment}`} checked={answers[a.investment] === value}
                   onChange={() => setAnswers({ ...answers, [a.investment]: value })} /> {label}</label>))}
             </fieldset>))}
           <FormField label="Date it happened" type="date" max={today()} value={on} onChange={(event) => setOn(event.target.value || today())} required />
         </fieldset>
       )}
-      {seen.explain && <fieldset disabled={busy} className="loanFields">
+      {seen.explain && !known && <fieldset disabled={busy} className="loanFields">
         <FormField label="Explain the difference">
           <textarea value={explanation} onChange={(event) => setExplanation(event.target.value)} rows={3} minLength={15} maxLength={500} required
             placeholder="What happened to the money, when and why" />
@@ -157,7 +166,7 @@ export function FundCheckForm({ accounts, short, surprise = false, onDone, onCan
       <div className="actionRow">
         {!seen.warning && <button disabled={busy || !ready}>Make the app match {short}</button>}
         <button type="button" className="secondary" disabled={busy} onClick={() => setSeen(null)}>Change the balances</button>
-        <button type="button" className="linkButton" disabled={busy || !explained} onClick={leave}>Leave it for now</button>
+        <button type="button" className="linkButton" disabled={busy || known || !explained} onClick={leave}>Leave it for now</button>
         <button type="button" className="linkButton" onClick={onCancel}>Cancel</button>
       </div>
       <FormError title="Could not record it." message={error} />

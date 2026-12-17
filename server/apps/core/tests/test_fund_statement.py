@@ -149,3 +149,20 @@ def test_cics_november_line_before_tax_tax_and_added_each_to_the_cent(owned):
     _move(own, "INTEREST", "1542.54", date(2026, 11, 30), "nov", gross=D("1814.76"))
     november = estimate_for([own], today=date(2026, 11, 30), since=date(2026, 10, 31))
     assert (november["gross"], november["tax"], november["net"]) == (D("1814.76"), D("272.21"), D("1542.54"))
+
+
+def test_money_sent_to_the_phone_matches_the_statement_with_its_charge_apart_or_in_one_line(owned):
+    from apps.accounting import fund_statement
+    owner, own = owned
+    _move(own, "DEPOSIT", "50000", date(2026, 11, 30), "opening")
+    plain = _move(own, "WITHDRAWAL", "10000", date(2026, 12, 2), "plain")
+    phone = _move(own, "WITHDRAWAL", "5000", date(2026, 12, 3), "phone", speed="PHONE")
+    charge = _move(own, "WITHDRAWAL", "13", date(2026, 12, 3), "phone:charge", charge_of=phone)
+    rows = [_line("30", date(2026, 12, 2), "WITHDRAWAL", "10000"), _line("31", date(2026, 12, 2), "WITHDRAWAL", "13"),
+            _line("40", date(2026, 12, 4), "WITHDRAWAL", "5013")]
+    found = fund_statement.plan(own, rows, date(2026, 12, 1), date(2026, 12, 31))
+    assert [(m.pk, l["no"]) for m, l in found["redate"]] == [(plain.pk, "30"), (phone.pk, "40"), (charge.pk, "40")]
+    assert found["left_lines"] == [] and found["left_records"] == []
+    fund_statement.apply(found, user=owner, key="dec")
+    plain.refresh_from_db()
+    assert plain.speed == "PHONE" and plain.charges.get().amount == D("13")

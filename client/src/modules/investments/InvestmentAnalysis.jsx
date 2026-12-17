@@ -4,7 +4,8 @@ import { ColumnChart, LineChart, SERIES } from "../../components/charts/Charts";
 
 // The whole picture of the investments, all funds together: what is in them day by day and how much of it is interest,
 // the interest earned each month (confirmed by a statement or still an estimate) with the money that earned it, and
-// money taken out by how it was paid: standard (to the bank, free) or instant (for a charge that leaves the fund too).
+// money taken out by how it was paid: standard to the bank (free), standard to the phone, or instant (each for a charge
+// that leaves the fund too).
 // Worked out from the day-by-day figures and the history the page already has.
 
 const money = (value) => `${businessCurrency()} ${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
@@ -39,7 +40,7 @@ export function combinedDays(investments) {
 }
 
 // Month by month, oldest first: the interest earned, what earned it (the average in the funds that month), the rate,
-// the money put in and taken out, the instant charges, and whether a statement has confirmed the month's interest.
+// the money put in and taken out, the withdrawal charges, and whether a statement has confirmed the month's interest.
 export function monthly(investments, days) {
   const months = new Map();
   const month = (key) => {
@@ -58,8 +59,9 @@ export function monthly(investments, days) {
     const row = months.get(String(m.occurred_on).slice(0, 7));
     if (!row) continue;
     if (m.kind === "DEPOSIT") row.putIn += Number(m.amount);
-    else if (m.kind === "WITHDRAWAL" && isCharge(m)) row.charges += Number(m.amount);
+    else if (isCharge(m)) row.charges += Number(m.amount);
     else if (m.kind === "WITHDRAWAL") row.takenOut += Number(m.amount);
+    else if (m.kind === "FEE" && !m.statement_balance) row.charges += Number(m.amount);  // a charge found by a check
     else row.confirmed = true;  // interest or fees from a statement
   }
   return [...months.values()].map((row) => {
@@ -74,19 +76,21 @@ export function monthly(investments, days) {
 export function withdrawals(investments) {
   const all = investments.flatMap((i) => i.movements || []).filter(live);
   const out = all.filter((m) => m.kind === "WITHDRAWAL" && !isCharge(m));
-  const charges = all.filter((m) => m.kind === "WITHDRAWAL" && isCharge(m));
+  const charges = all.filter(isCharge);  // in the business's account a charge is a fee, its cost
   const sum = (rows) => round(rows.reduce((total, m) => total + Number(m.amount), 0));
   const instant = out.filter((m) => m.speed === "INSTANT");
+  const phone = out.filter((m) => m.speed === "PHONE");
+  const chargesOf = (rows) => { const ids = new Set(rows.map((m) => m.id)); return sum(charges.filter((c) => ids.has(c.charge_of))); };
   const standard = out.filter((m) => m.speed === "STANDARD");
   const unknown = out.filter((m) => !m.speed);
   const byMonth = new Map();
   for (const m of out) {
     const key = String(m.occurred_on).slice(0, 7);
-    const row = byMonth.get(key) || { month: key, instant: 0, standard: 0, unknown: 0 };
-    row[m.speed === "INSTANT" ? "instant" : m.speed === "STANDARD" ? "standard" : "unknown"] += Number(m.amount);
+    const row = byMonth.get(key) || { month: key, instant: 0, phone: 0, standard: 0, unknown: 0 };
+    row[{ INSTANT: "instant", PHONE: "phone", STANDARD: "standard" }[m.speed] || "unknown"] += Number(m.amount);
     byMonth.set(key, row);
   }
-  return { instant: { count: instant.length, amount: sum(instant) }, standard: { count: standard.length, amount: sum(standard) },
+  return { instant: { count: instant.length, amount: sum(instant), charges: chargesOf(instant) }, phone: { count: phone.length, amount: sum(phone), charges: chargesOf(phone) }, standard: { count: standard.length, amount: sum(standard) },
     unknown: { count: unknown.length, amount: sum(unknown) }, charges: { count: charges.length, amount: sum(charges) },
     months: [...byMonth.values()].sort((a, b) => (a.month < b.month ? -1 : 1)) };
 }
@@ -148,8 +152,8 @@ export function InvestmentAnalysis({ investments, earningYear }) {
             <small>{thisMonth.confirmed ? "Confirmed by the statement" : "Estimate until the statement"}</small></article>)}
         {best && <article><span>Best month</span><strong>{money(best.interest)}</strong>
           <small>{monthName(best.month)}, on {money(Math.round(best.average))}</small></article>}
-        <article><span>Instant charges</span><strong>{money(out.charges.amount)}</strong>
-          <small>{out.charges.count} instant withdrawal{out.charges.count === 1 ? "" : "s"}; standard is free</small></article>
+        <article><span>Withdrawal charges</span><strong>{money(out.charges.amount)}</strong>
+          <small>{out.charges.count} charged withdrawal{out.charges.count === 1 ? "" : "s"}; standard to the bank is free</small></article>
         {earningYear > 0 && <article><span>In a year from now</span><strong>{money(now.value + earningYear)}</strong>
           <small>+ {money(Math.round(earningYear))} interest if nothing moves</small></article>}
       </div>
@@ -165,17 +169,18 @@ export function InvestmentAnalysis({ investments, earningYear }) {
           note={`After tax.${thisMonth && !thisMonth.confirmed ? " This month is an estimate so far." : ""}`}
           series={[{ key: "interest", label: "Interest", color: SERIES[2] }]} />
         {out.months.length > 0 && <ColumnChart title="Money taken out each month, by how" points={out.months} label={monthLabel} format={money}
-          note="Instant costs a charge; standard is free."
-          series={[{ key: "standard", label: "Standard (free)" }, { key: "instant", label: "Instant (charged)", color: SERIES[3] },
+          note="Standard to the bank is free; to the phone and instant cost a charge."
+          series={[{ key: "standard", label: "To the bank (free)" }, ...(out.phone.count ? [{ key: "phone", label: "To the phone (charged)", color: SERIES[1] }] : []), { key: "instant", label: "Instant (charged)", color: SERIES[3] },
             ...(out.unknown.count ? [{ key: "unknown", label: "Not said", color: SERIES[4] }] : [])]} />}
       <div className="chartCard investWithdrawals investWide">
           <h3>Money taken out</h3>
           <ul>
-            <li><b>Instant:</b> {out.instant.count} time{out.instant.count === 1 ? "" : "s"}, {money(out.instant.amount)}, plus {money(out.charges.amount)} in charges</li>
+            <li><b>Instant:</b> {out.instant.count} time{out.instant.count === 1 ? "" : "s"}, {money(out.instant.amount)}, plus {money(out.instant.charges)} in charges</li>
+            {out.phone.count > 0 && <li><b>Standard (to the phone):</b> {out.phone.count} time{out.phone.count === 1 ? "" : "s"}, {money(out.phone.amount)}, plus {money(out.phone.charges)} in charges</li>}
             <li><b>Standard (to the bank):</b> {out.standard.count} time{out.standard.count === 1 ? "" : "s"}, {money(out.standard.amount)}, no charges</li>
             {out.unknown.count > 0 && <li><b>Not said:</b> {out.unknown.count} time{out.unknown.count === 1 ? "" : "s"}, {money(out.unknown.amount)} (before the choice)</li>}
           </ul>
-          {out.charges.amount > 0 && <p className="muted">Standard would have saved {money(out.charges.amount)}.</p>}
+          {out.charges.amount > 0 && <p className="muted">Standard to the bank would have saved {money(out.charges.amount)}.</p>}
         </div>
       </div>
 

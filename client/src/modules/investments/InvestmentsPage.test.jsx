@@ -209,7 +209,7 @@ it("a cost bigger than the money in hand opens Take money out with your own mone
   fireEvent.click(within(again).getByLabelText(/My own money, into the business/));
   expect(within(again).getByLabelText(/Amount/)).toHaveValue(3500);
   expect(within(again).getByLabelText("To")).toHaveValue("CASH");
-  fireEvent.click(within(again).getByLabelText(/Standard/));
+  fireEvent.click(within(again).getByLabelText(/Standard, to the bank/));
   await act(async () => { fireEvent.click(within(again).getByRole("button", { name: "Record money taken out" })); });
   expect(sent()).toEqual([["/api/v1/accounting/investments/3/move/", expect.objectContaining({ kind: "WITHDRAWAL", amount: "3500", source: "CAPITAL", place: "CASH", speed: "STANDARD" })]]);
   expect(await screen.findByRole("link", { name: "Back to expenses" })).toHaveAttribute("href", "/admin/expenses");
@@ -227,9 +227,10 @@ it("money taken out can top up the M-Pesa agency's float at once, where there is
   fireEvent.click(within(form).getByLabelText(/My own money, into the business/));
   fireEvent.change(within(form).getByLabelText("To"), { target: { value: "AGENCY_FLOAT" } });
   expect(within(form).queryByLabelText("Part")).not.toBeInTheDocument();
-  fireEvent.click(within(form).getByLabelText(/Standard/));
+  fireEvent.click(within(form).getByLabelText(/Standard, to the phone/));
+  expect(within(form).getByLabelText(/^Charge/)).toHaveValue(13);
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money taken out" })); });
-  expect(sent()).toEqual([["/api/v1/accounting/investments/3/move/", expect.objectContaining({ kind: "WITHDRAWAL", source: "CAPITAL", place: "AGENCY_FLOAT" })]]);
+  expect(sent()).toEqual([["/api/v1/accounting/investments/3/move/", expect.objectContaining({ kind: "WITHDRAWAL", source: "CAPITAL", place: "AGENCY_FLOAT", speed: "PHONE", charge: "13" })]]);
 });
 
 it("analyses the investments: interest each month with the money that earned it, and money taken out by how", async () => {
@@ -252,7 +253,7 @@ it("analyses the investments: interest each month with the money that earned it,
   expect(within(analysis).getByRole("heading", { name: "Your money in the funds, day by day" })).toBeInTheDocument();
   expect(within(analysis).getByRole("heading", { name: "Interest earned each month" })).toBeInTheDocument();
   expect(within(analysis).getByRole("heading", { name: "Interest earned so far, day by day" })).toBeInTheDocument();
-  expect(within(analysis).getByText("Instant charges").nextSibling).toHaveTextContent("KSh 100");
+  expect(within(analysis).getByText("Withdrawal charges").nextSibling).toHaveTextContent("KSh 100");
   // This month: earned so far (3.53 + 4), plus each day left in November at today's balance and rate, after tax.
   const daily = 10003.53 * 13 / 100 / 365 * 0.85;  // 3.03 a day
   expect(within(analysis).getByText("Interest this month").nextSibling).toHaveTextContent(`KSh ${Math.round((7.53 + daily * 28) * 100) / 100}`);
@@ -732,4 +733,17 @@ it("shows what the business is worth in its own card, the M-Pesa agency on its o
   const card = await screen.findByRole("region", { name: "What the business is worth" });
   expect(card).toHaveTextContent("KSh 184,168.03");
   expect(within(card).getByText("What the M-Pesa agency holds").closest("div")).toHaveTextContent("Float KSh 6,197 + cash KSh 8,675");
+});
+
+it("knows CIC's charge for money sent to the phone, and needs no explanation for it", async () => {
+  const phone = { agrees: false, explain: true, warning: "", moves: [], accounts: [
+    { investment: 4, name: own.name, holder: "OWN", shown: "371901.01", recorded: "371901.01", gap: "0", interest: "0", left: "0", recent: [] },
+    { investment: 5, name: shop.name, holder: "BUSINESS", shown: "33695.00", recorded: "33708.00", gap: "-13.00", interest: "0", left: "-13.00", recent: [],
+      phone: { charge: "13", sent: [{ id: 232, amount: "10000.00", occurred_on: "2026-12-17" }] } }] };
+  api.mockImplementation(async (path, options) => (options?.method === "POST" ? phone : both));
+  const form = await openCheck();
+  fireEvent.click(within(form()).getByLabelText(/CIC's KSh 13\.00 charge for sending KSh 10,000\.00 \(.*17.*\) straight to the phone/));
+  expect(within(form()).queryByLabelText("Explain the difference")).not.toBeInTheDocument();
+  await act(async () => { fireEvent.click(within(form()).getByRole("button", { name: "Make the app match CIC" })); });
+  expect(sentChecks()[1]).toEqual(expect.objectContaining({ answers: { 5: "PHONE" } }));
 });

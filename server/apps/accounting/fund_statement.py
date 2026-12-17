@@ -25,12 +25,12 @@ PAPER = ("business-money-in:", "transfer:")
 LUMP = "cic-align-"
 # How many days after it was sent the fund may first show a deposit or withdrawal.
 LATE = 7
-# The fund's charge for an instant withdrawal is its own line, next to the withdrawal's (transaction numbers one apart).
+# The fund's charge for a withdrawal (instant, or to the phone) is its own line, next to the withdrawal's (transaction numbers one apart).
 CHARGE_AT_MOST = Decimal("100")
 
 
 def _charges(rows):
-    """{charge line no: withdrawal line} for each instant-withdrawal charge on the statement."""
+    """{charge line no: withdrawal line} for each withdrawal charge on the statement."""
     found = {}
     withdrawals = [r for r in rows if r["kind"] == WITHDRAWAL]
     for row in withdrawals:
@@ -55,9 +55,11 @@ def plan(investment, rows, start, end):
                                                   occurred_on__lte=end, kind__in=[DEPOSIT, WITHDRAWAL]).order_by("occurred_on", "pk"))
     lumps = [m for m in live if m.idempotency_key.startswith(LUMP)]
     records = [m for m in live if m.charge_of_id is None and not m.idempotency_key.startswith(PAPER + (LUMP,))]
-    matched, redate, unmatched = {}, [], []
+    matched, redate, unmatched, inside = {}, [], [], []
+    # A withdrawal to the phone may be one line on the statement, its charge in it.
+    cost = {m.charge_of_id: m for m in InvestmentMovement.objects.filter(charge_of__in=live, reversed_at__isnull=True)}
     for line in (r for r in lines if r["no"] not in charge_of):
-        fits = [m for m in records if m.pk not in matched and m.kind == line["kind"] and m.amount == line["amount"]
+        fits = [m for m in records if m.pk not in matched and m.kind == line["kind"] and line["amount"] in (m.amount, m.amount + (cost[m.pk].amount if m.pk in cost else 0))
                 and m.occurred_on <= line["date"] <= m.occurred_on + timedelta(days=LATE)]
         if not fits:
             unmatched.append(line)
@@ -66,7 +68,10 @@ def plan(investment, rows, start, end):
         chosen = min(fits, key=lambda m: (m.occurred_on, m.pk))
         matched[chosen.pk] = line
         redate.append((chosen, line))
+        if line["amount"] != chosen.amount:
+            inside.append((cost[chosen.pk], line))
     by_line = {line["no"]: movement for movement, line in redate}
+    redate += inside
     charges = []
     for no, parent in charge_of.items():
         line = next(r for r in lines if r["no"] == no)
@@ -95,7 +100,7 @@ def plan(investment, rows, start, end):
 def apply(found, *, user, key):
     """Records what plan() found: dates and transaction numbers from the statement, the charges it shows, and each lump
     replaced by its own lines. Each change is kept in the audit log with what it was before."""
-    from .investments import _charge, undo
+    from .investments import CHARGES, INSTANT, PHONE, _charge, undo
     lock_business()
     for movement, line in found["redate"]:
         before = {"occurred_on": str(movement.occurred_on), "reference": movement.reference}
@@ -103,7 +108,7 @@ def apply(found, *, user, key):
         InvestmentMovement.objects.filter(pk=movement.pk).update(occurred_on=line["date"], reference=reference, fund_dated=True)
         audit(movement, user, f"Dated {line['date']} and numbered {line['no']} as on the fund's statement", before=before)
     for withdrawal, line in found["charges"]:
-        InvestmentMovement.objects.filter(pk=withdrawal.pk).update(speed="INSTANT")
+        InvestmentMovement.objects.filter(pk=withdrawal.pk).update(speed=PHONE if line["amount"] <= CHARGES[PHONE] else INSTANT)
         withdrawal.refresh_from_db()
         mine = withdrawal.investment.holder == Investment.BUSINESS and withdrawal.whose == "BUSINESS"
         charge = _charge(withdrawal, line["amount"], user, business=mine)

@@ -33,6 +33,8 @@ const PLACES = [["MPESA", "Lipa na M-Pesa till"], ["CASH", "Cash drawer"], ["BAN
 // Money taken out can also top up the M-Pesa agency's float at once, so it is never left in the till as not invested yet.
 const FLOAT = "AGENCY_FLOAT";
 const placeName = (key) => (key === FLOAT ? "M-Pesa agency's float" : key === CAPITAL ? "your own money put in" : PLACES.find(([value]) => value === key)?.[1] || key).toLowerCase();
+// What CIC takes besides the amount (CHARGES in investments.py); it can be changed on the form.
+const WITHDRAWAL_CHARGE = { PHONE: "13", INSTANT: "100" };
 const KIND = { DEPOSIT: "Put in", WITHDRAWAL: "Taken out", INTEREST: "Interest", FEE: "Fees or loss" };
 const money = (value) => `${businessCurrency()} ${Number(value || 0).toLocaleString()}`;
 
@@ -371,10 +373,12 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
   const holding = business && putIn ? places.filter((p) => Number(p.expected) > 0) : [];
   const least = holding.reduce((sum, p) => sum + Number(p.expected), 0);
   useEffect(() => { if (least > 0) setAmount((now) => (Number(now) < least ? String(least) : now)); }, [least]);
-  // Money taken out: standard (to the bank, free) or instant (straight away, for a charge that leaves the fund too).
+  // Money taken out: standard to the bank (free), standard to the mobile phone, or instant (straight away), the last two
+  // for a charge that leaves the fund too (2026-12-17, owner: to the phone costs 13).
   const [speed, setSpeed] = useState("");
-  const [charge, setCharge] = useState("100");
-  const instant = !putIn && speed === "INSTANT";
+  const [charge, setCharge] = useState("");
+  const charged = !putIn && speed in WITHDRAWAL_CHARGE;
+  const how = (next) => { setSpeed(next); setCharge(WITHDRAWAL_CHARGE[next] ?? ""); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const choose = (next) => {
@@ -401,14 +405,14 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
       : intoBusiness ? `It becomes your own money put into the business: the ${placeName(place)} goes up by ${sum}, ready to pay a cost. Sales and profit stay as they are.`
       : whose === CAPITAL ? "It becomes the business's money: no drawer, till or bank changes, and sales and profit stay as they are. To keep it yours, put it in your own account instead."
       : "It is not the business's money, so nothing in the business changes.")
-      + (instant ? ` Instant: the ${money(charge)} charge also leaves ${investment.name}, from your own money, so it goes down by ${money(Number(values.amount) + Number(charge))}.`
+      + (charged ? ` ${speed === "PHONE" ? "Standard, to the phone" : "Instant"}: the ${money(charge)} charge also leaves ${investment.name}, ${business ? "a cost of the business" : "from your own money"}, so it goes down by ${money(Number(values.amount) + Number(charge))}.`
         : !putIn ? " Standard, to the bank: no charge." : "");
     if (!(await confirmAction({ title, text, confirmButtonText: putIn ? "Record money added" : "Record money taken out" }))) return;
     setBusy(true);
     setError("");
     try {
       await api(`/api/v1/accounting/investments/${investment.id}/move/`, { method: "POST",
-        body: JSON.stringify({ ...values, kind, source: whose, ...(toPlace ? { place } : {}), ...(putIn ? {} : { speed, charge: instant ? charge : null }),
+        body: JSON.stringify({ ...values, kind, source: whose, ...(toPlace ? { place } : {}), ...(putIn ? {} : { speed, charge: charged ? charge : null }),
           idempotency_key: crypto.randomUUID() }) });
       await onSaved();
     } catch (err) {
@@ -440,8 +444,9 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
         </fieldset>}
         {!putIn && <fieldset className="investWhose">
           <legend>How</legend>
-          <label><input type="radio" name="speed" value="STANDARD" checked={speed === "STANDARD"} onChange={() => setSpeed("STANDARD")} required /> Standard<small>free</small></label>
-          <label><input type="radio" name="speed" value="INSTANT" checked={instant} onChange={() => setSpeed("INSTANT")} /> Instant<small>charged</small></label>
+          <label><input type="radio" name="speed" value="STANDARD" checked={speed === "STANDARD"} onChange={() => how("STANDARD")} required /> Standard, to the bank<small>free</small></label>
+          <label><input type="radio" name="speed" value="PHONE" checked={speed === "PHONE"} onChange={() => how("PHONE")} /> Standard, to the phone<small>{money(WITHDRAWAL_CHARGE.PHONE)} charge</small></label>
+          <label><input type="radio" name="speed" value="INSTANT" checked={speed === "INSTANT"} onChange={() => how("INSTANT")} /> Instant<small>{money(WITHDRAWAL_CHARGE.INSTANT)} charge</small></label>
         </fieldset>}
         {toPlace && <FormField label={putIn ? "From" : "To"}>
           <select value={place} onChange={(event) => setPlace(event.target.value)}>
@@ -454,7 +459,7 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
         </FormField>}
         <FormField label={`Amount (${businessCurrency()})`} name="amount" type="number" min={least > 0 ? String(least) : "0.01"} step="0.01"
           max={putIn ? undefined : Math.max(Number(holds) || 0, 0)} value={amount} onChange={(event) => setAmount(event.target.value)} required />
-        {instant && <FormField label={`Charge (${businessCurrency()})`} name="charge" type="number" min="0" step="0.01" value={charge}
+        {charged && <FormField label={`Charge (${businessCurrency()})`} name="charge" type="number" min="0" step="0.01" value={charge}
           onChange={(event) => setCharge(event.target.value)} required />}
         <FormField label="Date" name="occurred_on" type="date" max={today()} defaultValue={today()} required />
         <FormField label="Reference" name="reference" maxLength={120} autoComplete="off" placeholder="Optional" />
@@ -1017,9 +1022,9 @@ function InvestmentCard({ investment, others = [], funds, places = [], preset, m
           <tbody>{shown.map((m) => (
             <tr key={m.id} className={m.reversed_at ? "muted" : undefined}>
               <td data-label="Date">{date(m.occurred_on)}</td>
-              <td data-label="What">{m.switch ? "Marked as the business's money" : m.charge_of ? "Instant withdrawal charge"
+              <td data-label="What">{m.switch ? "Marked as the business's money" : m.charge_of ? (/^Phone/.test(m.note || "") ? "Charge for sending to the phone" : "Instant withdrawal charge")
                 : m.transfer ? (m.kind === "DEPOSIT" ? "Moved in" : "Moved out") : KIND[m.kind]}
-                {m.speed && <small> · {m.speed === "INSTANT" ? "instant" : "standard, to the bank"}</small>}{m.statement_balance ? <small> · statement {money(m.statement_balance)}</small> : null}
+                {m.speed && <small> · {{ INSTANT: "instant", PHONE: "standard, to the phone" }[m.speed] || "standard, to the bank"}</small>}{m.statement_balance ? <small> · statement {money(m.statement_balance)}</small> : null}
                 {m.purchase && <small className="investPurchase"> · paid for stock {m.purchase.receipt_number}{m.purchase.supplier && ` (${m.purchase.supplier})`}</small>}</td>
               <td data-label="Amount">{money(m.amount)}{m.switch && <small> · already in it</small>}
                 {m.reversed_at && <small> · undone ({m.reverse_reason})</small>}</td>

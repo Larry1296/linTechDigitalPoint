@@ -5,6 +5,7 @@ took one balance for both together and called any difference interest, so money 
 other was never noticed). A difference is explained, never absorbed:
 - interest, only when the last month end's is not recorded yet and the amount is near what was expected;
 - money the app has in one account that went into the other (moved between them, as investments.transfer does);
+- the fund's charge for money sent straight to the phone, when a standard withdrawal was recorded without it;
 - anything else, which the owner says: not sent and still in the drawer, taken, a charge, or money put in.
 Afterwards every account is exactly what the fund shows, or nothing is recorded. What the check showed is kept on the
 account, so a difference left for later stays in sight, and so do moves made since.
@@ -32,6 +33,7 @@ DEPOSIT, WITHDRAWAL, FEE = InvestmentMovement.DEPOSIT, InvestmentMovement.WITHDR
 PLACES = ("CASH", "MPESA", "BANK", "OTHER")
 SURPRISE_DAYS = (1, 6)  # a surprise check falls this many days after the last one was planned from, at random
 SURPRISE_HOURS = (8, 20)  # and at a random minute between these hours, never on a Sunday
+PHONE_WORDS = "The fund's charge for money sent straight to the mobile phone."
 NO_REASON = re.compile(r"\b(do ?n[o']?t|not|no) (know|sure|idea|reason|remember|explanation)\b|\bno ?idea\b|\bunknown reason\b")
 
 
@@ -117,6 +119,29 @@ def _moves(rows):
     return found
 
 
+def to_phone(account):
+    """Standard withdrawals, newest first, that may have gone to the phone: recorded as free since the fund and the app
+    last agreed. The fund takes a charge for each one that did, which is then missing here."""
+    from .investments import PHONE, STANDARD, CHARGES, _live
+    last = FundCheck.objects.filter(fund=account.fund, settled=True, checked_at__isnull=False).order_by("-checked_at").first()
+    since = last.checked_at if last else timezone.now() - timedelta(days=14)
+    rows = _live(account).filter(kind=WITHDRAWAL, speed=STANDARD, charge_of__isnull=True, created_at__gt=since).order_by("-occurred_on", "-pk")
+    return CHARGES[PHONE], list(rows[:12])
+
+
+def _sent_to_phone(account, amount, user):
+    """The difference is the fund's charge on money sent to the phone: each such withdrawal is marked so, with its charge."""
+    from .investments import PHONE, _charge
+    charge, rows = to_phone(account)
+    count, rest = divmod(amount, charge)
+    if rest or not 0 < count <= len(rows):
+        raise ValidationError(f"{account.name}: the {amount:,.2f} is not the charge for money sent to the phone. Choose another answer.")
+    for withdrawal in rows[:int(count)]:
+        InvestmentMovement.objects.filter(pk=withdrawal.pk).update(speed=PHONE)
+        withdrawal.refresh_from_db()
+        _charge(withdrawal, charge, user, business=account.holder == Investment.BUSINESS and withdrawal.whose == "BUSINESS")
+
+
 def compare(investment, balances, today=None):
     """Each account beside what the fund shows ({account id: balance}, one for every account). Nothing is recorded."""
     from .investments import _live, value
@@ -138,9 +163,12 @@ def compare(investment, balances, today=None):
             about = f" (about {expected:,.2f} is expected)" if expected is not None else ""
             warning = (f"{a.name}: the interest of {due[0]:%-d %B %Y} is not recorded yet{about}, so the difference cannot be told apart from it. "
                        "Record that interest first with “Update from statement”, then check again.")
+        charge, sent = to_phone(a) if gap < 0 else (ZERO, [])
         since = a.fund_checked_at or timezone.now() - timedelta(days=14)
         rows.append({"investment": a.pk, "name": a.name, "holder": a.holder, "shown": shown, "recorded": recorded, "gap": gap,
                      "interest": interest, "interest_on": due[0] if interest else None, "left": gap - interest,
+                     # The charge for money sent to the phone, and the withdrawals it may be missing from.
+                     "phone": {"charge": charge, "sent": [{"id": m.pk, "amount": m.amount, "occurred_on": m.occurred_on} for m in sent]},
                      # What was recorded since the last check: where a difference comes from.
                      "recent": [{"id": m.pk, "kind": m.kind, "amount": m.amount, "occurred_on": m.occurred_on}
                                 for m in _live(a).filter(created_at__gt=since).order_by("-occurred_on", "-pk")[:12]] if gap else []})
@@ -175,6 +203,8 @@ def _explain(account, amount, answer, user, key, day, words):
     answer, size = str(answer or "").upper(), abs(amount)
     note = f"Checked with the fund on {timezone.localdate():%-d %b %Y}: it showed {size:,.2f} {'more' if amount > 0 else 'less'}. {words}"
     common = {"investment": account, "user": user, "amount": size, "key": key, "occurred_on": day, "note": note}
+    if amount < 0 and answer == "PHONE":
+        return _sent_to_phone(account, size, user)
     if amount < 0 and own and answer == "OUT":
         return move(kind=WITHDRAWAL, source=OWNER, **common)
     if amount < 0 and not own and answer in PLACES:
@@ -207,7 +237,9 @@ def settle(*, investment, balances, recorded, user, key, moved=True, answers=Non
     if any(money((recorded or {}).get(str(pk), "0")) != r["recorded"] for pk, r in rows.items()):
         raise ValidationError("Something was recorded since you checked. Check again.")
     accounts = {a.pk: a for a in accounts_at(investment)}
-    words = meaningful(explanation) if seen["explain"] else ""
+    # The charge for money sent to the phone explains itself, as interest that was due does.
+    known = not leave and not (moved and seen["moves"]) and all(answers.get(str(pk)) == "PHONE" for pk, r in rows.items() if r["left"])
+    words = (PHONE_WORDS if known and not str(explanation or "").strip() else meaningful(explanation)) if seen["explain"] else ""
     if not leave and not seen["agrees"]:
         if seen["warning"]:
             raise ValidationError(seen["warning"])

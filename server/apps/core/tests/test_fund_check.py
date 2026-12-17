@@ -273,3 +273,32 @@ def test_a_surprise_check_falls_at_a_random_hidden_time_and_stays_until_it_is_do
     assert after["surprise"] is False and after["history"][0]["surprise"] is True
     with organization_context(org):
         assert FundCheck.objects.filter(checked_at__isnull=True).count() == 1  # the next one is planned
+
+
+def test_the_charge_for_money_sent_to_the_phone_is_known_and_recorded_with_its_withdrawal(cic):
+    """17 December 2026, owner: 10,000 taken out, standard, straight to the phone; CIC then had 13 less than the app."""
+    client, org, own, business = cic
+    _put(client, own, "1000", "own")
+    _put(client, business, "43708", "business", source="CAPITAL")
+    _settle(client, own, {own: "1000", business: "43708"}, key="same")
+    out = client.post(f"{URL}{business}/move/", {"kind": "WITHDRAWAL", "amount": "10000", "source": "BUSINESS", "place": "OTHER", "speed": "STANDARD",
+                                                 "idempotency_key": "out"}, format="json")
+    assert out.status_code == 201, out.content
+    shown = {own: "1000", business: "33695"}
+    row = next(a for a in _check(client, own, shown, preview=True).json()["accounts"] if a["investment"] == business)
+    assert D(str(row["phone"]["charge"])) == D("13") and [D(str(m["amount"])) for m in row["phone"]["sent"]] == [D("10000")]
+    # Another amount is not that charge, and leaving it still needs words.
+    wrong = _settle(client, own, {own: "1000", business: "33690"}, key="w", answers={str(business): "PHONE"}, explanation="")
+    assert wrong.status_code == 400 and _held(org, business) == (D("33708"),)
+    assert _settle(client, own, shown, key="l", leave=True, explanation="").status_code == 400
+    done = _settle(client, own, shown, key="p", answers={str(business): "PHONE"}, explanation="")
+    assert done.status_code == 201, done.content
+    assert _held(org, own, business) == (D("1000"), D("33695")) and _books(org)["6200"] == D("13")
+    with organization_context(org):
+        fee = InvestmentMovement.objects.get(kind="FEE")
+        assert (fee.charge_of.amount, fee.charge_of.speed, fee.amount) == (D("10000"), "PHONE", D("13"))
+    # Next time it is chosen on the form, and the app and CIC agree at once.
+    again = client.post(f"{URL}{business}/move/", {"kind": "WITHDRAWAL", "amount": "1000", "source": "BUSINESS", "place": "OTHER", "speed": "PHONE",
+                                                   "idempotency_key": "out-2"}, format="json")
+    assert again.status_code == 201 and _held(org, business) == (D("32682"),)
+    assert _check(client, own, {own: "1000", business: "32682"}, preview=True).json()["agrees"]

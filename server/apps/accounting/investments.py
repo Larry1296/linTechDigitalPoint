@@ -256,8 +256,8 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
     (CASH, MPESA, BANK or OTHER), moved in the books between that place and Investments (1400). source OWNER: the
     owner's own money, which never reaches the books. A withdrawal may name the stock purchase it paid for.
 
-    A withdrawal says how it was paid (``speed``): STANDARD, to the bank for free, or INSTANT, for a ``charge`` (CIC's is
-    100) that leaves the fund too. The charge is recorded with it, linked, as the owner's own money taken out: it is the
+    A withdrawal says how it was paid (``speed``): STANDARD, to the bank for free; PHONE, standard but straight to the
+    mobile phone, or INSTANT, each for a ``charge`` (CIC's are 13 and 100, see CHARGES) that leaves the fund too. The charge is recorded with it, linked, as the owner's own money taken out: it is the
     owner's own cost, as the owner chose on 2026-11-02.
 
     The business's money put in takes all it holds that was not invested yet, from every place (see gather());
@@ -320,10 +320,10 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
     putting_in = kind == InvestmentMovement.DEPOSIT
     speed = "" if putting_in else str(speed or "").upper()
     if speed not in SPEEDS:
-        raise ValidationError("Choose how the money was taken out: standard (to the bank, free) or instant (with a charge).")
-    charge = Decimal("0") if speed != INSTANT else INSTANT_CHARGE if charge in (None, "") else money(charge)
+        raise ValidationError("Choose how the money was taken out: standard to the bank (free), standard to the phone, or instant (each with a charge).")
+    charge = Decimal("0") if speed not in CHARGES else CHARGES[speed] if charge in (None, "") else money(charge)
     if charge < 0:
-        raise ValidationError("The instant withdrawal charge cannot be below zero.")
+        raise ValidationError("The withdrawal charge cannot be below zero.")
     unit = (_drawer(place, unit) or (unit if unit else "SHOP")) if business and not capital else None
     # The business's money put in empties its place (2026-11-14, owner: what was sold and not yet invested sits in the
     # drawer, and putting money in can never be less than it, so what is left in the drawer is only money sold since).
@@ -366,9 +366,9 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
         business_left = business_value(investment) - (amount if business else Decimal("0"))
         charge_business = charge > own_left
         if charge > own_left and (investment.holder != Investment.BUSINESS or charge > business_left):
-            raise ValidationError(f"The {charge:,.2f} instant charge also leaves {investment.name}, and only "
+            raise ValidationError(f"The {charge:,.2f} withdrawal charge also leaves {investment.name}, and only "
                                   f"{max(own_left if investment.holder != Investment.BUSINESS else business_left, Decimal('0')):,.2f} would be left to pay it. "
-                                  "Take out less, or choose standard.")
+                                  "Take out less, or choose standard to the bank, which is free.")
     words = f"{'Put into' if putting_in else 'Taken out of'} {investment.name}"
     entry = None
     if business and mine:
@@ -468,15 +468,17 @@ def _out_of_float(movement, user, reason):
     reverse_transaction(original=top_up, user=user, idempotency_key=f"undo:{top_up.pk}:{TO_FLOAT}", reason=reason, allow_investment=True)
 
 
-SPEEDS = {"", "STANDARD", "INSTANT"}
-INSTANT = "INSTANT"
-INSTANT_CHARGE = Decimal("100")  # CIC's charge for an instant withdrawal
+STANDARD, PHONE, INSTANT = "STANDARD", "PHONE", "INSTANT"
+SPEEDS = {"", STANDARD, PHONE, INSTANT}
+# What CIC takes for a withdrawal, besides the amount. Standard to the bank is free; standard straight to the mobile
+# phone costs 13 (2026-12-17, owner: CIC had 13 less than the app after 10,000 was sent to the phone).
+CHARGES = {PHONE: Decimal("13"), INSTANT: Decimal("100")}
 
 
 def _charge(withdrawal, amount, user, business=False):
-    """The instant-withdrawal charge: it leaves the fund with its withdrawal, from the owner's own money; in the
+    """The charge of an instant withdrawal or one to the phone: it leaves the fund with its withdrawal, from the owner's own money; in the
     business's account (``business``) it is the business's cost, a fee from its money in the account."""
-    words = f"Instant withdrawal charge ({withdrawal.amount:,.2f} taken out)"
+    words = f"{'Phone' if withdrawal.speed == PHONE else 'Instant'} withdrawal charge ({withdrawal.amount:,.2f} taken out)"
     if business:
         charge = InvestmentMovement.objects.create(investment=withdrawal.investment, kind=InvestmentMovement.FEE, amount=amount,
                                                    business_amount=amount, whose=BUSINESS_MONEY, occurred_on=withdrawal.occurred_on,
