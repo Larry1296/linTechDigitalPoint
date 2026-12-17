@@ -101,6 +101,7 @@ it("when YouTube refuses the server, the same links are checked through this com
   api.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Check links" }));
   expect(await screen.findByText(/1 Vitu Ndogo - Otile\.mp3/, {}, SOON)).toBeInTheDocument();
+  expect(screen.getByText(/formatted as FAT32/)).toBeInTheDocument();
   expect(api).not.toHaveBeenCalled();
   expect(own.mock.calls.map(([path]) => path)).toContain("http://127.0.0.1:8717/own1/");
 });

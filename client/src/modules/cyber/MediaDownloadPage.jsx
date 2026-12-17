@@ -404,6 +404,7 @@ export function MediaDownloadPage() {
             <FormField label="New folder inside it (optional)" value={inside} maxLength={120} disabled={busy} autoComplete="off" placeholder="e.g. Gospel hits" onChange={(event) => setInside(event.target.value)} />
           </> : <p className="muted">This browser saves in its own Downloads folder. To choose the folder, open this page in Chrome or Edge on a computer.</p>}
         </div>
+        <p className="muted"><b>For a flash drive:</b> most woofers, car radios and TVs only play from one formatted as FAT32, not NTFS or exFAT. To check on Windows, right-click the drive in This PC and choose Properties. Formatting erases the drive, so copy what is on it first.</p>
         <div className="actionRow">
           <button type="button" disabled={working || !left} onClick={() => void download()}>{busy ? "Downloading…" : left ? "Download" : "All saved"}</button>
           {busy ? <button type="button" className="secondary" onClick={() => stop.current?.abort()}>Stop</button>
