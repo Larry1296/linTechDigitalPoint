@@ -117,6 +117,24 @@ class MpesaMoneyCheck(TimeStamped):
         default_manager_name = "objects"
 
 
+class MpesaNoteCount(TimeStamped):
+    """The notes and coins in the drawer while the shift runs (notes.py): either the whole drawer counted (``full``), or
+    the notes that came in (+) and went out (−) with one transaction. {"1000": 1, "500": -1, ..., "coins": "0.00"}."""
+    session = models.ForeignKey(MpesaSession, related_name="note_counts", on_delete=models.PROTECT)
+    full = models.BooleanField(default=False)
+    notes = models.JSONField(default=dict)
+    total = models.DecimalField(max_digits=14, decimal_places=2)
+    # The cash the records said: in the drawer for a full count, moved by the transaction otherwise.
+    expected = models.DecimalField(max_digits=14, decimal_places=2)
+    transactions = models.JSONField(default=list, blank=True)  # ids; float bought and its transaction cost are entered together
+    counted_by = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="mpesa_note_counts", on_delete=models.PROTECT)
+
+    class Meta:
+        ordering = ["pk"]
+        base_manager_name = "objects"
+        default_manager_name = "objects"
+
+
 class MpesaTransaction(TenantModel):
     TYPES = [
         (value, value.replace("_", " ").title())

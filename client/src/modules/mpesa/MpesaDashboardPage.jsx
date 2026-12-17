@@ -18,6 +18,7 @@ import {
   reconcileMpesaSession,
   recordMpesaCommissionBalance,
   recordMpesaMoneyCheck,
+  saveMpesaNotes,
   reverseMpesaTransaction,
 } from "./api";
 import { MpesaDepositForm } from "./MpesaDepositForm";
@@ -34,6 +35,7 @@ import { askForm, confirmAction, showError } from "../../core/ui/alerts";
 import { useNewBusinessDay } from "./businessDay";
 import { PartBooks } from "../admin/PartBooks";
 import { CashCounter, countFrom, countPayload, countTotal, emptyCount } from "./CashCounter";
+import { CountDrawerForm, NotesForm, NotesStrip, RunningCountNote, WaitingNotes, runningCount } from "./DrawerNotes";
 import { OpeningCheck, emptyOpening, openingGaps } from "./OpeningCheck";
 import { useLiveRefresh } from "../../core/data/liveRefresh";
 import { sourceChoices, USUAL_TOPUP_COST } from "./topUp";
@@ -176,7 +178,7 @@ function OutletCards({ outlets, canChange, canDelete, canRead, onChanged, employ
 // the owner sees any difference.
 function CloseShift({ dashboard, onClose, onCancel }) {
   const employee = Boolean(dashboard.employee);
-  const [count, setCount] = useState(emptyCount);
+  const [count, setCount] = useState(() => runningCount(dashboard.drawer));
   const [float, setFloat] = useState("");
   const [commission, setCommission] = useState("");
   const [reason, setReason] = useState("");
@@ -208,6 +210,7 @@ function CloseShift({ dashboard, onClose, onCancel }) {
     <form className="formCard shiftForm" onSubmit={(event) => void submit(event)}>
       <h2>Close & reconcile shift</h2>
       <fieldset disabled={busy}>
+        <RunningCountNote drawer={dashboard.drawer} />
         <CashCounter count={count} onChange={setCount} legend="Count the agency's own cash" />
         <FormField label="Float on the line" name="actual_float" type="number" min="0" step="0.01" required
           value={float} onChange={(event) => setFloat(event.target.value)} />
@@ -317,6 +320,8 @@ export function MpesaDashboardPage() {
   const [closing, setClosing] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [counting, setCounting] = useState(false);
+  const [later, setLater] = useState([]);  // transactions whose notes were put off with "Later"
   const canCorrect = Boolean(user?.permissions?.includes("mpesa.reverse_mpesa_transaction"));
   const load = async () => {
     try {
@@ -472,6 +477,24 @@ export function MpesaDashboardPage() {
     setChecking(false);
     await load();
   };
+  // The notes and coins in the drawer: after each cash transaction the notes that came in or went out are asked for, the
+  // newest first, unless put off with Later.
+  const drawer = dashboard.session ? dashboard.drawer : null;
+  const waiting = drawer?.pending || [];
+  const key = (row) => row.ids.join("-");
+  const asking = !closing && !checking && !counting && [...waiting].reverse().find((row) => !later.includes(key(row)));
+  const saveNotes = async (body) => {
+    const updated = await saveMpesaNotes(dashboard.session.id, body);
+    setDashboard((old) => ({ ...old, drawer: updated }));
+    setCounting(false);
+    // Nothing more to enter: back to the deposit and withdrawal forms, for the next customer.
+    if (!updated.pending.some((row) => !later.includes(key(row)))) requestAnimationFrame(() => document.querySelector(".mpesaDesk")?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
+  };
+  const enterNotes = () => {
+    setLater([]);
+    setCounting(false);
+    requestAnimationFrame(() => document.querySelector(".notesForm")?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
+  };
   // The shift runs the day, 6 am to 11 pm; after 11 pm it is closed before anything more is recorded.
   const week = shiftState(dashboard.session);
   return (
@@ -486,6 +509,7 @@ export function MpesaDashboardPage() {
         business's stock for the agency, like goods on the shelves, and the amounts customers deposit or withdraw are
         never sales. The commission is the profit, the way a charger bought at 100 and sold at 200 makes 100.
       </p>}
+      {!employee && drawer && <NotesStrip drawer={drawer} onCount={() => setCounting(true)} onEnter={enterNotes} />}
       {employee ? <div className="metrics">
         <MetricCard label="Transactions this shift">{dashboard.transaction_count}</MetricCard>
       </div> : <div className="metrics">
@@ -641,6 +665,10 @@ export function MpesaDashboardPage() {
           {closing && <CloseShift dashboard={dashboard} onClose={close} onCancel={() => setClosing(false)} />}
           {checking && !closing && <MoneyCheckForm dashboard={dashboard} onCount={countMoney} onCancel={() => setChecking(false)} />}
           {!employee && <MoneyChecks session={dashboard.session} />}
+          {counting && <CountDrawerForm drawer={drawer} onSave={saveNotes} onCancel={() => setCounting(false)} />}
+          {asking && <NotesForm key={key(asking)} item={asking} others={waiting.length - 1} employee={employee} onSave={saveNotes}
+            onLater={() => setLater(waiting.map(key))} onCount={() => setCounting(true)} />}
+          {!asking && !counting && waiting.length > 0 && <WaitingNotes waiting={waiting} onEnter={enterNotes} />}
           <div className="deskGrid mpesaDesk">
             <MpesaDepositForm
               sessionId={dashboard.session.id}

@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("../../core/auth/AuthContext", () => ({ useAuth: () => ({ user: { permissions: ["mpesa.add_mpesaoutlet", "mpesa.change_mpesaoutlet", "mpesa.delete_mpesaoutlet", "mpesa.reverse_mpesa_transaction", "mpesa.add_mpesatransaction"] } }) }));
 vi.mock("./api", () => ({
   getMpesaDashboard: vi.fn(), getMpesaAnalysis: vi.fn(async () => ({ days: [], hours: [], sizes: [], commission_by_kind: [], working_days: 30, unknown: 0 })), getCommissionAdvice: vi.fn(async () => ({ earned: null, ask: true, reason: "new" })), getMpesaOutlets: vi.fn(), getMpesaTransactions: vi.fn(), createMpesaOutlet: vi.fn(),
-  updateMpesaOutlet: vi.fn(), deleteMpesaOutlet: vi.fn(), getMpesaReportMonths: vi.fn(async () => []), getPastMpesaShifts: vi.fn(async () => []), getMpesaShiftTransactions: vi.fn(), downloadMpesaReport: vi.fn(), openMpesaSession: vi.fn(), postMpesaTransaction: vi.fn(), reconcileMpesaSession: vi.fn(), recordMpesaMoneyCheck: vi.fn(), recordMpesaCommissionBalance: vi.fn(), reverseMpesaTransaction: vi.fn(),
+  updateMpesaOutlet: vi.fn(), deleteMpesaOutlet: vi.fn(), getMpesaReportMonths: vi.fn(async () => []), getPastMpesaShifts: vi.fn(async () => []), getMpesaShiftTransactions: vi.fn(), downloadMpesaReport: vi.fn(), openMpesaSession: vi.fn(), postMpesaTransaction: vi.fn(), reconcileMpesaSession: vi.fn(), recordMpesaMoneyCheck: vi.fn(), saveMpesaNotes: vi.fn(), recordMpesaCommissionBalance: vi.fn(), reverseMpesaTransaction: vi.fn(),
 }));
 import * as api from "./api";
 vi.mock("../../core/ui/alerts", () => ({ confirmAction: vi.fn(async () => true), askForm: vi.fn(), showError: vi.fn() }));
@@ -288,4 +288,23 @@ it("a float top-up asks for its transaction cost, 50 unless changed, and the lis
     transaction_type: "FLOAT_TOPUP", amount: "20000", paid_by: "DRAWER", transaction_cost: "100" })));
   expect(alerts.askForm.mock.lastCall[0].fields.find((field) => field.name === "cost")).toMatchObject({ value: "50", type: "number" });
   expect(await screen.findByText(/\+ 50(\.00)? transaction cost/)).toBeInTheDocument();
+});
+
+it("asks for the notes after a deposit, can put it off, and closes from the running count", async () => {
+  const item = { ids: [9], type: "CUSTOMER_DEPOSIT", amount: "500.00", cash: "500.00", occurred_at: "2026-12-17T07:00:00Z" };
+  const drawer = { count: { 1000: 1, 500: 0, 200: 0, 100: 0, 50: 0, coins: "0.00" }, total: "1000.00", expected: "1500.00", difference: "0", pending: [item], differences: [] };
+  api.getMpesaDashboard.mockResolvedValue({ ...dashboard, drawer, session: { id: 5, outlet: 1, opening_cash: "1000", opening_float: "20000" },
+    cash: "1500.00", float: "19500.00", in_operation: { total: 21000, opening: 21000 } });
+  api.saveMpesaNotes.mockResolvedValue({ ...drawer, count: { ...drawer.count, 500: 1 }, total: "1500.00", pending: [] });
+  render(<MpesaDashboardPage />);
+  expect(await screen.findByRole("heading", { name: "Which notes came in?" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Later" }));
+  expect(screen.queryByRole("heading", { name: "Which notes came in?" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Enter them now" }));
+  fireEvent.click(screen.getByRole("button", { name: "One 500 note more in" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save notes" }));
+  await waitFor(() => expect(api.saveMpesaNotes).toHaveBeenCalledWith(5, expect.objectContaining({ transactions: [9] })));
+  expect(await screen.findByText("✓ matches the records")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Close & reconcile shift/ }));
+  expect(screen.getByLabelText("Number of 500 notes")).toHaveValue(1);
 });

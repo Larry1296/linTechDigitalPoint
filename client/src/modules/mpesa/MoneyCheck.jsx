@@ -2,7 +2,8 @@ import { useState } from "react";
 import { businessCurrency, businessTimeZone } from "../../core/organization/presentation";
 import { FormField } from "../../components/forms/FormField";
 import { FormError } from "../../components/forms/FormNotice";
-import { CashCounter, countPayload, countTotal, emptyCount } from "./CashCounter";
+import { CashCounter, countPayload, countTotal } from "./CashCounter";
+import { RunningCountNote, runningCount } from "./DrawerNotes";
 import { businessDate } from "./businessDay";
 
 const amount = (value) => `${businessCurrency()} ${Number(value || 0).toLocaleString()}`;
@@ -24,7 +25,7 @@ export function shiftState(session, today = businessDate()) {
 // float, is what must agree; deposits and withdrawals only swap one for the other. An employee counts blind.
 export function MoneyCheckForm({ dashboard, surprise, onCount, onCancel }) {
   const employee = Boolean(dashboard.employee);
-  const [count, setCount] = useState(emptyCount);
+  const [count, setCount] = useState(() => runningCount(dashboard.drawer));
   const [float, setFloat] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,6 +52,7 @@ export function MoneyCheckForm({ dashboard, surprise, onCount, onCancel }) {
       <h2>{surprise ? "Surprise money check" : "Check the money now"}</h2>
       <p className="muted">Count the agency's cash and read its float off the M-Pesa line. Carry on serving customers once it is recorded; the shift stays open.</p>
       <fieldset disabled={busy}>
+        <RunningCountNote drawer={dashboard.drawer} />
         <CashCounter count={count} onChange={setCount} legend="Count the agency's own cash" />
         <FormField label="Float on the line" name="actual_float" type="number" min="0" step="0.01" required
           value={float} onChange={(event) => setFloat(event.target.value)} />

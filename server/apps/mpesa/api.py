@@ -187,6 +187,20 @@ class SessionViewSet(viewsets.ReadOnlyModelViewSet):
         result = record_commission_balance(session=self.get_object(), user=request.user, value=request.data.get("commission_balance"))
         return Response(self.get_serializer(result).data, status=201)
 
+    @action(detail=True, methods=["post"])
+    def notes(self, request, pk=None):
+        """The notes of a transaction (``transactions`` and ``changes``), or the whole drawer counted (``cash_count``)."""
+        from . import notes
+        if not has_business_permission(request.user, "mpesa.add_mpesatransaction"):
+            return Response({"detail": "M-Pesa posting permission required."}, status=403)
+        session = self.get_object()
+        if request.data.get("cash_count") is not None:
+            notes.recount(session=session, user=request.user, cash_count=request.data["cash_count"])
+        else:
+            notes.enter(session=session, user=request.user, transactions=request.data.get("transactions"), changes=request.data.get("changes"),
+                        accept_difference=request.data.get("accept_difference") is True)
+        return Response(notes.state(session, request.user), status=201)
+
     @action(detail=True, methods=["post"], url_path="money-check")
     def money_check(self, request, pk=None):
         """The owner's count of the cash and float in the middle of the day, compared with the records."""
@@ -495,14 +509,16 @@ def dashboard(request):
     # Only the agency's own money, even with one drawer: the shop's and cyber's money is on their own pages.
     in_operation = {"total": cash + electronic_float, "opening": (session.opening_cash + session.opening_float) if session else 0}
     from .commission_learning import balance_now, for_shift, forecast
+    from .notes import state as notes_state
     from .services import agency_sources, owed_rows
     if is_employee(request.user):
         # An employee records the shift's customer transactions; the agency's money, its commission, topping up the
         # float or bringing in cash are the owner's.
         return Response({"employee": True,
                          "session": SessionSerializer(session, context={"request": request}).data if session else None,
+                         "drawer": notes_state(session, request.user) if session else None,
                          "transaction_count": entries.count()})
-    return Response({"sources": agency_sources(), "owed_to_parts": owed_rows(), "commission_shift": for_shift(session) if session else None, "commission_balance_now": balance_now(session.outlet_id) if session else None, "commission_month": forecast(), "in_operation": in_operation, "session": SessionSerializer(session).data if session else None, "cash": cash, "float": electronic_float, "deposits": deposits, "withdrawals": withdrawals, "airtime": airtime, "transaction_count": entries.count(), "commission": commission, "principal_revenue": 0, "transaction_volume": deposits + withdrawals})
+    return Response({"drawer": notes_state(session, request.user) if session else None, "sources": agency_sources(), "owed_to_parts": owed_rows(), "commission_shift": for_shift(session) if session else None, "commission_balance_now": balance_now(session.outlet_id) if session else None, "commission_month": forecast(), "in_operation": in_operation, "session": SessionSerializer(session).data if session else None, "cash": cash, "float": electronic_float, "deposits": deposits, "withdrawals": withdrawals, "airtime": airtime, "transaction_count": entries.count(), "commission": commission, "principal_revenue": 0, "transaction_volume": deposits + withdrawals})
 
 
 def _can_report(request):

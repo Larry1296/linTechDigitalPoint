@@ -3906,3 +3906,42 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
   .printLetterhead span { font-size: 9pt; color: #5b6b82; }
   .printLetterhead em { font-size: 9pt; font-style: normal; color: #5b6b82; }
 }
+
+/* M-Pesa: the notes and coins in the drawer, on the screen wherever the page is scrolled to. */
+.notesStrip { position: sticky; top: var(--workspace-topbar-height, 0px); z-index: 6; display: grid; gap: 6px; margin: 12px 0; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); --note-ok: #15803d; --note-off: #b42318; }
+.notesStrip.off { border-color: var(--note-off); }
+.notesStrip dl { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 0; }
+.notesStrip dl > div { padding: 3px 4px; border: 1px solid var(--line); border-radius: 8px; text-align: center; }
+.notesStrip dt { color: var(--muted); font-size: 12px; }
+.notesStrip dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.notesStatus { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0; font-size: 14px; }
+.notesActions { display: flex; gap: 6px; }
+.notesStatus button { min-height: 36px; padding: 4px 12px; font-size: 13px; }
+.notesWhere { margin: 0; font-size: 12px; color: var(--muted); }
+.notesForm { --note-ok: #15803d; --note-off: #b42318; display: block; max-width: 760px; margin: 0 auto 16px; padding: 16px 20px; }
+.notesForm h2 { margin: 0 0 4px; }
+.notesForm p { margin: 0 0 8px; }
+.notesForm .actionRow { margin: 8px 0 0; }
+.notesOk { color: var(--note-ok, #15803d); font-weight: 700; }
+.notesOff, .notesWaiting { color: var(--note-off, #b42318); font-weight: 700; }
+[data-theme="dark"] :is(.notesStrip, .notesForm, .shiftForm) { --note-ok: #4ade80; --note-off: #f97066; }
+.notesReminder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.noteFields { border: 0; margin: 0; padding: 0; min-width: 0; }
+.noteSides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.noteSide { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 6px 20px; margin: 0; padding: 8px 12px 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.noteSide legend { padding: 0 4px; font-weight: 700; }
+.noteRow { display: grid; grid-template-columns: 3.5rem 44px minmax(3rem, 1fr) 44px; align-items: center; gap: 8px; margin: 0; }
+.noteRow button { min-height: 44px; padding: 0; justify-content: center; font-size: 20px; }
+.noteRow input { width: 100%; margin: 0; text-align: center; }
+.noteRow > span { font-weight: 700; font-variant-numeric: tabular-nums; }
+.noteCoins { grid-template-columns: 3.5rem minmax(3rem, 1fr); }
+.noteChange { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; }
+.noteChange input { width: auto; margin: 0; }
+.noteSum, .notesForm .noteSum { margin: 10px 0; font-size: 16px; }
+html:has(.notesStrip) { scroll-padding-top: calc(var(--workspace-topbar-height, 0px) + 130px); }
+@media (max-width: 480px) {
+  .notesStrip { padding: 6px 8px; }
+  .notesStrip dl { gap: 4px; }
+  .notesStatus { font-size: 13px; }
+}

@@ -138,4 +138,8 @@ def count(*, session, user, actual_cash, actual_float, cash_count=None, reason="
     audit("MPESA_MONEY_CHECK", check, user, after={"difference": f"{difference:.2f}", "cash_variance": f"{cash - expected_cash:.2f}",
                                                     "float_variance": f"{electronic_float - expected_float:.2f}", "surprise": check.due_at is not None,
                                                     "reason": reason})
+    if normalised:
+        from .models import MpesaNoteCount
+        # The drawer was just counted note by note: the running count carries on from it (notes.py).
+        MpesaNoteCount.objects.create(session=session, full=True, notes=normalised, total=cash, expected=expected_cash, counted_by=user)
     return check

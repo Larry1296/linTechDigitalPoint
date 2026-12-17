@@ -34,6 +34,10 @@ export const recordMpesaMoneyCheck = (id, body) =>
     method: "POST",
     body: JSON.stringify(body),
   });
+// The notes of one transaction ({transactions, changes}) or the whole drawer counted ({cash_count}). It follows a save
+// and shows its own result, so no "Saved" card comes up between two customers.
+export const saveMpesaNotes = (id, body) =>
+  api(`/api/v1/mpesa/sessions/${id}/notes/`, { method: "POST", lookOnly: true, body: JSON.stringify(body) });
 export const reconcileMpesaSession = (id, body) =>
   api(`/api/v1/mpesa/sessions/${id}/reconcile/`, {
     method: "POST",
