@@ -172,4 +172,7 @@ starts Linux at sign-in and keeps it open, because Windows otherwise closes it w
   YouTube account made for this only: YouTube may block an account used this way.
 - `YTDLP_PROXY`: the address of a proxy on an ordinary home or office line.
 
+**Recording to MP3**, on the same page, needs neither the server nor that program: the browser reads the recording from the
+disk and makes the MP3 itself (`recordingMp3.js`, with `mediabunny`), so nothing is uploaded. It needs Chrome or Edge.
+
 When YouTube changes and downloads stop working, deploy again with the build cache cleared: it takes the newest yt-dlp.

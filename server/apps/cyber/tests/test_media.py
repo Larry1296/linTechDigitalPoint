@@ -152,3 +152,20 @@ def test_inside_windows_the_program_also_starts_with_windows(monkeypatch):
     assert "GetFolderPath('Startup')" in ran[0][-1] and '-d "Ubuntu" --exec flock -n' in ran[0][-1]
     monkeypatch.setattr(media_worker.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError()))
     assert media_worker.with_windows() is False
+
+
+def test_a_woofer_can_show_the_title_and_artist(tmp_path):
+    """2026-12-17, owner: a player with a display must show the title and artist of every song downloaded here."""
+    import subprocess
+    assert media_worker.song_name("Thank You, Lord 🙏❤️ | 𝐋𝐢𝐯𝐞", "Deep Prayer") == ("Thank You, Lord | Live", "Deep Prayer")
+    assert media_worker.song_name("Goodness of God - CeCe Winans", "CeCe Winans") == ("Goodness of God", "CeCe Winans")
+    assert media_worker.song_name("Judikay - Omemma", "Judikay") == ("Omemma", "Judikay")
+    folder = tmp_path / "own-1"
+    folder.mkdir()
+    (folder / "job.json").write_text(json.dumps({"format": "mp3"}))
+    source, made = folder / "source.wav", folder / "0.mp3"
+    subprocess.run([media_worker.ffmpeg(), "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=1", str(source)], check=True)
+    media_worker.Job(folder).make(source, made, {"title": "Unsteady 🔥", "artist": "George Paul"}, None, True)
+    sound = made.read_bytes()
+    assert sound[:4] == b"ID3\x03" and b"TIT2" in sound[:200] and b"TPE1" in sound[:200]
+    assert sound[-128:-125] == b"TAG" and sound[-125:-95].strip(b"\0 ") == b"Unsteady" and sound[-95:-65].strip(b"\0 ") == b"George Paul"

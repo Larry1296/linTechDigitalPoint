@@ -18,6 +18,7 @@ import sys
 import threading
 import tempfile
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -45,6 +46,8 @@ MIX_WORDS = re.compile(r"\b(mix|mixx+|mixtape|mix tape|megamix|non ?-?stop|nonst
 JUNK = re.compile(r"\s*[\(\[][^\)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|4k|hd|hq|mv|m/v)\b[^\)\]]*[\)\]]", re.I)
 # Ringtone codes in Kenyan titles: "Skiza *811*274#", "[ Skiza 9045427 ]", "(SMS SKIZA 123 to 811)".
 SKIZA = re.compile(r"\s*[\(\[][^\)\]]*\bskiza\b[^\)\]]*[\)\]]|\s*[-|]?\s*\b(?:sms\s+|dial\s+)?skiza\b(?:\s+(?:code|tune))?[\s:]*[*#\d]+(?:\s+to\s+811)?", re.I)
+QUOTES = str.maketrans("‘’“”–—", "''\"\"--")
+JOINERS = "\u200b\u200d\ufe0e\ufe0f\u20e3" + "".join(map(chr, range(0x1F3FB, 0x1F400)))  # what holds an emoji together
 UNNAMED = re.compile(r"^<untitled", re.I)
 
 
@@ -99,8 +102,14 @@ def status(folder):
     return data
 
 
+def simple(text):
+    """Letters the small display of a woofer or car radio can show: no emojis, fancy letters as ordinary ones."""
+    text = unicodedata.normalize("NFKC", str(text or "")).translate(QUOTES)
+    return " ".join("".join(" " if unicodedata.category(c) in ("So", "Cs", "Co", "Cn") else c for c in text if c not in JOINERS).split())
+
+
 def tidy(text):
-    return " ".join(str(text or "").split()).strip(" -–—|")
+    return simple(text).strip(" -–—|")
 
 
 def song_name(title, channel=""):
@@ -108,6 +117,10 @@ def song_name(title, channel=""):
     clean = tidy(SKIZA.sub("", JUNK.sub("", str(title or "")))) or tidy(title)
     parts = re.split(r"\s+[-–—]\s+", clean, maxsplit=1)
     if len(parts) == 2 and all(parts):
+        # "Title - Artist": the channel's own name tells which side is the artist.
+        left, right, own = (re.sub(r"\W+", "", words).lower() for words in (*parts, str(channel or "")))
+        if len(right) > 3 and own and (right in own or own in right) and not (left in own or own in left):
+            return tidy(parts[0]), tidy(parts[1])
         return tidy(parts[1]), tidy(parts[0])
     return clean, tidy(re.sub(r"(\s+-\s+Topic|VEVO)$", "", str(channel or "")))
 
@@ -313,14 +326,16 @@ class Job:
 
     def make(self, source, made, piece, number, audio):
         cut = ["-ss", str(piece["start"]), "-to", str(piece["end"])] if number else []
-        tags = ["-metadata", f"title={piece['title']}", "-metadata", f"artist={piece['artist']}"]
+        tags = ["-metadata", f"title={simple(piece['title'])}", "-metadata", f"artist={simple(piece['artist'])}"]
         if number:
-            tags += ["-metadata", f"album={self.work['title']}", "-metadata", f"track={number}"]
+            tags += ["-metadata", f"album={simple(self.work['title'])}", "-metadata", f"track={number}"]
         how = ["-vn", "-c:a", "libmp3lame", "-b:a", "320k", "-id3v2_version", "3"] if audio else ["-c", "copy", "-movflags", "+faststart"]
         if audio and not number and self.cores >= 4:
             seconds = self.seconds(source)
             if seconds >= LONG:
                 source, how = self.together(source, seconds), ["-c", "copy", "-id3v2_version", "3"]
+        if audio:  # also the old kind of tag, the only one many woofers and car radios read for their display
+            how = [*how, "-write_id3v1", "1"]
         # The last song may end a little after the sound does, so nothing here depends on the exact end.
         self.tool(*cut, "-i", str(source), "-map_metadata", "-1", "-map_chapters", "-1", *tags, *how, str(made))
         if not made.exists() or not made.stat().st_size:

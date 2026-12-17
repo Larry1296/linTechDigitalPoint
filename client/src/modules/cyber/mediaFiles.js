@@ -111,17 +111,28 @@ export async function saveFile({ source, path, size, name, folder, signal, onPro
   if (!folder) {
     const all = [];
     await pieces(async (piece) => { all.push(piece); });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob(all));
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    return name;
+    return offer(new Blob(all), name);
   }
+  return writeInto(folder, name, (out) => pieces((piece) => out.write(piece)));
+}
+
+// Saves what is already whole, the same way.
+export const saveBlob = async (folder, name, blob) => (folder ? writeInto(folder, name, (out) => out.write(blob)) : offer(blob, name));
+
+function offer(blob, name) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  return name;
+}
+
+async function writeInto(folder, name, write) {
   const free = await freeName(folder, name);
   const out = await (await folder.getFileHandle(free, { create: true })).createWritable();
   try {
-    await pieces((piece) => out.write(piece));
+    await write(out);
     await out.close();
   } catch (err) {
     await out.abort().catch(() => {});

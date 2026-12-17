@@ -12,10 +12,12 @@
   },
   "dependencies": {
     "@hookform/resolvers": "latest",
+    "@mediabunny/mp3-encoder": "^1.66.8",
     "@tanstack/react-query": "latest",
     "@zxing/browser": "^0.1.5",
     "@zxing/library": "^0.21.3",
     "lucide-react": "latest",
+    "mediabunny": "^1.66.8",
     "react": "latest",
     "react-dom": "latest",
     "react-hook-form": "latest",

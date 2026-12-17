@@ -4,6 +4,7 @@ import { apiUrl } from "../../core/api/client";
 import { FormField } from "../../components/forms/FormField";
 import { FormError, FormSuccess } from "../../components/forms/FormNotice";
 import { canChooseFolder, COMPUTER, computerReady, fileNames, filesOf, NEWEST, partDone, readTracks, rememberComputer, safeName, saveFile, SERVER, totalDone, usesComputer } from "./mediaFiles";
+import { RecordingToMp3 } from "./RecordingToMp3";
 import "./media.css";
 
 const FORMATS = [["mp3", "MP3 (music, 320 kbps)"], ["mp4", "MP4 (video, up to 1080p)"]];
@@ -418,6 +419,7 @@ export function MediaDownloadPage() {
       </section>}
       <FormSuccess message={done} />
       <FormError title="Not everything worked." message={error} />
+      <RecordingToMp3 />
     </section>
   );
 }
