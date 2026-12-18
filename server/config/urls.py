@@ -18,11 +18,15 @@ def health(request):
     return JsonResponse({"ok": True})
 
 
-from apps.cyber.media import HelperView
+from apps.cyber.media import ArrivingView, HelperView, NextView, ProgressView
 
 urlpatterns = [
     # A program fetched from a terminal, which is not signed in; it holds nothing private.
     path("api/programs/dukaflow-downloads.py", HelperView.as_view()),
+    # What that program asks and sends when it downloads for other devices; it proves itself with its own key.
+    path("api/programs/downloads/next/", NextView.as_view()),
+    path("api/programs/downloads/<uuid:job>/", ProgressView.as_view()),
+    path("api/programs/downloads/<uuid:job>/files/<int:number>/", ArrivingView.as_view()),
     path("healthz", health),
     path("platform-admin/", admin.site.urls),
     path("api/v1/", include("api.urls")),

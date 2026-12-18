@@ -9,7 +9,7 @@ const song = { link: "https://youtu.be/aaaaaaaaaaa", error: "", video: "aaaaaaaa
 const mix = { link: "https://youtu.be/bbbbbbbbbbb", error: "", video: "bbbbbbbbbbb", title: "Gospel Mix 2026", artist: "DJ Juma", duration: 3600, mixtape: true,
   tracks: [{ title: "First", artist: "Ann", start: 0, end: 200 }, { title: "Second", artist: "Ben", start: 200, end: 400 }] };
 const SOON = { timeout: 8000 }; // the page asks the server every second and a half
-let folder, written, found;
+let folder, written, found, shared;
 const directory = (name, files = {}) => ({ name, files, requestPermission: async () => "granted", removeEntry: async () => {},
   getDirectoryHandle: async (inner) => directory(inner, files),
   getFileHandle: async (file, options) => {
@@ -22,14 +22,16 @@ beforeEach(() => {
   folder = directory("Music");
   window.showDirectoryPicker = vi.fn(async () => folder);
   let last;
+  shared = { online: false, computers: [], may_link: false };
   api.mockImplementation(async (path, options) => {
+    if (path.endsWith("/computer/")) return options?.method === "POST" ? { id: "c1", key: "secret" } : shared;
     if (options?.method === "POST") { last = JSON.parse(options.body); return { id: "j1", wrong: [] }; }
     if (options?.method === "DELETE") return undefined;
     return last.links ? { state: "done", items: found, files: [] } : { state: "done", items: [], files: (last.tracks.length ? last.tracks : [1]).map(() => ({ size: 4 })) };
   });
   apiBlob.mockImplementation(async () => new Blob(["abcd"]));
 });
-afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); delete window.showDirectoryPicker; });
+afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete window.showDirectoryPicker; });
 
 const check = async () => {
   render(<MediaDownloadPage />);
@@ -153,7 +155,7 @@ it("on this computer three songs come in together, still numbered in order, and 
     return json({ state: "done", items: path.startsWith("look") ? songs : [], files: [{ size: 4 }] });
   }));
   render(<MediaDownloadPage />);
-  expect(await screen.findByRole("heading", { name: "A faster version is ready" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "A newer version is ready" })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("YouTube links"), { target: { value: "https://youtu.be/aaaaaaaaaaa" } });
   fireEvent.click(screen.getByRole("button", { name: "Check links" }));
   await screen.findByText(/^4 Praise 4/, {}, SOON);
@@ -168,11 +170,49 @@ it("a computer set up before is waited for and connects by itself, without the s
   let runs = false;
   vi.stubGlobal("fetch", vi.fn(async () => {
     if (!runs) throw new TypeError("Failed to fetch");
-    return new Response(JSON.stringify({ ready: true, version: 2 }));
+    return new Response(JSON.stringify({ ready: true, version: 3 }));
   }));
   render(<MediaDownloadPage />);
   expect(await screen.findByRole("heading", { name: "Connecting to this computer" })).toBeInTheDocument();
   expect(screen.queryByText(/--always/)).not.toBeInTheDocument();
   runs = true;
   expect(await screen.findByText(/through this computer's own internet line/, {}, SOON)).toBeInTheDocument();
+});
+
+it("a phone downloads through the administrator's computer by itself, and is never shown a terminal command", { timeout: 20000 }, async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36");
+  shared = { online: true, computers: ["c1"], may_link: true };
+  found = [song];
+  const { unmount } = render(<MediaDownloadPage />);
+  expect(await screen.findByText(/nothing to set up on this device/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use this computer" })).not.toBeInTheDocument();
+  unmount();
+  shared = { online: false, computers: ["c1"], may_link: true };
+  const off = render(<MediaDownloadPage />);
+  expect(await screen.findByText(/is off or has no internet/)).toBeInTheDocument();
+  off.unmount();
+  shared = { online: false, computers: [], may_link: false };
+  render(<MediaDownloadPage />);
+  expect(await screen.findByText(/Ask the owner or administrator/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use this computer" })).not.toBeInTheDocument();
+});
+
+it("the administrator's computer is linked for the other devices by itself, once, and can be taken back", { timeout: 20000 }, async () => {
+  localStorage.setItem("dukaflow.ownDownloads", "1");
+  shared = { online: false, computers: [], may_link: true };
+  const links = [];
+  vi.stubGlobal("fetch", vi.fn(async (url, options) => {
+    if (url.endsWith("/link/")) { links.push(JSON.parse(options.body)); return new Response("{}"); }
+    return new Response(JSON.stringify({ ready: true, version: 3, links: links.map(({ id }) => id) }));
+  }));
+  const { unmount } = render(<MediaDownloadPage />);
+  expect(await screen.findByText(/other devices download through this computer too/)).toBeInTheDocument();
+  await waitFor(() => expect(links).toEqual([{ id: "c1", key: "secret", server: window.location.origin }]));
+  unmount();
+  shared = { online: true, computers: ["c1"], may_link: true };
+  render(<MediaDownloadPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Stop that" }));
+  expect(await screen.findByRole("button", { name: "Let them" })).toBeInTheDocument();
+  expect(api).toHaveBeenCalledWith("/api/v1/cyber/media/computer/", expect.objectContaining({ method: "DELETE" }));
+  expect(links).toHaveLength(1);
 });

@@ -166,7 +166,16 @@ server's temporary space only until the page has saved them. YouTube often refus
 confirm you're not a bot"). The page then
 offers **Use this computer**: the same `media_worker.py`, run on the person's own computer, downloads through their own
 line. It is set up once on each computer and starts with it; inside Windows (WSL) a shortcut in the Windows Startup folder
-starts Linux at sign-in and keeps it open, because Windows otherwise closes it with the last terminal. To make the server itself work, set one of these on it:
+starts Linux at sign-in and keeps it open, because Windows otherwise closes it with the last terminal.
+
+Once an owner or administrator has set up such a computer, the page links it to the business by itself, and every other
+device (phones included) downloads through it with nothing to set up: the program asks the API for work every 3 seconds,
+downloads on its own line and sends the files back through the server. It must be on and online; otherwise the server
+tries by itself. A computer linked by the platform owner does this for every business without a running one of its own.
+The jobs are folders on the server's disk, so this needs one server instance, as the downloads did before. Links are
+`tenancy.DownloadComputer`; "Stop that" on the page removes them.
+
+To make the server itself work, set one of these on it:
 
 - `YTDLP_COOKIES`: the path of a cookies.txt file (on Render, a Secret File such as `/etc/secrets/cookies.txt`). Use a
   YouTube account made for this only: YouTube may block an account used this way.

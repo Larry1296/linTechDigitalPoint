@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, FolderOpen, X } from "lucide-react";
 import { apiUrl } from "../../core/api/client";
 import { FormField } from "../../components/forms/FormField";
 import { FormError, FormSuccess } from "../../components/forms/FormNotice";
-import { canChooseFolder, COMPUTER, computerReady, fileNames, filesOf, NEWEST, partDone, readTracks, rememberComputer, safeName, saveFile, SERVER, totalDone, usesComputer } from "./mediaFiles";
+import { canChooseFolder, COMPUTER, computerReady, fileNames, filesOf, isPhone, keepAlone, keptAlone, NEWEST, partDone, readTracks, rememberComputer, safeName, saveFile, SERVER, shareComputer, sharing, stopSharing, totalDone, usesComputer } from "./mediaFiles";
 import { RecordingToMp3 } from "./RecordingToMp3";
 import "./media.css";
 
@@ -51,7 +51,7 @@ const LATE = 7; // times not found before saying more than "connecting": the com
 
 // Downloading through this computer's own internet line: a small program, set up once. Where it was set up before, the
 // page waits for it and connects by itself, and never asks for the setup again as if it was new.
-function ThisComputer({ on, old, refused, disabled, onUse, onStop }) {
+function ThisComputer({ on, old, refused, disabled, shared, alone, onShare, onUse, onStop }) {
   const [trying, setTrying] = useState(false);
   const [missing, setMissing] = useState(false);
   const [tries, setTries] = useState(0);
@@ -83,11 +83,13 @@ function ThisComputer({ on, old, refused, disabled, onUse, onStop }) {
     if (ready) onUse(ready);
   };
   if (on) return <>{old && <section className="formCard" aria-label="Newer program">
-    <h2>A faster version is ready</h2>
-    <p>Run this once more in the terminal of this computer, then refresh this page. Until then it works as before.</p>
+    <h2>A newer version is ready</h2>
+    <p>With it, phones and all your other devices download through this computer by themselves, with nothing to set up on them. Run this once more in the terminal of this computer, then refresh this page. Until then only this computer downloads this way.</p>
     <pre className="mediaCommand">{command}</pre>
     <div className="actionRow"><button type="button" className="secondary" onClick={() => void navigator.clipboard?.writeText(command)}>Copy</button></div>
-  </section>}<p className="formNotice formNoticeSuccess mediaWhere" role="status">Downloading through this computer&apos;s own internet line. <button type="button" className="secondary" disabled={disabled} onClick={onStop}>Use the server instead</button></p></>;
+  </section>}<p className="formNotice formNoticeSuccess mediaWhere" role="status">Downloading through this computer&apos;s own internet line. <button type="button" className="secondary" disabled={disabled} onClick={onStop}>Use the server instead</button></p>
+    {!old && shared?.may_link && <p className="muted mediaWhere">{alone ? "Phones and other devices do not download through this computer." : "Phones and other devices download through this computer too, by themselves, while it is on."}{" "}
+      <button type="button" className="secondary" disabled={disabled} onClick={onShare}>{alone ? "Let them" : "Stop that"}</button></p>}</>;
   const setup = <>
     <pre className="mediaCommand">{command}</pre>
     <div className="actionRow"><button type="button" className="secondary" onClick={() => void navigator.clipboard?.writeText(command)}>Copy</button></div>
@@ -102,10 +104,19 @@ function ThisComputer({ on, old, refused, disabled, onUse, onStop }) {
       <div className="actionRow"><button type="button" className="secondary" disabled={disabled} onClick={onStop}>Use the server instead</button></div>
     </section>
   );
+  if (shared?.online && !missing) return <p className="formNotice formNoticeSuccess mediaWhere" role="status">Ready. Downloads go through your DukaFlow computer, so there is nothing to set up on this device.</p>;
+  if (isPhone()) return (
+    <section className="formCard" aria-label="Your downloads computer">
+      <h2>{refused ? "YouTube refused our server" : "Download through a computer"}</h2>
+      {shared?.computers.length ? <p role="status">The computer that downloads for you is off or has no internet. Turn it on, and this page works by itself.</p>
+        : shared?.may_link ? <p>YouTube often refuses servers, but not an ordinary internet line. On a computer, open this same page and press “Use this computer”. It is done once: from then on this phone and all your other devices download through it by themselves, while it is on.</p>
+          : <p>YouTube often refuses servers, but not an ordinary internet line. Ask the owner or administrator to open this page on a computer and press “Use this computer”, once. After that this phone downloads by itself.</p>}
+    </section>
+  );
   return (
     <section className="formCard" aria-label="Use this computer">
       <h2>{refused ? "YouTube refused our server" : "Download through this computer"}</h2>
-      <p>YouTube often refuses servers, but not your own internet line. A small program on this computer does the downloading there with yt-dlp; this page works the same.</p>
+      <p>YouTube often refuses servers, but not your own internet line. A small program on this computer does the downloading there with yt-dlp; this page works the same.{shared?.may_link && " Phones and your other devices then download through it too, by themselves."}</p>
       <div className="actionRow"><button type="button" disabled={disabled || trying} onClick={() => void use()}>{trying ? "Looking for it…" : "Use this computer"}</button></div>
       {missing && <>
         <p><b>The program is not running here yet.</b> Copy this into the terminal of this computer, once (Linux or WSL). It is done only once on each computer: from then on it starts by itself whenever the computer does. If the browser asks to reach apps on this device, allow it.</p>
@@ -204,10 +215,34 @@ export function MediaDownloadPage() {
   const [version, setVersion] = useState(0); // of the program on this computer; 0 while the server is used
   const own = version > 0;
   const [refused, setRefused] = useState(false);
+  const [shared, setShared] = useState(null); // whether a computer downloads for all the business's devices
+  const [alone, setAlone] = useState(keptAlone);
+  const through = !own && Boolean(shared?.online);
   const source = own ? COMPUTER : SERVER;
   const stop = useRef(null);
   const working = busy || Boolean(looking);
   const choose = (now) => { rememberComputer(now > 0); setVersion(now); setRefused(false); setProblems([]); setError(""); };
+  // A computer turned on later is noticed by itself. Not known (no internet just now): the page works as without one.
+  useEffect(() => {
+    let live = true;
+    const look = () => sharing().then((now) => { if (live && now?.computers) setShared(now); }, () => {});
+    void look();
+    const timer = own ? undefined : setInterval(look, 15000);
+    return () => { live = false; clearInterval(timer); };
+  }, [own]);
+  // The administrator's computer, once its program runs, is offered to every other device without being asked.
+  const share = version >= NEWEST && !alone && shared?.may_link;
+  useEffect(() => {
+    if (share) shareComputer(shared).catch(() => {}); // tried again the next time the page is opened
+  }, [share]);
+  const changeSharing = async () => {
+    try {
+      if (!alone) await stopSharing();
+      setShared(await sharing());
+      keepAlone(!alone);
+      setAlone(!alone);
+    } catch (err) { setError(err.message); }
+  };
   // Leaving the page stops what is running; the browser asks first when the tab is being closed.
   useEffect(() => () => stop.current?.abort(), []);
   useEffect(() => {
@@ -242,7 +277,7 @@ export function MediaDownloadPage() {
       setItems((all) => [...all, ...ready.map((song) => ({ ...row(song, format), at: song.at }))]);
       setAsks((all) => [...all, ...good.filter((item) => item.list || item.mixtape).map((item) => ({ key: crypto.randomUUID(), item, format }))]);
       setProblems([...(found.wrong || []).map((link) => `${link}: not a YouTube link.`), ...found.items.filter((item) => item.error).map((item) => `${item.link}: ${item.error}`)]);
-      const turnedAway = !own && found.items.some((item) => /YouTube is refusing/.test(item.error));
+      const turnedAway = !own && !through && found.items.some((item) => /YouTube is refusing/.test(item.error));
       setRefused(turnedAway);
       if (!turnedAway) setLinks("");
     } catch (err) {
@@ -313,7 +348,7 @@ export function MediaDownloadPage() {
         } catch (err) {
           if (signal.aborted) { change(item.key, { state: "", note: "Stopped", progress: 0 }); return; }
           failed += 1;
-          if (!own && /YouTube is refusing/.test(err.message)) { turnedAway = true; setRefused(true); }
+          if (!own && !through && /YouTube is refusing/.test(err.message)) { turnedAway = true; setRefused(true); }
           change(item.key, { state: "failed", note: err.message, progress: 0 });
         }
       };
@@ -354,7 +389,7 @@ export function MediaDownloadPage() {
         {problems.length > 0 && <ul className="mediaProblems">{problems.map((text) => <li key={text}>{text}</li>)}</ul>}
       </section>
 
-      <ThisComputer on={own} old={version < NEWEST} refused={refused} disabled={working} onUse={choose} onStop={() => choose(0)} />
+      <ThisComputer on={own} old={version < NEWEST} refused={refused} disabled={working} shared={shared} alone={alone} onShare={() => void changeSharing()} onUse={choose} onStop={() => choose(0)} />
 
       {asks.map((found) => <Question key={found.key} found={found} onAnswer={(chosen) => answer(found, chosen)} />)}
 

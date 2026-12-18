@@ -7,6 +7,9 @@ worker writes status.json (how far it is) and the finished files, which the page
 The same file also runs on the person's own computer (python3 dukaflow-downloads.py), because YouTube refuses servers in
 data centres but not a home or shop line (2026-12-16, owner: "the app should act the same way as when i use yt-dlp").
 There it answers the downloads page on 127.0.0.1 only, to this app's own address only, and fetches nothing but YouTube.
+
+Once the page has linked it to the business, that program also downloads for the business's other devices (2026-12-18):
+it asks the app's server for their jobs and sends the finished files there. It only ever calls out; nothing calls in.
 """
 import json
 import os
@@ -19,6 +22,8 @@ import threading
 import tempfile
 import time
 import unicodedata
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,10 +35,11 @@ try:
 except ImportError:  # Windows: one person's computer needs no queue
     fcntl = None
 
-VERSION = 2  # raised when the program on people's own computers is worth getting again; the page asks them to
+VERSION = 3  # raised when the program on people's own computers is worth getting again; the page asks them to
 ABANDONED = 15 * 60  # seconds nobody has asked about a running job (the page was closed) before it is given up
 LIST_LIMIT = 100  # songs read from one playlist
 PIECE = 8 * 1024 * 1024  # a file is sent in pieces, so no request is long enough to be cut off
+SENT = 1024 * 1024  # a linked computer sends in smaller ones: a home line is slow upwards
 KEPT = 2 * 60 * 60
 FRAME, SAMPLES, FRAME_BYTES = 0.024, 1152, 960  # one MP3 frame at 48 kHz and 320 kbps: 24 ms, always 960 bytes
 LONG = 10 * 60  # seconds from which one file is made in parts, all the processor's cores together
@@ -154,10 +160,9 @@ def plain(error):
     text = re.sub(r"\x1b\[[0-9;]*m", "", str(error))
     low = text.lower()
     if "not a bot" in low or "http error 429" in low or "too many requests" in low:
-        return ("YouTube is refusing this internet connection: it asks it to sign in. It does this to servers, not to ordinary home and shop lines. "
-                "Press “Use this computer” to download through your own line.")
+        return ("YouTube is refusing this internet connection: it asks it to sign in. It does this to servers, not to ordinary home and shop lines.")
     if "failed to extract any player response" in low:
-        return "YouTube is refusing to answer from here. Try again in a moment, or press “Use this computer” to download through your own line."
+        return "YouTube is refusing to answer from here. Try again in a moment."
     for words, said in (("private video", "This video is private."), ("confirm your age", "YouTube only shows this video to signed-in adults."),
                         ("members-only", "This video is only for the channel's paying members."), ("not available in your country", "This video is blocked in the server's country."),
                         ("copyright", "This video was taken down over copyright."), ("playlist does not exist", "This playlist does not exist or is private."),
@@ -423,6 +428,135 @@ ORIGINS = ("https://dukaflow.co.ke", "https://www.dukaflow.co.ke", "http://local
 OWN = Path(tempfile.gettempdir()) / "dukaflow-downloads"
 
 
+def read_work(path, asked):
+    """(the job, the links that are not YouTube's) out of what was asked; nothing but YouTube is ever fetched."""
+    if path == "look":
+        links, wrong = read_links(asked["links"])
+        if not links or len(links) > MOST_LINKS:
+            raise ValueError("No YouTube link in that." if not links else f"Paste {MOST_LINKS} links or fewer at a time.")
+        return {"kind": "look", "links": links}, wrong
+    if path != "fetch" or asked["format"] not in ("mp3", "mp4") or not re.fullmatch(r"[\w-]{11}", asked["video"]):
+        raise KeyError(path)
+    words = lambda row: {"title": str(row["title"])[:200], "artist": str(row.get("artist") or "")[:200]}  # noqa: E731
+    tracks = [{**words(t), "start": float(t["start"]), "end": float(t["end"])} for t in (asked.get("tracks") or [])[:200]]
+    return {"kind": "fetch", "video": asked["video"], "format": asked["format"], **words(asked), "tracks": tracks}, []
+
+
+def begin(work):
+    """Starts a job on this computer; returns its id."""
+    sweep(OWN)
+    job = uuid4()
+    folder = OWN / f"own-{job.hex}"
+    folder.mkdir(mode=0o700, parents=True)
+    (folder / "job.json").write_text(json.dumps(work))
+    for sign in ("seen", "beat"):
+        (folder / sign).touch()
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(folder)], start_new_session=True, env={**os.environ, "MEDIA_SLOTS": "3"}, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return job
+
+
+LINKS = Path(__file__).resolve().with_name("dukaflow-links.json")  # the businesses this computer downloads for, with its keys
+APP = re.compile(r"https://(?:(?:api|www)\.)?dukaflow\.co\.ke|http://(?:localhost|127\.0\.0\.1):\d{2,5}")
+ASK = 3  # seconds between asking for other devices' jobs
+writing = threading.Lock()
+
+
+def links():
+    try:
+        return json.loads(LINKS.read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def keep_link(name, link):
+    """Remembers a link, or forgets it (None). Only this person can read the file: it holds the keys."""
+    with writing:
+        now = {**links(), name: link}
+        if link is None:
+            del now[name]
+        part = LINKS.with_suffix(".part")
+        part.unlink(missing_ok=True)
+        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+            json.dump(now, file)
+        part.replace(LINKS)
+
+
+def call(link, path, body, method="POST", patience=0):
+    """Asks the app's server; for up to ``patience`` seconds again, when the internet or the server is briefly away."""
+    raw = isinstance(body, bytes)
+    until = time.time() + patience
+    while True:
+        request = urllib.request.Request(f"{link['server']}/api/programs/downloads/{path}", data=body if raw else json.dumps(body).encode(), method=method,
+                                         headers={"X-Downloads-Key": link["key"], "User-Agent": f"DukaFlow-Downloads/{VERSION}",
+                                                  "Content-Type": "application/octet-stream" if raw else "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=60 if raw else 20) as answer:
+                return json.loads(answer.read() or b"{}")
+        except (OSError, ValueError) as error:  # urllib's own errors are OSErrors
+            if isinstance(error, urllib.error.HTTPError) and error.code < 500 or time.time() > until:
+                raise
+        time.sleep(2)
+
+
+def carry(link, given):
+    """One job of another device: done here, its progress told to the server, its files sent there."""
+    at, folder = f"{given['id']}/", None
+    try:
+        work = given["work"]
+        asked = {"links": " ".join(row["link"] for row in work["links"])} if work["kind"] == "look" else work
+        folder = OWN / f"own-{begin(read_work(work['kind'], asked)[0]).hex}"
+        while True:
+            (folder / "seen").touch()
+            now = status(folder)
+            if now["state"] == "done":
+                deliver(link, at, folder, now, work.get("format"))
+            call(link, at, now, patience=45)
+            if now["state"] in ("done", "failed"):
+                return
+            time.sleep(1)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        if not (isinstance(error, urllib.error.HTTPError) and error.code in (404, 410)):  # those: stopped there, or no longer linked
+            try:
+                call(link, at, {"state": "failed", "step": "", "percent": 0, "items": [], "files": [], "error": "The computer that downloads for you could not send this one. Try it again."})
+            except (OSError, ValueError):
+                pass
+    finally:
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)  # its worker, if still at it, sees it gone and stops
+
+
+def deliver(link, at, folder, now, kind):
+    whole = sum(file["size"] for file in now["files"])
+    sent, told = 0, 0
+    for number, file in enumerate(now["files"]):
+        with (folder / f"{number}.{kind}").open("rb") as made:
+            for start in range(0, file["size"], SENT):
+                if time.time() - told > 2:
+                    told = time.time()
+                    (folder / "seen").touch()
+                    call(link, at, {**now, "state": "working", "step": "Sending it to you", "percent": min(99, 100 * sent // whole)}, patience=45)
+                piece = made.read(SENT)
+                call(link, f"{at}files/{number}/?from={start}", piece, method="PUT", patience=45)
+                sent += len(piece)
+
+
+def look_for_work():
+    """For as long as the program runs: other devices' jobs, taken from the server and done here."""
+    while True:
+        for name, link in links().items():
+            try:
+                given = call(link, "next/", {})
+                if given.get("id"):
+                    threading.Thread(target=carry, args=(link, given), daemon=True).start()
+            except urllib.error.HTTPError as error:
+                if error.code == 410:
+                    keep_link(name, None)
+            except (OSError, ValueError):
+                pass  # no internet just now
+        time.sleep(ASK)
+
+
 class Desk(BaseHTTPRequestHandler):
     """The downloads page's questions, answered on this computer: the same addresses and answers as media.py's."""
     protocol_version = "HTTP/1.1"
@@ -474,7 +608,7 @@ class Desk(BaseHTTPRequestHandler):
         if not self.ours():
             return None
         if urlsplit(self.path).path == "/":
-            return self.send(200, {"ready": True, "version": VERSION})
+            return self.send(200, {"ready": True, "version": VERSION, "links": list(links())})
         folder, rest = self.job()
         if not folder:
             return None
@@ -504,32 +638,18 @@ class Desk(BaseHTTPRequestHandler):
             if size > 200_000:
                 raise ValueError("That is too much at once.")
             asked = json.loads(self.rfile.read(size))
-            work, wrong = self.read_work(urlsplit(self.path).path.strip("/"), asked)
+            path = urlsplit(self.path).path.strip("/")
+            if path == "link":
+                if not APP.fullmatch(asked["server"]) or not re.fullmatch(r"[\w-]{20,100}", asked["key"]):
+                    raise KeyError(path)
+                keep_link(str(UUID(asked["id"])), {"server": asked["server"], "key": asked["key"]})
+                return self.send(201, {})
+            work, wrong = read_work(path, asked)
         except (ValueError, KeyError, TypeError) as error:
             self.close_connection = True
             return self.send(400, {"detail": str(error) if type(error) is ValueError else "The page asked for something this program does not know. Get the newest one."})
-        sweep(OWN)
-        job = uuid4()
-        folder = OWN / f"own-{job.hex}"
-        folder.mkdir(mode=0o700, parents=True)
-        (folder / "job.json").write_text(json.dumps(work))
-        for sign in ("seen", "beat"):
-            (folder / sign).touch()
-        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(folder)], start_new_session=True, env={**os.environ, "MEDIA_SLOTS": "3"}, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        job = begin(work)
         return self.send(201, {"id": str(job), "wrong": wrong})
-
-    def read_work(self, path, asked):
-        if path == "look":
-            links, wrong = read_links(asked["links"])
-            if not links or len(links) > MOST_LINKS:
-                raise ValueError("No YouTube link in that." if not links else f"Paste {MOST_LINKS} links or fewer at a time.")
-            return {"kind": "look", "links": links}, wrong
-        if path != "fetch" or asked["format"] not in ("mp3", "mp4") or not re.fullmatch(r"[\w-]{11}", asked["video"]):
-            raise KeyError(path)
-        words = lambda row: {"title": str(row["title"])[:200], "artist": str(row.get("artist") or "")[:200]}  # noqa: E731
-        tracks = [{**words(t), "start": float(t["start"]), "end": float(t["end"])} for t in (asked.get("tracks") or [])[:200]]
-        return {"kind": "fetch", "video": asked["video"], "format": asked["format"], **words(asked), "tracks": tracks}, []
 
 
 def with_windows():
@@ -581,6 +701,7 @@ def serve():
         desk = ThreadingHTTPServer(("127.0.0.1", PORT), Desk)
     except OSError:
         sys.exit("It is already running. Go back to the downloads page.")
+    threading.Thread(target=look_for_work, daemon=True).start()
     print("Ready. Keep this window open and go back to the downloads page. Press Ctrl+C to stop.", flush=True)
     try:
         desk.serve_forever()
