@@ -143,3 +143,75 @@ class CyberJobLine(TenantModel):
         constraints = [models.CheckConstraint(condition=Q(quantity__gt=0), name="positive_cyber_line_quantity")]
         base_manager_name = "objects"
         default_manager_name = "objects"
+
+
+class ScreenProtector(TimeStamped):
+    """What makes a stock item a screen protector. Its code is the product's SKU, and its name, brand, prices, stock, low
+    stock level, photo and whether it is sold stay on the product alone, so the till, the stock pages and this one agree."""
+    variant = models.OneToOneField(ProductVariant, related_name="screen_protector", on_delete=models.CASCADE)
+    kind = models.CharField(max_length=80, blank=True)  # "11D full glue"
+    notch_style = models.CharField(max_length=80, blank=True)
+    place = models.CharField(max_length=120, blank=True)  # where the packet is: "Drawer 2, box 3"
+    notes = models.TextField(blank=True)
+    # The buying price last given here: what units added from then on cost. Stock already in keeps the price it was bought at.
+    buying_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    buying_price_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        base_manager_name = "objects"
+        default_manager_name = "objects"
+
+    def __str__(self):
+        return self.variant.sku
+
+
+class PhoneModel(TimeStamped):
+    """A phone as customers name it. ``normalized_name`` is the name without case, spaces or signs (phones.py): "Spark 8C"
+    and "spark-8c" are one phone, "A03" and "A03s" are two."""
+    brand = models.CharField(max_length=60)
+    name = models.CharField(max_length=120)
+    normalized_name = models.CharField(max_length=120)
+    aliases = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["brand", "name"]
+        base_manager_name = "objects"
+        default_manager_name = "objects"
+        constraints = [models.UniqueConstraint(fields=["organization", "brand", "normalized_name"], name="cybe_phonemodel_brand_name_org")]
+
+    def __str__(self):
+        return f"{self.brand} {self.name}"
+
+
+class ProtectorCompatibility(TimeStamped):
+    """Whether a protector fits a phone: as printed on the packet, or as found by trying it on."""
+    PRINTED, UNCLEAR, CONFIRMED, DOES_NOT_FIT = "printed", "unclear", "confirmed", "does_not_fit"
+    STATUSES = [(PRINTED, "Printed on the packet"), (UNCLEAR, "Unclear"), (CONFIRMED, "Confirmed"), (DOES_NOT_FIT, "Does not fit")]
+    TESTED = (CONFIRMED, DOES_NOT_FIT)
+    protector = models.ForeignKey(ScreenProtector, related_name="compatibility", on_delete=models.CASCADE)
+    phone_model = models.ForeignKey(PhoneModel, related_name="compatibility", on_delete=models.PROTECT)
+    status = models.CharField(max_length=12, choices=STATUSES)
+    note = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        base_manager_name = "objects"
+        default_manager_name = "objects"
+        constraints = [models.UniqueConstraint(fields=["protector", "phone_model"], name="cybe_protector_phone_once")]
+
+
+class ProtectorFitChange(TenantModel):
+    """Every change of a fit: who made it, when, and what it was before. Never edited; an undo is a change of its own."""
+    TEST, UNDO, IMPORT, REMOVED = "test", "undo", "import", "removed"
+    KINDS = [(TEST, "Tested"), (UNDO, "Undone"), (IMPORT, "Entered or imported"), (REMOVED, "Phone removed")]
+    protector = models.ForeignKey(ScreenProtector, related_name="fit_changes", on_delete=models.CASCADE)
+    phone_model = models.ForeignKey(PhoneModel, related_name="fit_changes", on_delete=models.PROTECT)
+    kind = models.CharField(max_length=10, choices=KINDS)
+    old_status = models.CharField(max_length=12, blank=True)
+    new_status = models.CharField(max_length=12, blank=True)
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, related_name="+", on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        base_manager_name = "objects"
+        default_manager_name = "objects"

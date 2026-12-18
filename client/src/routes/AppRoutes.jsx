@@ -49,6 +49,11 @@ const CyberIncomePage = page(() => import("../modules/cyber/CyberIncomePage"), "
 const CyberServiceIncomePage = page(() => import("../modules/cyber/CyberIncomePage"), "CyberServiceIncomePage");
 const MediaDownloadPage = page(() => import("../modules/cyber/MediaDownloadPage"), "MediaDownloadPage");
 const PdfToolsPage = page(() => import("../modules/cyber/PdfToolsPage"), "PdfToolsPage");
+const ProtectorsPage = page(() => import("../modules/cyber/ProtectorsPage"), "ProtectorsPage");
+const ProtectorPage = page(() => import("../modules/cyber/ProtectorPage"), "ProtectorPage");
+const NewProtectorPage = page(() => import("../modules/cyber/ProtectorPage"), "NewProtectorPage");
+const FitChangesPage = page(() => import("../modules/cyber/ProtectorPage"), "FitChangesPage");
+const ProtectorImportPage = page(() => import("../modules/cyber/ProtectorImportPage"), "ProtectorImportPage");
 const WorkersPage = page(() => import("../modules/cyber/WorkersPage"), "WorkersPage");
 const MpesaDashboardPage = page(() => import("../modules/mpesa/MpesaDashboardPage"), "MpesaDashboardPage");
 const MpesaCommissionPage = page(() => import("../modules/mpesa/MpesaCommissionPage"), "MpesaCommissionPage");
@@ -137,6 +142,11 @@ export function AppRoutes() {
         <Route path="cyber/income/:serviceId" element={<CyberServiceIncomePage />} />
         <Route path="cyber/downloads" element={<MediaDownloadPage />} />
         <Route path="cyber/pdf" element={<PdfToolsPage />} />
+        <Route path="cyber/protectors" element={<ProtectorsPage />} />
+        <Route path="cyber/protectors/new" element={<NewProtectorPage />} />
+        <Route path="cyber/protectors/import" element={<ProtectorImportPage />} />
+        <Route path="cyber/protectors/changes" element={<FitChangesPage />} />
+        <Route path="cyber/protectors/:protectorId" element={<ProtectorPage />} />
         <Route path="cyber/workers" element={<WorkersPage />} />
         <Route path="chama" element={<ChamaHomePage />} />
         <Route path="chama/setup" element={<ChamaSetupPage />} />

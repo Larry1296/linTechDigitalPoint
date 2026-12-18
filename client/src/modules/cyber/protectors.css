@@ -1,0 +1,78 @@
+/* Short pages sit in the middle of the screen (base.css); this one starts at the top, so the search box never moves while typing. */
+.pageBody:has(> .protectorsPage) { margin-block: 0 auto; }
+.protectorsPage { display: grid; gap: 1rem; min-width: 0; align-content: start; }
+.protectorsPage .formCard { display: grid; gap: .8rem; align-content: start; }
+.protectorsPage .formCard > * { margin: 0; min-width: 0; }
+.protectorsPage details.formCard:not([open]) { gap: 0; }
+.protectorsPage .formCard > .button { justify-self: start; }
+.protectorsPage > * { margin: 0; min-width: 0; }
+.protectorsPage ul { list-style: none; padding: 0; margin: 0; }
+.phoneSearch { position: relative; display: flex; align-items: center; }
+.phoneSearch > svg { position: absolute; left: 1rem; color: var(--muted); pointer-events: none; }
+.phoneSearch input { width: 100%; min-height: 3.6rem; padding: .6rem 3.6rem .6rem 3rem; font-size: 1.25rem; border: 2px solid var(--primary); border-radius: 1rem; background: var(--surface); color: var(--text); }
+.phoneSearch input::-webkit-search-cancel-button { display: none; }
+.phoneSearch > button { position: absolute; right: .5rem; min-width: 2.75rem; padding: .5rem; }
+.phoneGroup h3 { font-size: 1.2rem; }
+.phoneGroup h3 small { font-weight: 400; color: var(--muted); }
+.noProtector { font-size: 1.1rem; }
+.otherPhones { font-size: 1.05rem; }
+.protectorOffer { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: .5rem .8rem; padding: .9rem 0; border-top: 1px solid var(--line); }
+.protectorOffer.noStock .protectorPhoto { opacity: .5; }
+.protectorPhoto { width: 4.5rem; height: 4.5rem; object-fit: cover; border-radius: .6rem; background: var(--bg); flex: none; }
+.protectorPhoto.empty { display: grid; place-items: center; color: var(--muted); border: 1px dashed var(--line); }
+.offerText { display: grid; gap: .25rem; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
+.offerText a { color: inherit; }
+.offerPlace { font-weight: 600; }
+.offerFigures { display: flex; flex-wrap: wrap; gap: .25rem .8rem; align-items: baseline; font-size: 1.05rem; }
+.stockLeft { font-weight: 700; color: var(--dialog-success); }
+.stockLeft.low { color: var(--dialog-warning); }
+.stockLeft.noStock { color: var(--dialog-danger); }
+.fitBadge { display: inline-block; padding: .1rem .6rem; border: 1px solid currentColor; border-radius: 1rem; font-size: .82rem; font-weight: 600; color: var(--muted); }
+.fit-printed, .fit-confirmed { color: var(--dialog-success); }
+.fit-unclear { color: var(--dialog-warning); }
+.fit-does_not_fit { color: var(--dialog-danger); }
+.fitButtons { display: flex; gap: .5rem; }
+.protectorOffer .fitButtons { grid-column: 1 / -1; }
+.fitButtons button { flex: 1; min-height: 2.75rem; white-space: nowrap; }
+.fitYes[aria-pressed="true"] { border-color: var(--dialog-success); color: var(--dialog-success); }
+.fitNo[aria-pressed="true"] { border-color: var(--dialog-danger); color: var(--dialog-danger); }
+.fitSaved { position: sticky; top: 4.5rem; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .7rem 1rem; border: 1px solid var(--dialog-success); border-radius: .8rem; background: var(--surface); }
+.fitSaved span { min-width: 0; overflow-wrap: anywhere; }
+.protectorList > li { border-top: 1px solid var(--line); }
+.protectorList a { display: flex; gap: .8rem; padding: .8rem 0; color: inherit; text-decoration: none; }
+.protectorHead { display: grid; gap: 1rem; }
+.protectorHead img.protectorPhoto { width: min(100%, 14rem); height: 10rem; }
+.protectorHead dl, .importRow dl { display: grid; gap: .4rem; margin: 0; }
+.protectorHead dl > div, .importRow dl > div { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line); padding-bottom: .3rem; }
+.protectorsPage dt { color: var(--muted); }
+.protectorsPage dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.phoneRows > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: center; padding: .7rem 0; border-top: 1px solid var(--line); }
+.phoneName { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; }
+.phoneRows .fitButtons { grid-column: 1 / -1; grid-row: 2; }
+.phoneRemove { min-width: 2.75rem; min-height: 2.75rem; padding: .4rem; }
+.fitChanges > li { display: flex; justify-content: space-between; align-items: center; gap: .8rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.fitChanges > li > div { display: grid; gap: .15rem; min-width: 0; }
+.protectorsPage details > summary { cursor: pointer; font-weight: 600; min-height: 2rem; }
+.protectorForm { display: grid; gap: .8rem; }
+.protectorForm label { display: grid; gap: .25rem; min-width: 0; }
+.protectorForm input, .protectorForm select { width: 100%; min-width: 0; }
+.importBox { display: grid; gap: .4rem; }
+.importBox textarea { width: 100%; font-family: ui-monospace, monospace; font-size: .95rem; }
+.importRows > li { padding: 1rem 0; border-top: 1px solid var(--line); display: grid; gap: .5rem; }
+.importRow h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.importRow p { margin: 0; }
+.importRow details li { padding: .25rem 0; }
+.import-new h3 .fitBadge { color: var(--dialog-success); }
+.import-updated h3 .fitBadge { color: var(--primary); }
+.import-error h3 .fitBadge, .importError { color: var(--dialog-danger); }
+.importWarning { color: var(--dialog-warning); font-weight: 600; }
+.importExample { overflow-x: auto; padding: .8rem; background: var(--bg); border-radius: .6rem; font-size: .82rem; }
+.protectorsPage details > ul { list-style: disc; padding-left: 1.2rem; display: grid; gap: .4rem; }
+@media (min-width: 720px) {
+  .protectorOffer { grid-template-columns: 4.5rem minmax(0, 1fr) auto; align-items: center; }
+  .protectorOffer .fitButtons { grid-column: auto; }
+  .phoneRows > li { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .phoneRows .fitButtons { grid-column: auto; grid-row: auto; }
+  .protectorForm { grid-template-columns: 1fr 1fr; }
+  .protectorForm > h2, .protectorForm > .actionRow, .protectorForm > .formNotice { grid-column: 1 / -1; }
+}
