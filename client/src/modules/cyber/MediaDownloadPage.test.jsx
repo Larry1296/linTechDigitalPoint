@@ -25,7 +25,7 @@ beforeEach(() => {
   program = vi.fn(async (url, options) => {
     const path = url.replace("http://127.0.0.1:8717/", "");
     const json = (body) => new Response(JSON.stringify(body));
-    if (!path) return json({ ready: true, version: 4 });
+    if (!path) return json({ ready: true, version: 5 });
     if (options?.method === "POST") {
       jobs.push(JSON.parse(options.body));
       if (path === "fetch/") asked.push(jobs.at(-1));
@@ -42,7 +42,7 @@ afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobal
 
 const check = async () => {
   render(<MediaDownloadPage />);
-  fireEvent.change(await screen.findByLabelText("YouTube links"), { target: { value: "https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb" } });
+  fireEvent.change(await screen.findByLabelText("YouTube or Facebook links"), { target: { value: "https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb" } });
   fireEvent.click(screen.getByRole("button", { name: "Check links" }));
 };
 const fetched = () => asked;
@@ -152,11 +152,11 @@ it("a new business is shown every step for its own computer, and the page connec
   render(<MediaDownloadPage />);
   expect(await screen.findByRole("heading", { name: "Set up this computer to download" })).toBeInTheDocument();
   expect(screen.getByText(/^irm http.*\/api\/programs\/dukaflow-downloads\.ps1 \| iex$/)).toBeInTheDocument();
-  expect(screen.queryByLabelText("YouTube links")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("YouTube or Facebook links")).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/This computer has/), { target: { value: "linux" } });
   expect(screen.getByText(/dukaflow-downloads\.py --always/)).toBeInTheDocument();
   program.mockImplementation(usual);
-  expect(await screen.findByLabelText("YouTube links", {}, SOON)).toBeInTheDocument();
+  expect(await screen.findByLabelText("YouTube or Facebook links", {}, SOON)).toBeInTheDocument();
   expect(screen.getByText(/through this computer and its own internet/)).toBeInTheDocument();
 });
 
@@ -182,10 +182,10 @@ it("connects again by itself when the program stopped meanwhile", { timeout: 200
   found = [song];
   const usual = program.getMockImplementation();
   render(<MediaDownloadPage />);
-  fireEvent.change(await screen.findByLabelText("YouTube links"), { target: { value: "https://youtu.be/aaaaaaaaaaa" } });
+  fireEvent.change(await screen.findByLabelText("YouTube or Facebook links"), { target: { value: "https://youtu.be/aaaaaaaaaaa" } });
   program.mockImplementation(async () => { throw new TypeError("Failed to fetch"); });
   fireEvent.click(screen.getByRole("button", { name: "Check links" }));
   expect(await screen.findByRole("heading", { name: "Connecting to this computer" })).toBeInTheDocument();
   program.mockImplementation(usual);
-  expect(await screen.findByLabelText("YouTube links", {}, SOON)).toHaveValue("https://youtu.be/aaaaaaaaaaa");
+  expect(await screen.findByLabelText("YouTube or Facebook links", {}, SOON)).toHaveValue("https://youtu.be/aaaaaaaaaaa");
 });

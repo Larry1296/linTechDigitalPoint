@@ -1,4 +1,4 @@
-"""YouTube songs and videos downloaded at the cyber desk, as MP3 or MP4 (2026-12-16, owner).
+"""YouTube and Facebook songs and videos downloaded at the cyber desk, as MP3 or MP4 (2026-12-16, owner).
 
 Every computer does its own downloading, through its own internet line (2026-12-18, owner: DukaFlow is for many
 businesses, so each uses its own computer, never ours or another's): YouTube refuses servers anyway. The page talks to a

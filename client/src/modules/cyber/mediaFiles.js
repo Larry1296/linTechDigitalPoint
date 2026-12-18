@@ -24,13 +24,13 @@ export const usesComputer = () => { try { return localStorage.getItem(REMEMBER) 
 export function rememberComputer() {
   try { localStorage.setItem(REMEMBER, "1"); } catch { /* asked again next time */ }
 }
-export const NEWEST = 2; // VERSION in media_worker.py: an older program still works, but slower
+export const NEWEST = 5; // VERSION in media_worker.py: an older program still works, but not with Facebook
 // The program's version, or 0 when it is not running.
 export const computerReady = () => ask("", {}).then((answer) => answer.json()).then((data) => data.version || 1, () => 0);
 
 const tidy = (text) => String(text || "").replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim(); // eslint-disable-line no-control-regex
 
-// How far one song is, 0 to 1: most of the time goes to getting it from YouTube, then making the file, then saving it.
+// How far one song is, 0 to 1: most of the time goes to getting it from the site, then making the file, then saving it.
 export function partDone({ state, step, percent }) {
   if (state === "done") return 0.9;
   const part = (Number(percent) || 0) / 100;

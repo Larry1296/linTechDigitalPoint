@@ -42,8 +42,8 @@ export function DownloadsSetup() {
       <p>This page then connects by itself. If the browser asks to reach other apps or devices, choose <b>Allow</b>. From then on the program starts with the computer: nobody has to do this again.</p>
       <h3>Download songs and videos</h3>
       <ol>
-        <li>On YouTube, copy the link of the song, video, mixtape or playlist.</li>
-        <li>Paste it under <b>YouTube links</b>. For many, put one on each line.</li>
+        <li>On YouTube, copy the link of the song, video, Short, mixtape or playlist. On Facebook, open the video or reel, press <b>Share</b>, then <b>Copy link</b>. Only public Facebook videos work, not private ones or those in closed groups.</li>
+        <li>Paste it under <b>YouTube or Facebook links</b>. For many, put one on each line.</li>
         <li>Choose <b>MP3</b> for music or <b>MP4</b> for video, and press <b>Check links</b>.</li>
         <li>For a mixtape or playlist, choose all of it or tick the songs wanted.</li>
         <li>Correct the titles or the order if you like, press <b>Browse</b> to choose the folder or flash drive, then press <b>Download</b>.</li>
@@ -53,7 +53,7 @@ export function DownloadsSetup() {
       <ul>
         <li><b>It does not connect:</b> restart the computer and open this page again. If it still does not, do the setup once more; it repairs itself.</li>
         <li><b>You chose Block by mistake:</b> click the sign at the left of the address at the top of the browser, allow access to apps on this device (or the local network), and refresh.</li>
-        <li><b>Downloads worked before and now fail:</b> YouTube changes now and then. Do the setup once more to get the newest version.</li>
+        <li><b>Downloads worked before and now fail:</b> YouTube and Facebook change now and then. Do the setup once more to get the newest version.</li>
         <li><b>Another computer:</b> each one downloads for itself, so do the setup there too. No other business can use yours.</li>
       </ul>
     </div>

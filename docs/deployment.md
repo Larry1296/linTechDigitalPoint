@@ -169,7 +169,7 @@ another's computer. The page and its menu link are for computers only, not phone
   `%LOCALAPPDATA%\DukaFlow` and a shortcut in the Startup folder. No administrator rights are needed.
 - **Linux** (also inside Windows, WSL): one line in the terminal; a systemd user service starts it with the computer.
 
-When YouTube changes and downloads stop working on a computer, the same line run again there takes the newest yt-dlp.
+It takes YouTube links and public Facebook videos and reels. When either site changes and downloads stop working on a computer, the same line run again there takes the newest yt-dlp.
 
 **Recording to MP3**, on the same page, does not need that program: the browser reads the recording from the
 disk and makes the MP3 itself (`recordingMp3.js`, with `mediabunny`), so nothing is uploaded. It needs Chrome or Edge.

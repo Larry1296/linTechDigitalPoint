@@ -1,8 +1,9 @@
-"""The downloads program of a person's own computer: looks up and downloads YouTube links with yt-dlp.
+"""The downloads program of a person's own computer: looks up and downloads YouTube and Facebook links with yt-dlp.
 
 YouTube refuses servers in data centres but not a home or shop line, so every computer runs its own (2026-12-16, owner:
 "the app should act the same way as when i use yt-dlp"). It is set up once (media_windows.ps1 on Windows, --always on
-Linux). It answers the downloads page on 127.0.0.1 only, to this app's own address only, and fetches nothing but YouTube.
+Linux). It answers the downloads page on 127.0.0.1 only, to this app's own address only, and fetches nothing but YouTube
+and Facebook videos and reels (2026-12-18, owner).
 
 Each job is a process of its own, this same file with a job folder: job.json says what to do, and the worker writes
 status.json (how far it is) and the finished files, which the page then fetches in pieces. It needs no Django.
@@ -29,7 +30,7 @@ try:
 except ImportError:  # Windows: no queue
     fcntl = None
 
-VERSION = 4  # raised when the program on people's own computers is worth getting again; the page asks them to
+VERSION = 5  # raised when the program on people's own computers is worth getting again; the page asks them to
 ABANDONED = 15 * 60  # seconds nobody has asked about a running job (the page was closed) before it is given up
 LIST_LIMIT = 100  # songs read from one playlist
 PIECE = 8 * 1024 * 1024  # a file is sent in pieces, so no request is long enough to be cut off
@@ -40,6 +41,11 @@ SILENT = 60  # seconds without a sign of life before a running job counts as sto
 MOST_LINKS = 50
 LINK = re.compile(r"(?:https?://)?(?:www\.|m\.|music\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be)/\S+", re.I)
 VIDEO = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/|/embed/)([\w-]{11})(?![\w-])", re.I)
+# A Facebook reel or video with its number in the link, or the short link its Share button copies, which hides the number.
+FACEBOOK = re.compile(r"(?:https?://)?(?:(?:www|m|web|mbasic)\.)?facebook\.com/(?:reels?/|watch/?\?(?:\S*&)?v=|video\.php\?(?:\S*&)?v=|[^/\s?#]+/videos/(?:[^/\s?#]+/)?)(\d{5,25})(?!\d)\S*", re.I)
+SHARED = re.compile(r"(?:https?://)?(?:(?:(?:www|m|web)\.)?(facebook\.com/share/(?:[rv]/)?[\w-]+)|(fb\.watch/[\w-]+))/?(?:[?#]\S*)?", re.I)
+KNOWN = re.compile(r"[\w-]{11}|fb\.\d{5,25}")  # a video's name here: YouTube's own, or "fb." and Facebook's number
+COUNTS = re.compile(r"^(?:[\d.,]+\s*[KMB]?\s+(?:views?|reactions?|comments?|shares?)\s*(?:·\s*)?)+\|\s*", re.I)
 LIST = re.compile(r"[?&]list=([\w-]{2,80})", re.I)
 MIX_WORDS = re.compile(r"\b(mix|mixx+|mixtape|mix tape|megamix|non ?-?stop|nonstop|dj set|medley|compilation|full album)\b", re.I)
 JUNK = re.compile(r"\s*[\(\[][^\)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|4k|hd|hq|mv|m/v)\b[^\)\]]*[\)\]]", re.I)
@@ -51,12 +57,21 @@ UNNAMED = re.compile(r"^<untitled", re.I)
 
 
 def read_links(text):
-    """The YouTube links in what was pasted, each once: ([{link, video, list}], [what is not one])."""
+    """The YouTube and Facebook links in what was pasted, each once: ([{link, video, list}], [what is not one]).
+    A shared Facebook link has neither video nor list: Facebook says which video it is when it is looked at."""
     found, wrong, seen = [], [], set()
     for word in str(text or "").replace(",", " ").split():
         match = LINK.fullmatch(word)
         video, songs = (VIDEO.search(word), LIST.search(word)) if match else (None, None)
         key = (video and video[1], songs and songs[1])
+        if reel := FACEBOOK.fullmatch(word):
+            key = (f"fb.{reel[1]}", None)
+        elif shared := SHARED.fullmatch(word):
+            address = f"https://www.{shared[1]}/" if shared[1] else f"https://{shared[2]}/"
+            if address not in seen:
+                seen.add(address)
+                found.append({"link": address, "video": "", "list": ""})
+            continue
         if not any(key):
             if "." in word or "/" in word:
                 wrong.append(word[:200])
@@ -149,6 +164,21 @@ def tracks_of(info):
     return found
 
 
+def address(video):
+    return f"https://www.facebook.com/watch/?v={video[3:]}" if video.startswith("fb.") else f"https://www.youtube.com/watch?v={video}"
+
+
+def facebook_row(info):
+    """Facebook gives "4.6K views · 77 reactions | What it says | Who posted it" as the title, or only who posted it."""
+    who = tidy(info.get("uploader"))
+    title = tidy(re.sub(r"\s+on Reels$", "", COUNTS.sub("", str(info.get("title") or ""))))
+    if who and title.endswith(f"| {who}"):
+        title = tidy(title[:-len(who)])
+    if not title or title in (who, "Facebook"):
+        title = tidy((str(info.get("description") or "").strip().splitlines() or [""])[0]) or "Facebook video"
+    return {"video": f"fb.{info['id']}", "title": title[:120].strip(), "artist": who, "duration": info.get("duration") or 0, "mixtape": False, "tracks": []}
+
+
 def video_row(info):
     title, artist = song_name(info.get("title"), info.get("channel") or info.get("uploader"))
     if info.get("track"):
@@ -160,10 +190,20 @@ def video_row(info):
     return {"video": info["id"], "title": title, "artist": artist, "duration": seconds, "mixtape": mixtape, "tracks": tracks if mixtape else []}
 
 
-def plain(error):
+def plain(error, facebook=False):
     """yt-dlp's error in words for the person at the desk."""
     text = re.sub(r"\x1b\[[0-9;]*m", "", str(error))
     low = text.lower()
+    if facebook:
+        if any(words in low for words in ("http error 429", "too many requests", "temporarily blocked")):
+            return "Facebook is refusing this internet connection for now. Wait a while and try again."
+        if "age-restricted" in low:
+            return "Facebook only shows this video to signed-in adults."
+        if any(words in low for words in ("no video found", "cannot parse data", "unsupported url", "log in", "logged-in", "logged in", "login", "registered users", "not available", "unavailable", "private", "http error 404")):
+            return "Facebook does not show this one to everybody: it is private, removed, or not a video. Only public videos and reels can be downloaded."
+        if "larger than max-filesize" in low:
+            return "This video is too big to download here."
+        return "Facebook did not give this one: " + re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*\S+:\s*)?", "", text)[:200]
     if "not a bot" in low or "http error 429" in low or "too many requests" in low:
         return "YouTube is refusing this internet connection for now. Wait a while, or connect the computer to another line, such as a phone's hotspot."
     if "failed to extract any player response" in low:
@@ -239,29 +279,32 @@ class Job:
 
     def look_at(self, link):
         item = {"link": link["link"], "error": ""}
+        facebook = link["video"].startswith("fb.") or not (link["video"] or link["list"])
         try:
-            if link["video"]:
+            if link["video"] or facebook:
                 tool = self.youtube()
-                info = tool.extract_info(f"https://www.youtube.com/watch?v={link['video']}", download=False)
+                info = tool.extract_info(address(link["video"]) if link["video"] else link["link"], download=False)
+                if facebook and (info.get("extractor_key") != "Facebook" or not KNOWN.fullmatch(f"fb.{info.get('id')}")):
+                    raise ValueError("no video found")  # a shared photo, post or page
                 if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
                     raise ValueError("live")
-                item.update(video_row(info))
-                # Kept for the download, so YouTube is not asked the same thing twice.
-                part = self.cache / f"{link['video']}.{uuid4().hex}"
+                item.update(facebook_row(info) if facebook else video_row(info))
+                # Kept for the download, so the site is not asked the same thing twice.
+                part = self.cache / f"{item['video']}.{uuid4().hex}"
                 part.write_text(json.dumps(tool.sanitize_info(info)))
-                part.replace(self.known(link["video"]))
+                part.replace(self.known(item["video"]))
             if link["list"]:
                 item["list"] = self.songs(link)
         except Exception as error:
             if "video" not in item:  # the song itself was read: only its list could not be
-                item["error"] = "This is live now: download it once it has ended." if str(error) == "live" else plain(error)
+                item["error"] = "This is live now: download it once it has ended." if str(error) == "live" else plain(error, facebook)
         return item
 
     def known(self, video):
         return self.cache / f"{video}.info.json"
 
     def get(self, tool):
-        """Downloads with what checking the link already learnt, if that is fresh; else YouTube is asked."""
+        """Downloads with what checking the link already learnt, if that is fresh; else the site is asked."""
         known = self.known(self.work["video"])
         try:
             fresh = time.time() - known.stat().st_mtime < KEPT
@@ -274,7 +317,7 @@ class Job:
                 info.pop(old, None)
             tool.process_ie_result(info, download=True)
         else:
-            tool.extract_info(f"https://www.youtube.com/watch?v={self.work['video']}", download=True)
+            tool.extract_info(address(self.work["video"]), download=True)
 
     def songs(self, link):
         address = (f"https://www.youtube.com/watch?v={link['video']}&list={link['list']}" if link["video"]
@@ -286,7 +329,7 @@ class Job:
         return {"title": tidy(found.get("title")), "songs": songs}
 
     def fetch(self):
-        audio = self.work["format"] == "mp3"
+        audio, site = self.work["format"] == "mp3", "Facebook" if self.work["video"].startswith("fb.") else "YouTube"
 
         def progress(data):
             total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
@@ -294,21 +337,23 @@ class Job:
                 self.said = time.time()
                 self.say(percent=min(99, round(100 * (data.get("downloaded_bytes") or 0) / total)))
         self.said = 0
-        self.say(state="working", step="Getting it from YouTube")
+        self.say(state="working", step=f"Getting it from {site}")
         # MP3: the best sound there is. MP4: up to 1080p as H.264 with AAC, which every TV, phone and car plays.
         choice = {"format": "bestaudio/best"} if audio else {"format": "bv*+ba/b", "format_sort": ["res:1080", "vcodec:h264", "acodec:aac"], "merge_output_format": "mp4"}
+        if site == "Facebook" and not audio:  # its sharper versions are AV1, which many TVs and phones do not play; "hd" is H.264
+            choice["format"] = "hd/sd/b/bv*+ba"
         tool = self.youtube(outtmpl=str(self.folder / "source.%(ext)s"), progress_hooks=[progress], max_filesize=4 * 1024 ** 3, **choice)
         for left in (2, 1, 0):
             try:
                 self.get(tool)
                 break
             except Exception as error:
-                # YouTube now and then refuses the file it just offered: asked afresh, it gives a new address.
+                # The site now and then refuses the file it just offered: asked afresh, it gives a new address.
                 if not left or "403" not in str(error):
                     raise
                 for part in self.folder.glob("source.*"):
                     part.unlink()
-                self.say(step="YouTube refused it; asking again", percent=0)
+                self.say(step=f"{site} refused it; asking again", percent=0)
                 time.sleep(4)
         source = next((p for p in self.folder.glob("source.*") if p.suffix not in (".part", ".ytdl")), None)
         if not source:
@@ -408,7 +453,7 @@ class Job:
             try:
                 self.look() if self.work["kind"] == "look" else self.fetch()
             except Exception as error:
-                self.say(state="failed", step="", error=plain(error))
+                self.say(state="failed", step="", error=plain(error, self.work.get("video", "").startswith("fb.")))
 
 
 class _Only:
@@ -530,9 +575,9 @@ class Desk(BaseHTTPRequestHandler):
         if path == "look":
             links, wrong = read_links(asked["links"])
             if not links or len(links) > MOST_LINKS:
-                raise ValueError("No YouTube link in that." if not links else f"Paste {MOST_LINKS} links or fewer at a time.")
+                raise ValueError("No YouTube or Facebook video link in that." if not links else f"Paste {MOST_LINKS} links or fewer at a time.")
             return {"kind": "look", "links": links}, wrong
-        if path != "fetch" or asked["format"] not in ("mp3", "mp4") or not re.fullmatch(r"[\w-]{11}", asked["video"]):
+        if path != "fetch" or asked["format"] not in ("mp3", "mp4") or not KNOWN.fullmatch(asked["video"]):
             raise KeyError(path)
         words = lambda row: {"title": str(row["title"])[:200], "artist": str(row.get("artist") or "")[:200]}  # noqa: E731
         tracks = [{**words(t), "start": float(t["start"]), "end": float(t["end"])} for t in (asked.get("tracks") or [])[:200]]

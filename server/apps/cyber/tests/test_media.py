@@ -19,6 +19,22 @@ def test_links_are_read_once_each_and_only_from_youtube():
     assert len(wrong) == 2
 
 
+def test_facebook_videos_and_reels_are_read_too():
+    """2026-12-18, owner: a Facebook reel was refused with "No YouTube link in that"."""
+    found, wrong = media_worker.read_links(
+        "https://www.facebook.com/reel/1558116279481492 https://m.facebook.com/watch/?ref=x&v=1558116279481492 facebook.com/some.page/videos/a-title/123456789/?x=1 "
+        "https://www.facebook.com/share/r/1AbC-dEf/?mibextid=x https://fb.watch/aBc_12/ https://www.facebook.com/share/r/1AbC-dEf/ "
+        "https://www.facebook.com/some.page https://facebook.com.evil.example/reel/1558116279481492 https://evil.example/facebook.com/share/r/1AbC")
+    assert [(row["video"], row["link"]) for row in found[:2]] == [("fb.1558116279481492", "https://www.facebook.com/reel/1558116279481492"), ("fb.123456789", "facebook.com/some.page/videos/a-title/123456789/?x=1")]
+    assert [(row["video"], row["link"]) for row in found[2:]] == [("", "https://www.facebook.com/share/r/1AbC-dEf/"), ("", "https://fb.watch/aBc_12/")]
+    assert len(wrong) == 3
+    row = media_worker.facebook_row({"id": "12345", "title": "4.6K views · 77 reactions | Praise him 🙏 | Deep Prayer", "uploader": "Deep Prayer", "duration": 9.8})
+    assert (row["video"], row["title"], row["artist"]) == ("fb.12345", "Praise him", "Deep Prayer")
+    bare = {"id": "12345", "title": "1 view · 2 reactions | Deep Prayer on Reels", "uploader": "Deep Prayer"}
+    assert media_worker.facebook_row(bare)["title"] == "Facebook video" and media_worker.facebook_row({**bare, "description": "Sunday service\nmore"})["title"] == "Sunday service"
+    assert "private" in media_worker.plain("ERROR: [facebook] 1: No video found. Check if this post is accessible", True)
+
+
 def test_a_mixtape_is_told_from_a_song():
     song = media_worker.video_row({"id": "a", "title": "Otile Brown - Vitu Ndogo (Official Video)", "channel": "OtileVEVO", "duration": 200})
     assert (song["title"], song["artist"], song["mixtape"]) == ("Vitu Ndogo", "Otile Brown", False)
@@ -59,7 +75,7 @@ def test_the_program_for_the_persons_own_computer_answers_only_this_apps_page(tm
         assert ask("/")[0] == 200
         assert ask("/", origin="https://evil.example")[0] == 403 and ask("/fetch/", song, origin="https://evil.example")[0] == 403
         assert ask("/", Host="evil.example")[0] == 403
-        assert ask("/fetch/", {**song, "video": "../../etc/pw"})[0] == 400 and ask("/look/", {"links": "https://example.com/a"})[0] == 400
+        assert ask("/fetch/", {**song, "video": "../../etc/pw"})[0] == 400 and ask("/fetch/", {**song, "video": "fb.../../etc"})[0] == 400 and ask("/look/", {"links": "https://example.com/a"})[0] == 400
         assert not started
         code, made = ask("/fetch/", song)
         at = f"/{json.loads(made)['id']}/"

@@ -75,7 +75,7 @@ function useComputer() {
 function ThisComputer({ version, tries }) {
   if (version) return <>
     <p className="formNotice formNoticeSuccess mediaWhere" role="status">Ready. Downloads go through this computer and its own internet.</p>
-    {version < NEWEST && <section className="formCard" aria-label="Newer program"><h2>A newer version is ready</h2><p>Do the setup below once more to get it. Until then it works as before.</p></section>}
+    {version < NEWEST && <section className="formCard" aria-label="Newer program"><h2>A newer version is ready</h2><p>It also downloads Facebook videos and reels. Do the setup below once more, the same way as the first time, to get it. Until then only YouTube links work.</p></section>}
     <details className="formCard" open={version < NEWEST}><summary>Guidelines: setting up a computer and downloading</summary><DownloadsSetup /></details>
   </>;
   if (version === null) return <p className="muted" role="status">Looking for the downloads program on this computer…</p>;
@@ -229,7 +229,7 @@ function Downloads() {
       const ready = good.filter((item) => !item.list && !item.mixtape);
       setItems((all) => [...all, ...ready.map((song) => ({ ...row(song, format), at: song.at }))]);
       setAsks((all) => [...all, ...good.filter((item) => item.list || item.mixtape).map((item) => ({ key: crypto.randomUUID(), item, format }))]);
-      setProblems([...(found.wrong || []).map((link) => `${link}: not a YouTube link.`), ...found.items.filter((item) => item.error).map((item) => `${item.link}: ${item.error}`)]);
+      setProblems([...(found.wrong || []).map((link) => `${link}: not a YouTube or Facebook video link.`), ...found.items.filter((item) => item.error).map((item) => `${item.link}: ${item.error}`)]);
       if (!found.items.every((item) => item.error)) setLinks(""); // else they are there to check again
     } catch (err) {
       if (err.name !== "AbortError") setError(err.message);
@@ -279,7 +279,7 @@ function Downloads() {
       }
       const one = async (item) => {
         const called = files.flatMap((file, n) => (file.item === item.key ? [names[n]] : []));
-        // It only ever goes forward: a video comes as picture then sound, each counted from zero by YouTube.
+        // It only ever goes forward: a video comes as picture then sound, each counted from zero by the site.
         const tell = (note, part = 0) => change(item.key, (now) => ({ state: "working", note, progress: Math.max(now.progress || 0, part) }));
         try {
           change(item.key, { state: "working", note: "Starting", progress: 0 });
@@ -326,8 +326,8 @@ function Downloads() {
       <ThisComputer version={version} tries={tries} />
 
       {Boolean(version) && <section className="formCard" aria-label="Links">
-        <label className="mediaTimes">YouTube links
-          <textarea rows={4} value={links} disabled={working} onChange={(event) => setLinks(event.target.value)} placeholder="Paste one link, or many: one on each line. Songs, videos, mixtapes and playlists." />
+        <label className="mediaTimes">YouTube or Facebook links
+          <textarea rows={4} value={links} disabled={working} onChange={(event) => setLinks(event.target.value)} placeholder="Paste one link, or many: one on each line. Songs, videos, reels, mixtapes and playlists." />
         </label>
         <FormField label="Download as">
           <select value={format} disabled={working} onChange={(event) => setFormat(event.target.value)}>{FORMATS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
