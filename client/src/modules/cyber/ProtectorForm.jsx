@@ -6,6 +6,7 @@ import { checkProtectors, getProtector, savePhoto, saveProtectors } from "./prot
 
 const FIELDS = ["name", "brand", "type", "notch_style", "storage_location", "notes", "buying_price", "selling_price", "quantity", "low_stock_level"];
 const NUMBERS = new Set(["buying_price", "selling_price", "quantity", "low_stock_level"]);
+const NEEDED = { quantity: "quantity", buying_price: "buying price", selling_price: "selling price" };
 const plain = (value) => (value === null || value === undefined ? "" : String(value));
 const start = (item, key) => {
   const value = plain(item?.[key === "quantity" ? "on_hand" : key]); // counted with those set aside for customers
@@ -26,7 +27,9 @@ export function ProtectorForm({ item, onSaved, onCancel }) {
 
   const save = async (event) => {
     event.preventDefault();
-    const changed = Object.fromEntries(FIELDS.filter((key) => values[key] !== start(item, key)).filter((key) => !NUMBERS.has(key) || values[key] !== "").map((key) => [key, values[key]]));
+    const changed = Object.fromEntries(FIELDS.filter((key) => values[key] !== start(item, key)).map((key) => [key, values[key]]));
+    const emptied = Object.keys(NEEDED).find((key) => changed[key] === "");
+    if (emptied) return setError(`Enter the ${NEEDED[emptied]}. It cannot be left empty; type 0 if you mean zero.`); // never saved as 0
     const data = { code: item ? item.code : code, ...changed };
     setBusy(true);
     setError("");
@@ -58,7 +61,7 @@ export function ProtectorForm({ item, onSaved, onCancel }) {
       {field("type", "Type", { maxLength: 80, placeholder: "11D full glue" })}
       {field("notch_style", "Notch style", { maxLength: 80, placeholder: "Waterdrop" })}
       {field("selling_price", "Selling price, with fitting", { required: true })}
-      {field("buying_price", item ? "Buying price of the next ones" : "Buying price", { required: !item })}
+      {field("buying_price", item ? "Buying price of the next ones" : "Buying price", { required: !item || start(item, "buying_price") !== "" })}
       {field("quantity", "How many in stock", { required: true })}
       {field("low_stock_level", "Warn when this many are left")}
       {field("storage_location", "Where it is kept", { maxLength: 120, placeholder: "Drawer 2, box 3" })}

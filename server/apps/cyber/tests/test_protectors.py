@@ -315,3 +315,30 @@ def test_another_business_sees_and_changes_nothing(shop):
     assert other.owner.post(f"{AT}{pk}/damaged/", {"quantity": 1, "idempotency_key": "tap-123456"}, format="json").status_code == 404
     other.save({**PACKET, "quantity": 3})  # the same code in another shop is its own
     assert (D(str(other.one()["quantity"])), D(str(shop.one()["quantity"]))) == (3, 10)
+
+
+NUMBER_BOXES = ["quantity", "buying_price", "selling_price"]
+
+
+@pytest.mark.parametrize("key", NUMBER_BOXES)
+@pytest.mark.parametrize("blank", ["", "  ", None])
+def test_a_blank_number_in_an_import_leaves_it_as_it_was(shop, key, blank):
+    shop.save(PACKET)
+    row = shop.check({"code": "SP-001", "type": "Matte", key: blank})["rows"][0]
+    assert row["action"] == "updated" and [change["field"] for change in row["changes"]] == ["type"] and not row["warnings"]
+    shop.save({"code": "SP-001", "type": "Matte", key: blank})
+    assert [D(str(shop.one()[name])) for name in NUMBER_BOXES] == [10, 50, 150]
+    assert "needs its" in shop.check({**PACKET, "code": "SP-2", key: blank})["rows"][0]["errors"][0]
+
+
+@pytest.mark.parametrize("key", NUMBER_BOXES)
+def test_a_number_emptied_in_the_edit_form_is_an_error_never_zero(shop, key):
+    shop.save(PACKET)
+    data = {"code": "SP-001", "type": "Matte", key: ""}
+    checked = shop.check(data, form=True)
+    assert checked["rows"][0]["action"] == "error" and "cannot be left empty" in checked["rows"][0]["errors"][0]
+    refused = shop.owner.post(f"{AT}import/", {"data": json.dumps(data), "form": True, "commit": True, "seen": checked["seen"]}, format="json")
+    assert refused.status_code == 400
+    assert [D(str(shop.one()[name])) for name in NUMBER_BOXES] == [10, 50, 150]
+    zero = shop.check({"code": "SP-001", key: 0})["rows"][0]
+    assert zero["action"] == "updated" and "to 0" in " ".join(zero["warnings"])

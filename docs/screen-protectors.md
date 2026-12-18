@@ -40,7 +40,8 @@ One object, or a list of them. Everything is checked and shown first, then saved
 
 - `status`: `printed`, `unclear`, `confirmed` or `does_not_fit`. A model may also carry its own `brand`.
 - A new code needs `name`, `quantity`, `buying_price` and `selling_price`; its quantity is opening stock (already owned).
-- For a code already there, anything missing, null or empty stays as it is; only an explicit 0 is zero, with a warning.
+- For a code already there, anything missing, null or empty stays as it is; only an explicit 0 is zero, with a warning. (In the edit form, emptying
+  quantity, buying price or selling price is an error.)
 - A different `quantity` is a count: fewer is recorded as a loss, more as found stock. Deliveries belong in Receive stock.
 - A different `buying_price` is for units added from then on, and for stock that had none. Past profit does not change.
 - `confirmed` and `does_not_fit` already in the shop are never changed, and no phone is removed.

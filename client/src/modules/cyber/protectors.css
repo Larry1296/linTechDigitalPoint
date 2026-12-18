@@ -76,3 +76,5 @@
   .protectorForm { grid-template-columns: 1fr 1fr; }
   .protectorForm > h2, .protectorForm > .actionRow, .protectorForm > .formNotice { grid-column: 1 / -1; }
 }
+.protectorsPage .actionRow { display: flex; flex-wrap: wrap; gap: .6rem; }
+.protectorsPage .actionRow > * { margin: 0; }

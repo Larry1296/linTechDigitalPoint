@@ -1,7 +1,7 @@
 """Screen protectors entered, edited or imported as JSON: checked and shown first, then saved all together or not at all.
 
 The code (the product's SKU) says which protector a row is. A code not yet there makes a new stock item with opening
-stock; one already there is updated, and whatever the row leaves out (or gives as null) stays as it is. Stock, prices and
+stock; one already there is updated, and whatever the row leaves out (or gives as null or empty) stays as it is. Stock, prices and
 photos are the product's own (catalog, inventory), changed through the same services as everywhere else, so the till, the
 books and the history agree. A fit found by trying a protector on (confirmed, does_not_fit) is never changed here, and a
 phone missing from the row is never taken off. The format is in docs/screen-protectors.md.
@@ -123,6 +123,10 @@ def on_hand(variant):
     return StockBalance.objects.filter(lot__variant=variant).aggregate(q=Sum("quantity"))["q"] or ZERO
 
 
+def _blank(value):
+    return value is None or isinstance(value, str) and not value.strip()
+
+
 class Row:
     """One protector: what it says, what it changes, and what is wrong with it."""
 
@@ -159,7 +163,7 @@ class Row:
         self.read_fits(phones)
         if self.new:
             for key, label in NEEDED.items():
-                if self.data.get(key) is None or key == "name" and not self.values.get("name"):
+                if _blank(self.data.get(key)) or key == "name" and not self.values.get("name"):
                     self.errors.append(f"A new protector needs its {label}.")
         if not self.errors:
             self.compare()
@@ -179,9 +183,11 @@ class Row:
                 self.values[key] = value
         for key, places in NUMBERS.items():
             value = self.data.get(key)
-            if value is None:
-                continue
             label = key.replace("_", " ")
+            if _blank(value):
+                if value is not None and self.blank_clears:  # a box emptied in the form: never taken as 0, nor passed over
+                    self.errors.append(f"Enter the {label}. It cannot be left empty; type 0 if you mean zero.")
+                continue
             try:
                 if isinstance(value, (bool, list, dict)):
                     raise InvalidOperation

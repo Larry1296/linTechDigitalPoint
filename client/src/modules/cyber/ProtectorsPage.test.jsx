@@ -121,3 +121,15 @@ it("does not save while there is an error, and is closed to staff", async () => 
   at("/admin/cyber/protectors/import", <ProtectorImportPage />);
   expect(screen.getByRole("alert")).toHaveTextContent("Only the business owner");
 });
+
+it.each([["How many in stock", "quantity"], ["Buying price of the next ones", "buying price"], ["Selling price, with fitting", "selling price"]])("shows an error when %s is cleared, and saves nothing", async (label, name) => {
+  answers[`${AT}1/`] = { ...glass, buying_price: "50", profit: "100", notes: "", manages: true, can_damage: true, history: [], brands: [] };
+  at("/admin/cyber/protectors/1");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  const box = screen.getByLabelText(label);
+  fireEvent.change(box, { target: { value: "" } });
+  expect(box).toBeRequired();
+  fireEvent.submit(box.closest("form")); // even if the browser's own check is passed by
+  expect(await screen.findByText(new RegExp(`Enter the ${name}`))).toBeInTheDocument();
+  expect(sent).toEqual([]);
+});
