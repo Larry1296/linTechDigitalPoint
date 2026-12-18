@@ -1,28 +1,18 @@
-"""Songs and videos downloaded at the cyber desk: the links read, what a mixtape is, and who may fetch which file."""
+"""Songs and videos downloaded at the cyber desk: the links read, what a mixtape is, and the program on people's own computers."""
 import json
 import os
 import time
+from pathlib import Path
 
 import pytest
 
-from apps.cyber import media, media_worker
-
-from .test_income import cyber  # noqa: F401
+from apps.cyber import media_worker
 
 pytestmark = pytest.mark.django_db
-BASE = "/api/v1/cyber/media/"
-
-
-@pytest.fixture
-def jobs(tmp_path, monkeypatch):
-    started = []
-    monkeypatch.setattr(media, "ROOT", tmp_path)
-    monkeypatch.setattr(media.subprocess, "Popen", lambda command, **options: started.append((media.Path(command[-1]), options)))
-    return started
 
 
 def test_links_are_read_once_each_and_only_from_youtube():
-    found, wrong = media.read_links("https://youtu.be/dQw4w9WgXcQ?si=x, www.youtube.com/watch?v=dQw4w9WgXcQ\nhttps://music.youtube.com/watch?v=abcdefghijk&list=RDabc "
+    found, wrong = media_worker.read_links("https://youtu.be/dQw4w9WgXcQ?si=x, www.youtube.com/watch?v=dQw4w9WgXcQ\nhttps://music.youtube.com/watch?v=abcdefghijk&list=RDabc "
                                     "https://www.youtube.com/shorts/ABCDEFGHIJK https://www.youtube.com/playlist?list=PL123 hello "
                                     "https://evil.example/watch?v=dQw4w9WgXcQ http://169.254.169.254/?x=youtu.be/dQw4w9WgXcQ")
     assert [(row["video"], row["list"]) for row in found] == [("dQw4w9WgXcQ", ""), ("abcdefghijk", "RDabc"), ("ABCDEFGHIJK", ""), ("", "PL123")]
@@ -41,47 +31,6 @@ def test_a_mixtape_is_told_from_a_song():
     assert "YouTube is refusing" in media_worker.plain("ERROR: [youtube] x: Sign in to confirm you’re not a bot")
 
 
-def test_a_download_is_fetched_in_pieces_by_the_one_who_started_it(cyber, jobs, monkeypatch):  # noqa: F811
-    owner, till, *_ = cyber
-    monkeypatch.setattr(media, "PIECE", 4)
-    made = till.post(f"{BASE}fetch/", {"video": "dQw4w9WgXcQ", "format": "mp3", "title": "T"}, format="json")
-    assert made.status_code == 201, made.content
-    folder, options = jobs[0]
-    assert not {"DB_PASSWORD", "SECRET_KEY"} & set(options["env"])
-    at = f"{BASE}{made.json()['id']}/"
-    assert till.get(at).json()["state"] == "waiting"
-    assert owner.get(at).status_code == 404
-    assert till.get(f"{at}files/0/").status_code == 404  # not finished yet
-
-    (folder / "0.mp3").write_bytes(b"abcdef")
-    (folder / "status.json").write_text(json.dumps({"state": "done", "items": [], "files": [{"size": 6}], "error": ""}))
-    assert [till.get(f"{at}files/0/?from={n}").content for n in (0, 4, 6)] == [b"abcd", b"ef", b""]
-    assert till.delete(at).status_code == 204 and not folder.exists()
-    assert till.get(at).status_code == 404
-
-
-def test_a_stopped_job_says_so_and_old_ones_are_cleared(cyber, jobs):  # noqa: F811
-    _, till, *_ = cyber
-    body = {"links": "https://youtu.be/dQw4w9WgXcQ"}
-    made = till.post(f"{BASE}look/", body, format="json").json()
-    folder = jobs[0][0]
-    old = time.time() - media_worker.KEPT - 5
-    os.utime(folder / "beat", (old, old))
-    assert till.get(f"{BASE}{made['id']}/").json()["state"] == "failed"
-    os.utime(folder / "seen", (old, old))
-    for _ in range(media.MOST_JOBS):
-        assert till.post(f"{BASE}look/", body, format="json").status_code == 201
-    assert not folder.exists()
-    assert till.post(f"{BASE}look/", body, format="json").status_code == 400  # enough at once
-    assert till.post(f"{BASE}look/", {"links": "https://example.com/x"}, format="json").status_code == 400
-
-
-def test_only_those_who_do_services_may_download(cyber, jobs):  # noqa: F811
-    from rest_framework.test import APIClient
-    assert APIClient().post(f"{BASE}look/", {"links": "https://youtu.be/dQw4w9WgXcQ"}, format="json").status_code in (401, 403)
-    assert not jobs
-
-
 def test_the_program_for_the_persons_own_computer_answers_only_this_apps_page(tmp_path, monkeypatch, client):
     """2026-12-16, owner: YouTube refused the server; the page must work as yt-dlp does on their own computer."""
     import threading
@@ -91,7 +40,7 @@ def test_the_program_for_the_persons_own_computer_answers_only_this_apps_page(tm
     assert given.status_code == 200 and b"def serve()" in given.content
     monkeypatch.setattr(media_worker, "OWN", tmp_path)
     started = []
-    monkeypatch.setattr(media_worker.subprocess, "Popen", lambda command, **options: started.append(media.Path(command[-1])))
+    monkeypatch.setattr(media_worker.subprocess, "Popen", lambda command, **options: started.append(Path(command[-1])))
     desk = media_worker.ThreadingHTTPServer(("127.0.0.1", 0), media_worker.Desk)
     threading.Thread(target=desk.serve_forever, daemon=True).start()
 
@@ -171,81 +120,26 @@ def test_a_woofer_can_show_the_title_and_artist(tmp_path):
     assert sound[-128:-125] == b"TAG" and sound[-125:-95].strip(b"\0 ") == b"Unsteady" and sound[-95:-65].strip(b"\0 ") == b"George Paul"
 
 
-def test_a_phone_downloads_through_the_computer_the_owner_set_up(cyber, jobs, tmp_path, monkeypatch, live_server):  # noqa: F811
-    """2026-12-18, owner: once the administrator has set up a computer, every other device must download by itself.
-    The real program talks to the real server here; only YouTube is left out."""
-    import threading
-
-    from apps.tenancy.models import DownloadComputer, Membership
-    owner, phone, org, *_ = cyber
-    assert phone.get(f"{BASE}computer/").json() == {"online": False, "computers": [], "may_link": False}
-    assert phone.post(f"{BASE}computer/").status_code == 403 and phone.delete(f"{BASE}computer/").status_code == 403
-    made = owner.post(f"{BASE}computer/").json()
-    monkeypatch.setattr(media_worker, "OWN", tmp_path / "computer")
-    monkeypatch.setattr(media_worker, "LINKS", tmp_path / "links.json")
-    media_worker.keep_link(made["id"], {"server": live_server.url, "key": made["key"]})
-    assert (tmp_path / "links.json").stat().st_mode & 0o077 == 0
-    link = media_worker.links()[made["id"]]
-    assert made["key"] not in str(DownloadComputer.objects.values().get())
-
-    assert media_worker.call(link, "next/", {}) == {}
-    assert phone.get(f"{BASE}computer/").json()["online"] is True
-    song = {"video": "dQw4w9WgXcQ", "format": "mp3", "title": "T", "artist": "A"}
-    at = f"{BASE}{phone.post(f'{BASE}fetch/', song, format='json').json()['id']}/"
-    assert not jobs and phone.get(at).json()["state"] == "waiting"  # left to the computer, not done by the server
-
-    given = media_worker.call(link, "next/", {})
-    assert given["work"]["video"] == song["video"] and media_worker.call(link, "next/", {}) == {}  # given once
-    sound = bytes(range(256)) * 10
-    monkeypatch.setattr(media_worker, "SENT", 1000)
-
-    def worker(command, **options):
-        folder = media.Path(command[-1])
-        (folder / "0.mp3").write_bytes(sound)
-        (folder / "status.json").write_text(json.dumps({"state": "done", "step": "", "percent": 100, "items": [], "files": [{"size": len(sound)}], "error": ""}))
-    with monkeypatch.context() as computer:
-        computer.setattr(media_worker.subprocess, "Popen", worker)
-        one = threading.Thread(target=media_worker.carry, args=(link, given))
-        one.start()
-        one.join(20)
-    assert phone.get(at).json()["state"] == "done" and phone.get(f"{at}files/0/").content == sound
-    assert not list((tmp_path / "computer").glob("own-*"))
-
-    # Another key, a job nobody waits for, and an address outside the app are all refused.
-    for key, path, code in (("x" * 43, "next/", 410), (made["key"], "00000000-0000-4000-8000-000000000000/", 404)):
-        with pytest.raises(media_worker.urllib.error.HTTPError) as refused:
-            media_worker.call({**link, "key": key}, path, {})
-        assert refused.value.code == code
-    for address in ("https://evil.example", "https://dukaflow.co.ke.evil.example", "http://api.dukaflow.co.ke"):
-        assert not media_worker.APP.fullmatch(address)
-
-    # One who no longer runs the business no longer gets its jobs, and the server does them again.
-    Membership.objects.filter(organization=org, role="OWNER").update(status="SUSPENDED")
-    with pytest.raises(media_worker.urllib.error.HTTPError):
-        media_worker.call(link, "next/", {})
-    assert phone.post(f"{BASE}fetch/", song, format="json").status_code == 201 and len(jobs) == 1
-    Membership.objects.filter(organization=org).update(status="ACTIVE")
-    assert owner.delete(f"{BASE}computer/").status_code == 204 and not DownloadComputer.objects.exists()
+def test_windows_gets_one_line_that_sets_everything_up(client):
+    """2026-12-18, owner: every business uses its own computer, and most have only Windows."""
+    given = client.get("/api/programs/dukaflow-downloads.ps1", headers={"host": "localhost:8000"})
+    text = given.content.decode("ascii")
+    assert given.status_code == 200 and "'http://localhost:8000/api/programs/dukaflow-downloads.py'" in text and "{program}" not in text
 
 
-def test_only_the_platform_owners_computer_serves_other_businesses(cyber, jobs):  # noqa: F811
-    from django.contrib.auth.models import User
-    from rest_framework.test import APIClient
-
-    from apps.tenancy.models import Membership, Organization, OrganizationSubscription
-    _, phone, *_ = cyber
-    other = User.objects.create_user("other-owner", password="Safe-pass-1848")
-    org = Organization.objects.create(name="Other", slug="other-shop", owner=other)
-    Membership.objects.create(user=other, organization=org, role="OWNER")
-    OrganizationSubscription.objects.create(organization=org, status="ACTIVE")
-    theirs = APIClient()
-    theirs.force_login(other)
-    ask = lambda key: APIClient().post("/api/programs/downloads/next/", {}, format="json", headers={"X-Downloads-Key": key})  # noqa: E731
-    assert ask(theirs.post(f"{BASE}computer/").json()["key"]).status_code == 200
-    assert phone.get(f"{BASE}computer/").json()["online"] is False
-    User.objects.filter(pk=other.pk).update(is_superuser=True)
-    key = theirs.post(f"{BASE}computer/").json()["key"]
-    assert ask(key).status_code == 200
-    assert phone.get(f"{BASE}computer/").json() == {"online": True, "computers": [], "may_link": False}
-    made = phone.post(f"{BASE}look/", {"links": "https://youtu.be/dQw4w9WgXcQ"}, format="json").json()
-    assert not jobs and ask(key).json()["id"] == made["id"]
+def test_a_job_that_stopped_says_so_and_old_ones_are_cleared(tmp_path):
+    folder, left = tmp_path / "own-1", tmp_path / "own-2"  # the second: what Windows could not delete at the time
+    for each in (folder, left):
+        each.mkdir()
+    old = time.time() - media_worker.KEPT - 5
+    for sign in ("seen", "beat"):
+        (folder / sign).touch()
+    assert media_worker.status(folder)["state"] == "waiting"
+    os.utime(folder / "beat", (old, old))
+    assert media_worker.status(folder)["state"] == "failed"
+    media_worker.sweep(tmp_path)
+    assert folder.exists() and left.exists()
+    os.utime(folder / "seen", (old, old))
+    os.utime(left, (old, old))
+    media_worker.sweep(tmp_path)
+    assert not folder.exists() and not left.exists()

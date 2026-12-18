@@ -1,13 +1,9 @@
 // Names, numbers and saving for the songs and videos downloaded at the cyber desk.
-import { api, apiBlob, apiUrl } from "../../core/api/client";
 
-// Where the downloading is done. YouTube refuses servers in data centres but not a home or shop line, so a small
-// program on this computer can do it instead (server/apps/cyber/media_worker.py); both answer the same questions.
-const MEDIA = "/api/v1/cyber/media/";
+// YouTube refuses servers but not a home or shop line, so each computer downloads for itself: the page talks to a small
+// program on the computer it is open on (server/apps/cyber/media_worker.py), never to the server or another computer.
 const OWN = "http://127.0.0.1:8717/";
 const REMEMBER = "dukaflow.ownDownloads";
-
-export const SERVER = { own: false, send: (path, options) => api(MEDIA + path, options), piece: (path, signal) => apiBlob(MEDIA + path, signal) };
 
 async function ask(path, options) {
   let answer;
@@ -20,44 +16,23 @@ async function ask(path, options) {
   if (!answer.ok) throw Object.assign(new Error((await answer.json().catch(() => ({}))).detail || "It did not work."), { status: answer.status });
   return answer;
 }
-export const COMPUTER = { own: true,
+export const COMPUTER = {
   send: async (path, options) => { const answer = await ask(path, options); return answer.status === 204 ? undefined : answer.json(); },
   piece: async (path, signal) => (await ask(path, { signal })).blob() };
 
 export const usesComputer = () => { try { return localStorage.getItem(REMEMBER) === "1"; } catch { return false; } };
-export function rememberComputer(on) {
-  try { if (on) localStorage.setItem(REMEMBER, "1"); else localStorage.removeItem(REMEMBER); } catch { /* asked again next time */ }
+export function rememberComputer() {
+  try { localStorage.setItem(REMEMBER, "1"); } catch { /* asked again next time */ }
 }
-export const NEWEST = 3; // VERSION in media_worker.py: an older program still works, but not for other devices
+export const NEWEST = 2; // VERSION in media_worker.py: an older program still works, but slower
 // The program's version, or 0 when it is not running.
 export const computerReady = () => ask("", {}).then((answer) => answer.json()).then((data) => data.version || 1, () => 0);
-
-// Once a computer is set up, the business's other devices download through it by themselves: the server hands it their
-// jobs (server/apps/cyber/media.py). {online, computers: [ids], may_link}.
-export const sharing = () => api(`${MEDIA}computer/`);
-const ALONE = "dukaflow.ownDownloadsAlone";
-export const keptAlone = () => { try { return localStorage.getItem(ALONE) === "1"; } catch { return false; } };
-export function keepAlone(on) {
-  try { if (on) localStorage.setItem(ALONE, "1"); else localStorage.removeItem(ALONE); } catch { /* shared again next time */ }
-}
-// Links the program on this computer to the business, unless it already is.
-export async function shareComputer(known) {
-  const { links = [] } = await (await ask("", {})).json();
-  if (known.computers.some((id) => links.includes(id))) return;
-  const made = await api(`${MEDIA}computer/`, { method: "POST", lookOnly: true });
-  const server = new URL(apiUrl("/api/"), window.location.href).origin;
-  await COMPUTER.send("link/", { method: "POST", body: JSON.stringify({ ...made, server }) });
-}
-export const stopSharing = () => api(`${MEDIA}computer/`, { method: "DELETE", lookOnly: true });
-
-// Phones and tablets have no terminal, so they are never shown the setup (an iPad says it is a Mac).
-export const isPhone = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 const tidy = (text) => String(text || "").replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim(); // eslint-disable-line no-control-regex
 
 // How far one song is, 0 to 1: most of the time goes to getting it from YouTube, then making the file, then saving it.
 export function partDone({ state, step, percent }) {
-  if (state === "done" || /^Sending/.test(step)) return 0.9;
+  if (state === "done") return 0.9;
   const part = (Number(percent) || 0) / 100;
   return state !== "working" ? 0 : /^Getting/.test(step) ? part * 0.7 : /^(Cutting|Making|Finishing)/.test(step) ? 0.7 + part * 0.2 : 0;
 }
@@ -117,12 +92,12 @@ async function freeName(folder, name) {
   return free;
 }
 
-// Brings a finished file from the server piece by piece into the chosen folder, or into the browser's own Downloads
+// Brings a finished file from the program piece by piece into the chosen folder, or into the browser's own Downloads
 // where a folder cannot be chosen (phones, Firefox, Safari). Returns the name it was saved under.
-export async function saveFile({ source, path, size, name, folder, signal, onProgress }) {
+export async function saveFile({ path, size, name, folder, signal, onProgress }) {
   const pieces = async (write) => {
     for (let at = 0; at < size;) {
-      const piece = await source.piece(`${path}?from=${at}`, signal);
+      const piece = await COMPUTER.piece(`${path}?from=${at}`, signal);
       if (!piece.size) throw new Error("The file stopped halfway. Try it again.");
       await write(piece);
       at += piece.size;

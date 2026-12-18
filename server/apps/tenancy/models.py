@@ -1,5 +1,3 @@
-from uuid import uuid4
-
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -16,6 +14,7 @@ def default_modules():
 
 def logo_path(instance, filename):
     # Random names: logos are public (they print on customer receipts) but not enumerable.
+    from uuid import uuid4
     return f"logos/{uuid4().hex}.png"
 
 
@@ -226,23 +225,6 @@ class ReceiptLink(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organization", "sale_id"], name="one_receipt_link_per_sale")]
-
-
-class DownloadComputer(models.Model):
-    """A computer that downloads YouTube songs and videos for every device of a business (apps/cyber/media.py), because
-    YouTube refuses our server. Its program holds the key; only the key's hash is kept here. One linked by the platform
-    owner does it for every business that has no computer of its own running."""
-    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
-    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="download_computers")
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
-    key_hash = models.CharField(max_length=64, unique=True)
-    everyone = models.BooleanField(default=False)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    def allowed(self):
-        """Only while the person who linked it still runs the business (or, for every business, the platform)."""
-        return self.user.is_active and (not self.everyone or self.user.is_superuser) and Membership.objects.filter(
-            user_id=self.user_id, organization_id=self.organization_id, status="ACTIVE", organization__active=True, role__in=("OWNER", "ADMIN")).exists()
 
 
 class MpesaExpressSetup(models.Model):

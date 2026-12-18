@@ -42,3 +42,9 @@
 .mediaRecordings label { display: grid; gap: .25rem; flex: 1; min-width: 0; }
 .mediaRecordings input { width: 100%; min-width: 0; }
 .mediaRecordings li.failed .mediaNote, .mediaRecordings li.bad .mediaNote { color: #b42318; }
+.mediaGuide h3 { margin: 1.4rem 0 .4rem; }
+.mediaGuide ol, .mediaGuide ul { display: grid; gap: .6rem; padding-left: 1.4rem; margin: .4rem 0; }
+.mediaGuide li { overflow-wrap: anywhere; }
+.mediaSystem { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: 1rem; }
+.mediaSystem select { width: auto; }
+.mediaPage details.formCard > summary { cursor: pointer; font-weight: 600; }

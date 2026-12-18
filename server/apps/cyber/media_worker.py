@@ -1,15 +1,11 @@
-"""Looks up and downloads YouTube links with yt-dlp, as a process of its own: python media_worker.py <job folder>.
+"""The downloads program of a person's own computer: looks up and downloads YouTube links with yt-dlp.
 
-It runs apart from the web server (media.py starts it), so a long download never holds a web request and a restart of
-a web worker never stops it. It needs no Django and no database: the job folder holds job.json (what to do) and the
-worker writes status.json (how far it is) and the finished files, which the page then fetches in pieces.
+YouTube refuses servers in data centres but not a home or shop line, so every computer runs its own (2026-12-16, owner:
+"the app should act the same way as when i use yt-dlp"). It is set up once (media_windows.ps1 on Windows, --always on
+Linux). It answers the downloads page on 127.0.0.1 only, to this app's own address only, and fetches nothing but YouTube.
 
-The same file also runs on the person's own computer (python3 dukaflow-downloads.py), because YouTube refuses servers in
-data centres but not a home or shop line (2026-12-16, owner: "the app should act the same way as when i use yt-dlp").
-There it answers the downloads page on 127.0.0.1 only, to this app's own address only, and fetches nothing but YouTube.
-
-Once the page has linked it to the business, that program also downloads for the business's other devices (2026-12-18):
-it asks the app's server for their jobs and sends the finished files there. It only ever calls out; nothing calls in.
+Each job is a process of its own, this same file with a job folder: job.json says what to do, and the worker writes
+status.json (how far it is) and the finished files, which the page then fetches in pieces. It needs no Django.
 """
 import json
 import os
@@ -22,8 +18,6 @@ import threading
 import tempfile
 import time
 import unicodedata
-import urllib.error
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,14 +26,13 @@ from uuid import UUID, uuid4
 
 try:
     import fcntl
-except ImportError:  # Windows: one person's computer needs no queue
+except ImportError:  # Windows: no queue
     fcntl = None
 
-VERSION = 3  # raised when the program on people's own computers is worth getting again; the page asks them to
+VERSION = 4  # raised when the program on people's own computers is worth getting again; the page asks them to
 ABANDONED = 15 * 60  # seconds nobody has asked about a running job (the page was closed) before it is given up
 LIST_LIMIT = 100  # songs read from one playlist
 PIECE = 8 * 1024 * 1024  # a file is sent in pieces, so no request is long enough to be cut off
-SENT = 1024 * 1024  # a linked computer sends in smaller ones: a home line is slow upwards
 KEPT = 2 * 60 * 60
 FRAME, SAMPLES, FRAME_BYTES = 0.024, 1152, 960  # one MP3 frame at 48 kHz and 320 kbps: 24 ms, always 960 bytes
 LONG = 10 * 60  # seconds from which one file is made in parts, all the processor's cores together
@@ -83,15 +76,27 @@ def sweep(root):
             pass
     for folder in root.glob("*-*"):
         try:
-            if folder.is_dir() and time.time() - (folder / "seen").stat().st_mtime > KEPT:
+            # Windows keeps a file that was still open when its folder was deleted: such a folder has no "seen" any more.
+            sign = folder / "seen" if (folder / "seen").exists() else folder
+            if folder.is_dir() and time.time() - sign.stat().st_mtime > KEPT:
                 shutil.rmtree(folder, ignore_errors=True)
         except FileNotFoundError:
             pass
 
 
+def patiently(do):
+    """Windows refuses to replace a file in the moment another process reads it, and the other way round."""
+    for _ in range(50):
+        try:
+            return do()
+        except PermissionError:
+            time.sleep(0.02)
+    return do()
+
+
 def read(folder):
     try:
-        return json.loads((folder / "status.json").read_text())
+        return json.loads(patiently((folder / "status.json").read_text))
     except FileNotFoundError:
         return {"state": "waiting", "step": "", "percent": 0, "items": [], "files": [], "error": ""}
 
@@ -104,7 +109,7 @@ def status(folder):
         except FileNotFoundError:
             silent = SILENT + 1
         if silent > SILENT:
-            data.update(state="failed", error="The server stopped in the middle of this one. Try it again.")
+            data.update(state="failed", error="The downloads program stopped in the middle of this one. Try it again.")
     return data
 
 
@@ -160,11 +165,11 @@ def plain(error):
     text = re.sub(r"\x1b\[[0-9;]*m", "", str(error))
     low = text.lower()
     if "not a bot" in low or "http error 429" in low or "too many requests" in low:
-        return ("YouTube is refusing this internet connection: it asks it to sign in. It does this to servers, not to ordinary home and shop lines.")
+        return "YouTube is refusing this internet connection for now. Wait a while, or connect the computer to another line, such as a phone's hotspot."
     if "failed to extract any player response" in low:
         return "YouTube is refusing to answer from here. Try again in a moment."
     for words, said in (("private video", "This video is private."), ("confirm your age", "YouTube only shows this video to signed-in adults."),
-                        ("members-only", "This video is only for the channel's paying members."), ("not available in your country", "This video is blocked in the server's country."),
+                        ("members-only", "This video is only for the channel's paying members."), ("not available in your country", "This video is blocked in this country."),
                         ("copyright", "This video was taken down over copyright."), ("playlist does not exist", "This playlist does not exist or is private."),
                         ("unavailable", "This video is not available."), ("http error 403", "YouTube refused the download. Try again in a moment."),
                         ("larger than max-filesize", "This video is too big to download here.")):
@@ -186,7 +191,7 @@ class Job:
         self.folder = Path(folder)
         self.cache = self.folder.parent / "cache"
         self.cache.mkdir(exist_ok=True)
-        # How many run at once: one on the server, which must keep its strength for the tills; more on a person's own computer.
+        # How many run at once.
         self.slots = max(int(os.environ.get("MEDIA_SLOTS") or 1), 1)
         self.cores = os.cpu_count() or 1
         self.work = json.loads((self.folder / "job.json").read_text())
@@ -198,7 +203,7 @@ class Job:
             self.status.update(changes)
             part = self.folder / "status.part"
             part.write_text(json.dumps(self.status))
-            part.replace(self.folder / "status.json")
+            patiently(lambda: part.replace(self.folder / "status.json"))
 
     def beat(self):
         """Shows the job is alive, and ends it (with any ffmpeg it runs) once it is cancelled or nobody waits for it."""
@@ -219,14 +224,9 @@ class Job:
         import yt_dlp
         base = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "socket_timeout": 20, "retries": 5,
                 "fragment_retries": 5, "cachedir": str(self.cache), "ffmpeg_location": ffmpeg(), "color": "never"}
-        deno = shutil.which("deno", path=f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}")
+        deno = shutil.which("deno", path=f"{Path(sys.executable).parent}{os.pathsep}{Path(sys.executable).parent / 'Scripts'}{os.pathsep}{os.environ.get('PATH', '')}")
         if deno:  # YouTube's own scripts are run with it
             base["js_runtimes"] = {"deno": {"path": deno}}
-        if os.environ.get("YTDLP_PROXY"):
-            base["proxy"] = os.environ["YTDLP_PROXY"]
-        cookies = os.environ.get("YTDLP_COOKIES")
-        if cookies and os.path.exists(cookies):  # a copy: yt-dlp writes to it, and Render's secret files are read-only
-            base["cookiefile"] = shutil.copyfile(cookies, self.folder / "cookies.txt")
         return yt_dlp.YoutubeDL({**base, **options})
 
     def look(self):
@@ -347,12 +347,12 @@ class Job:
             raise RuntimeError("the file could not be made")
 
     def tool(self, *words):
-        done = subprocess.run([ffmpeg(), "-y", "-nostdin", "-loglevel", "error", *words], capture_output=True, text=True)
+        done = subprocess.run([ffmpeg(), "-y", "-nostdin", "-loglevel", "error", *words], capture_output=True, encoding="utf-8", errors="replace")
         if done.returncode:
             raise RuntimeError(f"the file could not be made ({done.stderr.strip()[-150:]})")
 
     def seconds(self, source):
-        said = subprocess.run([ffmpeg(), "-nostdin", "-hide_banner", "-i", str(source)], capture_output=True, text=True).stderr
+        said = subprocess.run([ffmpeg(), "-nostdin", "-hide_banner", "-i", str(source)], capture_output=True, encoding="utf-8", errors="replace").stderr
         time_ = re.search(r"Duration: (\d+):(\d+):([\d.]+)", said)
         return int(time_[1]) * 3600 + int(time_[2]) * 60 + float(time_[3]) if time_ else 0
 
@@ -428,137 +428,8 @@ ORIGINS = ("https://dukaflow.co.ke", "https://www.dukaflow.co.ke", "http://local
 OWN = Path(tempfile.gettempdir()) / "dukaflow-downloads"
 
 
-def read_work(path, asked):
-    """(the job, the links that are not YouTube's) out of what was asked; nothing but YouTube is ever fetched."""
-    if path == "look":
-        links, wrong = read_links(asked["links"])
-        if not links or len(links) > MOST_LINKS:
-            raise ValueError("No YouTube link in that." if not links else f"Paste {MOST_LINKS} links or fewer at a time.")
-        return {"kind": "look", "links": links}, wrong
-    if path != "fetch" or asked["format"] not in ("mp3", "mp4") or not re.fullmatch(r"[\w-]{11}", asked["video"]):
-        raise KeyError(path)
-    words = lambda row: {"title": str(row["title"])[:200], "artist": str(row.get("artist") or "")[:200]}  # noqa: E731
-    tracks = [{**words(t), "start": float(t["start"]), "end": float(t["end"])} for t in (asked.get("tracks") or [])[:200]]
-    return {"kind": "fetch", "video": asked["video"], "format": asked["format"], **words(asked), "tracks": tracks}, []
-
-
-def begin(work):
-    """Starts a job on this computer; returns its id."""
-    sweep(OWN)
-    job = uuid4()
-    folder = OWN / f"own-{job.hex}"
-    folder.mkdir(mode=0o700, parents=True)
-    (folder / "job.json").write_text(json.dumps(work))
-    for sign in ("seen", "beat"):
-        (folder / sign).touch()
-    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(folder)], start_new_session=True, env={**os.environ, "MEDIA_SLOTS": "3"}, stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return job
-
-
-LINKS = Path(__file__).resolve().with_name("dukaflow-links.json")  # the businesses this computer downloads for, with its keys
-APP = re.compile(r"https://(?:(?:api|www)\.)?dukaflow\.co\.ke|http://(?:localhost|127\.0\.0\.1):\d{2,5}")
-ASK = 3  # seconds between asking for other devices' jobs
-writing = threading.Lock()
-
-
-def links():
-    try:
-        return json.loads(LINKS.read_text())
-    except (FileNotFoundError, ValueError):
-        return {}
-
-
-def keep_link(name, link):
-    """Remembers a link, or forgets it (None). Only this person can read the file: it holds the keys."""
-    with writing:
-        now = {**links(), name: link}
-        if link is None:
-            del now[name]
-        part = LINKS.with_suffix(".part")
-        part.unlink(missing_ok=True)
-        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
-            json.dump(now, file)
-        part.replace(LINKS)
-
-
-def call(link, path, body, method="POST", patience=0):
-    """Asks the app's server; for up to ``patience`` seconds again, when the internet or the server is briefly away."""
-    raw = isinstance(body, bytes)
-    until = time.time() + patience
-    while True:
-        request = urllib.request.Request(f"{link['server']}/api/programs/downloads/{path}", data=body if raw else json.dumps(body).encode(), method=method,
-                                         headers={"X-Downloads-Key": link["key"], "User-Agent": f"DukaFlow-Downloads/{VERSION}",
-                                                  "Content-Type": "application/octet-stream" if raw else "application/json"})
-        try:
-            with urllib.request.urlopen(request, timeout=60 if raw else 20) as answer:
-                return json.loads(answer.read() or b"{}")
-        except (OSError, ValueError) as error:  # urllib's own errors are OSErrors
-            if isinstance(error, urllib.error.HTTPError) and error.code < 500 or time.time() > until:
-                raise
-        time.sleep(2)
-
-
-def carry(link, given):
-    """One job of another device: done here, its progress told to the server, its files sent there."""
-    at, folder = f"{given['id']}/", None
-    try:
-        work = given["work"]
-        asked = {"links": " ".join(row["link"] for row in work["links"])} if work["kind"] == "look" else work
-        folder = OWN / f"own-{begin(read_work(work['kind'], asked)[0]).hex}"
-        while True:
-            (folder / "seen").touch()
-            now = status(folder)
-            if now["state"] == "done":
-                deliver(link, at, folder, now, work.get("format"))
-            call(link, at, now, patience=45)
-            if now["state"] in ("done", "failed"):
-                return
-            time.sleep(1)
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        if not (isinstance(error, urllib.error.HTTPError) and error.code in (404, 410)):  # those: stopped there, or no longer linked
-            try:
-                call(link, at, {"state": "failed", "step": "", "percent": 0, "items": [], "files": [], "error": "The computer that downloads for you could not send this one. Try it again."})
-            except (OSError, ValueError):
-                pass
-    finally:
-        if folder:
-            shutil.rmtree(folder, ignore_errors=True)  # its worker, if still at it, sees it gone and stops
-
-
-def deliver(link, at, folder, now, kind):
-    whole = sum(file["size"] for file in now["files"])
-    sent, told = 0, 0
-    for number, file in enumerate(now["files"]):
-        with (folder / f"{number}.{kind}").open("rb") as made:
-            for start in range(0, file["size"], SENT):
-                if time.time() - told > 2:
-                    told = time.time()
-                    (folder / "seen").touch()
-                    call(link, at, {**now, "state": "working", "step": "Sending it to you", "percent": min(99, 100 * sent // whole)}, patience=45)
-                piece = made.read(SENT)
-                call(link, f"{at}files/{number}/?from={start}", piece, method="PUT", patience=45)
-                sent += len(piece)
-
-
-def look_for_work():
-    """For as long as the program runs: other devices' jobs, taken from the server and done here."""
-    while True:
-        for name, link in links().items():
-            try:
-                given = call(link, "next/", {})
-                if given.get("id"):
-                    threading.Thread(target=carry, args=(link, given), daemon=True).start()
-            except urllib.error.HTTPError as error:
-                if error.code == 410:
-                    keep_link(name, None)
-            except (OSError, ValueError):
-                pass  # no internet just now
-        time.sleep(ASK)
-
-
 class Desk(BaseHTTPRequestHandler):
-    """The downloads page's questions, answered on this computer: the same addresses and answers as media.py's."""
+    """The downloads page's questions, answered on this computer."""
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *args):
@@ -608,7 +479,7 @@ class Desk(BaseHTTPRequestHandler):
         if not self.ours():
             return None
         if urlsplit(self.path).path == "/":
-            return self.send(200, {"ready": True, "version": VERSION, "links": list(links())})
+            return self.send(200, {"ready": True, "version": VERSION})
         folder, rest = self.job()
         if not folder:
             return None
@@ -638,18 +509,38 @@ class Desk(BaseHTTPRequestHandler):
             if size > 200_000:
                 raise ValueError("That is too much at once.")
             asked = json.loads(self.rfile.read(size))
-            path = urlsplit(self.path).path.strip("/")
-            if path == "link":
-                if not APP.fullmatch(asked["server"]) or not re.fullmatch(r"[\w-]{20,100}", asked["key"]):
-                    raise KeyError(path)
-                keep_link(str(UUID(asked["id"])), {"server": asked["server"], "key": asked["key"]})
-                return self.send(201, {})
-            work, wrong = read_work(path, asked)
+            work, wrong = self.read_work(urlsplit(self.path).path.strip("/"), asked)
         except (ValueError, KeyError, TypeError) as error:
             self.close_connection = True
             return self.send(400, {"detail": str(error) if type(error) is ValueError else "The page asked for something this program does not know. Get the newest one."})
-        job = begin(work)
+        sweep(OWN)
+        job = uuid4()
+        folder = OWN / f"own-{job.hex}"
+        folder.mkdir(mode=0o700, parents=True)
+        (folder / "job.json").write_text(json.dumps(work))
+        for sign in ("seen", "beat"):
+            (folder / sign).touch()
+        # On Windows this program has no window at all; its jobs get a hidden one, which ffmpeg and the others then share.
+        python, hidden = (str(Path(sys.executable).with_name("python.exe")), subprocess.CREATE_NO_WINDOW) if os.name == "nt" else (sys.executable, 0)
+        subprocess.Popen([python, str(Path(__file__).resolve()), str(folder)], start_new_session=True, creationflags=hidden, env={**os.environ, "MEDIA_SLOTS": "3"}, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return self.send(201, {"id": str(job), "wrong": wrong})
+
+    def read_work(self, path, asked):
+        if path == "look":
+            links, wrong = read_links(asked["links"])
+            if not links or len(links) > MOST_LINKS:
+                raise ValueError("No YouTube link in that." if not links else f"Paste {MOST_LINKS} links or fewer at a time.")
+            return {"kind": "look", "links": links}, wrong
+        if path != "fetch" or asked["format"] not in ("mp3", "mp4") or not re.fullmatch(r"[\w-]{11}", asked["video"]):
+            raise KeyError(path)
+        words = lambda row: {"title": str(row["title"])[:200], "artist": str(row.get("artist") or "")[:200]}  # noqa: E731
+        tracks = [{**words(t), "start": float(t["start"]), "end": float(t["end"])} for t in (asked.get("tracks") or [])[:200]]
+        return {"kind": "fetch", "video": asked["video"], "format": asked["format"], **words(asked), "tracks": tracks}, []
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"  # on Windows that would let a second copy take the same address
 
 
 def with_windows():
@@ -698,10 +589,9 @@ def serve():
         return always()
     OWN.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
-        desk = ThreadingHTTPServer(("127.0.0.1", PORT), Desk)
+        desk = Server(("127.0.0.1", PORT), Desk)
     except OSError:
         sys.exit("It is already running. Go back to the downloads page.")
-    threading.Thread(target=look_for_work, daemon=True).start()
     print("Ready. Keep this window open and go back to the downloads page. Press Ctrl+C to stop.", flush=True)
     try:
         desk.serve_forever()

@@ -161,27 +161,15 @@ monitor at it (DigitalOcean Uptime, or UptimeRobot, free) to get an email if the
 
 ### Music and video downloads (cyber desk)
 
-`yt-dlp`, `deno` and `ffmpeg` come with `pip install -r requirements.txt`; nothing is installed by hand. Files stay in the
-server's temporary space only until the page has saved them. YouTube often refuses servers in data centres ("Sign in to
-confirm you're not a bot"). The page then
-offers **Use this computer**: the same `media_worker.py`, run on the person's own computer, downloads through their own
-line. It is set up once on each computer and starts with it; inside Windows (WSL) a shortcut in the Windows Startup folder
-starts Linux at sign-in and keeps it open, because Windows otherwise closes it with the last terminal.
+The server downloads nothing: YouTube refuses servers in data centres. Each computer downloads for itself, through its own
+internet line, with a small program (`media_worker.py`) set up once on it; the page shows the steps. No business ever uses
+another's computer. The page and its menu link are for computers only, not phones or tablets.
 
-Once an owner or administrator has set up such a computer, the page links it to the business by itself, and every other
-device (phones included) downloads through it with nothing to set up: the program asks the API for work every 3 seconds,
-downloads on its own line and sends the files back through the server. It must be on and online; otherwise the server
-tries by itself. A computer linked by the platform owner does this for every business without a running one of its own.
-The jobs are folders on the server's disk, so this needs one server instance, as the downloads did before. Links are
-`tenancy.DownloadComputer`; "Stop that" on the page removes them.
+- **Windows 10/11**: one line in PowerShell runs `media_windows.ps1`, which puts Python, yt-dlp, deno and ffmpeg in
+  `%LOCALAPPDATA%\DukaFlow` and a shortcut in the Startup folder. No administrator rights are needed.
+- **Linux** (also inside Windows, WSL): one line in the terminal; a systemd user service starts it with the computer.
 
-To make the server itself work, set one of these on it:
+When YouTube changes and downloads stop working on a computer, the same line run again there takes the newest yt-dlp.
 
-- `YTDLP_COOKIES`: the path of a cookies.txt file (on Render, a Secret File such as `/etc/secrets/cookies.txt`). Use a
-  YouTube account made for this only: YouTube may block an account used this way.
-- `YTDLP_PROXY`: the address of a proxy on an ordinary home or office line.
-
-**Recording to MP3**, on the same page, needs neither the server nor that program: the browser reads the recording from the
+**Recording to MP3**, on the same page, does not need that program: the browser reads the recording from the
 disk and makes the MP3 itself (`recordingMp3.js`, with `mediabunny`), so nothing is uploaded. It needs Chrome or Edge.
-
-When YouTube changes and downloads stop working, deploy again with the build cache cleared: it takes the newest yt-dlp.

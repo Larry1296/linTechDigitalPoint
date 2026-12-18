@@ -5,6 +5,7 @@ import { useScrolledTitle } from "../core/ui/useScrolledTitle";
 import { prefetchSnapshot } from "../core/data/dashboardSnapshot";
 import { ThemePicker } from "../components/ThemePicker";
 import "./workspace.css";
+import { isPhone } from "../core/ui/device";
 import { useMediaQuery } from "../core/ui/useMediaQuery";
 import { switchBusiness, switchBranch } from "../core/organization/switching";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -121,7 +122,7 @@ const businessLinks = [links[6], { to: "/admin/to-buy", label: "To buy", icon: C
 const cyberLinks = [
   { to: "/admin/cyber", label: "Service Desk", icon: MonitorCog, permission: "cyber.view_cyberjob", end: true },
   { to: "/admin/cyber/income", label: "Income by service", icon: Coins, permission: "cyber.view_cyberjob" },
-  { to: "/admin/cyber/downloads", label: "Music & video downloads", icon: Music, permission: "cyber.add_cyberjob" },
+  { to: "/admin/cyber/downloads", label: "Music & video downloads", icon: Music, permission: "cyber.add_cyberjob", computerOnly: true },
   { to: "/admin/cyber/pdf", label: "PDF tools", icon: Files, permission: "cyber.add_cyberjob" },
   { to: "/admin/cyber/workers", label: "Workers", icon: UsersRound, permission: "cyber.change_serviceworker" },
 ];
@@ -260,6 +261,7 @@ export function StaffLayout() {
                   (item) =>
                     (!moduleFor[item.to] || organization.enabled_modules.includes(moduleFor[item.to])) &&
                     (!item.permission || user?.permissions.includes(item.permission)) &&
+                    (!item.computerOnly || !isPhone()) &&
                     (!item.platformAdmin || user.platform_admin) &&
                     (!item.managers || ["OWNER", "ADMIN"].includes(user.roles?.[0])),
                 ),

@@ -21,8 +21,5 @@ cryptography==50.0.2
 webauthn==3.0.1
 anthropic==1.8.0
 openai==3.20.0
-# Songs and videos at the cyber desk. yt-dlp is not pinned on purpose: YouTube changes often, and every deploy takes the
-# newest version that still works with it. deno runs YouTube's own scripts; imageio-ffmpeg carries ffmpeg with it.
-yt-dlp[default]>=2026.12.12
-deno>=2.9.9
+# Only for the tests of the downloads program, which runs on people's own computers (apps/cyber/media_worker.py).
 imageio-ffmpeg==0.8.2
