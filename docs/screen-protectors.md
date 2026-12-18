@@ -43,6 +43,8 @@ One object, or a list of them. Everything is checked and shown first, then saved
 - For a code already there, anything missing, null or empty stays as it is; only an explicit 0 is zero, with a warning. (In the edit form, emptying
   quantity, buying price or selling price is an error.)
 - A different `quantity` is a count: fewer is recorded as a loss, more as found stock. Deliveries belong in Receive stock.
+- `add_quantity` instead of `quantity` adds that many to what is there (5 and `"add_quantity": 3` make 8), as stock already owned at
+  the buying price: for sorting a mixed-up pile. Both together is an error. The same list saved twice is warned about.
 - A different `buying_price` is for units added from then on, and for stock that had none. Past profit does not change.
 - `confirmed` and `does_not_fit` already in the shop are never changed, and no phone is removed.
 - A code that belongs to a product that is not a screen protector is an error; that product is not touched.

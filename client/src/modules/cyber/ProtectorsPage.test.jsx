@@ -133,3 +133,12 @@ it.each([["How many in stock", "quantity"], ["Buying price of the next ones", "b
   expect(await screen.findByText(new RegExp(`Enter the ${name}`))).toBeInTheDocument();
   expect(sent).toEqual([]);
 });
+
+it("shows how many an import adds to what is there", async () => {
+  answers[`${AT}import/`] = { rows: [{ number: 1, code: "SP-001", name: "Glass", action: "updated", added: "3", errors: [], warnings: [], changes: [{ field: "quantity", old: "5", new: "8" }], phones: { new: 0, changed: 0, kept: [], names: [] } }],
+    summary: { new: 0, updated: 1, same: 0, error: 0 }, new_phones: 0, seen: "x" };
+  at("/admin/cyber/protectors/import", <ProtectorImportPage />);
+  fireEvent.change(screen.getByLabelText(/Paste the JSON/), { target: { value: "{}" } });
+  fireEvent.click(screen.getByRole("button", { name: "Check it" }));
+  expect(await screen.findByRole("region", { name: "What will change" })).toHaveTextContent("5 → 8 (3 added)");
+});

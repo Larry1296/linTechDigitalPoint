@@ -29,8 +29,9 @@ from .phones import EITHER, brand_key, clean, compact, identify, normalized
 
 MOST_ROWS, MOST_PHONES, LARGEST = 500, 600, Decimal("9999999")
 ZERO = Decimal("0")
+ADD = "add_quantity"  # this many more than there are now (2026-12-18, owner: sorting a mixed-up pile, counted as they are found)
 TEXTS = {"name": 180, "brand": 120, "type": 80, "notch_style": 80, "storage_location": 120, "notes": 2000}
-NUMBERS = {"buying_price": 2, "selling_price": 2, "quantity": 0, "low_stock_level": 0}
+NUMBERS = {"buying_price": 2, "selling_price": 2, "quantity": 0, "low_stock_level": 0, ADD: 0}
 KEYS = {"code", "compatibility", "is_active", *TEXTS, *NUMBERS}
 NEEDED = {"name": "name", "quantity": "quantity", "buying_price": "buying price", "selling_price": "selling price"}
 STATUSES = dict(ProtectorCompatibility.STATUSES)
@@ -134,7 +135,7 @@ class Row:
         self.number, self.data, self.blank_clears = number, data, blank_clears
         self.errors, self.warnings, self.changes = [], [], []
         self.values, self.fits = {}, []
-        self.protector = None
+        self.protector = self.added = None
         self.code = clean(data.get("code")).upper() if isinstance(data.get("code"), (str, int)) and not isinstance(data.get("code"), bool) else ""
 
     @property
@@ -163,7 +164,7 @@ class Row:
         self.read_fits(phones)
         if self.new:
             for key, label in NEEDED.items():
-                if _blank(self.data.get(key)) or key == "name" and not self.values.get("name"):
+                if _blank(self.data.get(key)) and not (key == "quantity" and self.added) or key == "name" and not self.values.get("name"):
                     self.errors.append(f"A new protector needs its {label}.")
         if not self.errors:
             self.compare()
@@ -203,6 +204,12 @@ class Row:
                 self.errors.append(f"The {label} must be a whole number." if not places else f"The {label} can have two decimals at most.")
             else:
                 self.values[key] = round(number, places)
+        self.added = self.values.pop(ADD, None)
+        if self.added is not None:
+            if not _blank(self.data.get("quantity")):
+                self.errors.append("Give quantity (how many there are in all) or add_quantity (how many more), not both.")
+            elif not self.added:
+                self.errors.append("add_quantity must be 1 or more. Leave it out to add none.")
         active = self.data.get("is_active")
         if active is not None:
             if isinstance(active, bool):
@@ -266,6 +273,8 @@ class Row:
 
     def compare(self):
         now = self.now()
+        if self.added:
+            self.values["quantity"] = now.get("quantity", ZERO) + self.added
         for key, value in self.values.items():
             old = now.get(key)
             if self.new or old != value:
@@ -281,8 +290,9 @@ class Row:
             variant = self.protector.variant
             if "quantity" in changed:
                 less = now["quantity"] - self.values["quantity"]
-                self.warnings.append(f"Stock goes from {now['quantity']:,.0f} to {self.values['quantity']:,.0f}: the {abs(less):,.0f} "
-                                     + ("missing are recorded as a loss." if less > 0 else "extra are added as found stock. For a new delivery, use Receive stock, so what you paid is recorded too."))
+                if not self.added:
+                    self.warnings.append(f"Stock goes from {now['quantity']:,.0f} to {self.values['quantity']:,.0f}: the {abs(less):,.0f} "
+                                         + ("missing are recorded as a loss." if less > 0 else "extra are added as found stock. For a new delivery, use Receive stock, so what you paid is recorded too."))
                 if not self.values.get("is_active", now["is_active"]):
                     self.errors.append("It is deactivated, so its stock cannot change. Activate it first.")
             if "selling_price" in changed and variant.minimum_price > self.values["selling_price"]:
@@ -298,7 +308,7 @@ class Row:
         fits = Counter(fit.get("action") for fit in self.fits)
         action = "error" if self.errors else "new" if self.new else "updated" if self.changes or fits["new"] or fits["changed"] or any(f["aliases"] for f in self.fits) else "same"
         return {"number": self.number, "code": self.code, "name": self.values.get("name") or (self.protector.variant.product.name if self.protector else ""), "action": action,
-                "errors": list(dict.fromkeys(self.errors)), "warnings": self.warnings,
+                "errors": list(dict.fromkeys(self.errors)), "warnings": self.warnings, "added": str(self.added) if self.added else "",
                 "changes": [{key: str(value) if isinstance(value, Decimal) else value for key, value in change.items()} for change in self.changes],
                 "phones": {"new": fits["new"], "changed": fits["changed"], "same": fits["same"],
                            "kept": [f"{f['phone']} ({STATUSES[f['row'].status].lower()})" for f in self.fits if f.get("action") == "kept"],
@@ -384,7 +394,11 @@ def _update(row, user):
     if price:  # stock that came in without a buying price gets this one; stock with one keeps it
         for lot in StockLot.objects.filter(variant=variant, cost_status=StockLot.UNCOSTED, remaining_quantity__gt=0):
             correct_lot_cost(lot=lot, unit_cost=price, reason="Buying price given with the screen protector", user=user)
-    if "quantity" in values:
+    if row.added:
+        # More of what the business already owned, found while sorting: opening stock, like a new protector's, never a gain.
+        from apps.inventory.services import add_opening_stock
+        add_opening_stock(variant=variant, user=user, quantity=row.added, unit_cost=buying_price(protector) or ZERO, reference="SCREEN PROTECTORS", shelf=_shelf(protector.place))
+    elif "quantity" in values:
         difference = values["quantity"] - on_hand(variant)
         if difference:
             # Extra ones cost what the latest did; with no price known they wait for one.
@@ -434,7 +448,12 @@ def import_protectors(data, user, commit=False, seen="", blank_clears=False):
             if times > 1:
                 for row in rows:
                     if row.code == code:
-                        row.errors.append(f"{code} is there {times} times. Keep one.")
+                        row.errors.append(f"{code} is there {times} times. Put them together in one.")
+        same_list = hashlib.sha256(json.dumps([row.data for row in rows], sort_keys=True, default=str).encode()).hexdigest()
+        adding = [row for row in rows if row.added and not row.new and not row.errors]
+        before = AuditLog.objects.filter(action="SCREEN_PROTECTORS_SAVED", after__list=same_list).order_by("-created_at").first() if adding else None
+        if before:
+            adding[0].warnings.insert(0, f"This same list was already saved on {timezone.localtime(before.created_at):%-d %b %Y at %H:%M}. Saving it again adds the same protectors a second time.")
         public = [row.public() for row in rows]
         counts = Counter(row["action"] for row in public)
         result = {"rows": public, "summary": {key: counts[key] for key in ("new", "updated", "same", "error")}, "committed": False,
@@ -460,6 +479,6 @@ def import_protectors(data, user, commit=False, seen="", blank_clears=False):
                 if public_row["number"] == row.number:
                     public_row["id"] = row.protector.pk
         AuditLog.objects.create(action="SCREEN_PROTECTORS_SAVED", object_type="ScreenProtector", object_id=str(rows[0].protector.pk) if len(rows) == 1 else "", user=user,
-                                after={**result["summary"], "codes": [row.code for row in rows][:200]})
+                                after={**result["summary"], "codes": [row.code for row in rows][:200], "list": same_list})
         result["committed"] = True
         return result

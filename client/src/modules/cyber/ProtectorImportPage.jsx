@@ -38,7 +38,7 @@ function Row({ row }) {
       {row.errors.map((text) => <p key={text} className="importError">{text}</p>)}
       {row.warnings.map((text) => <p key={text} className="importWarning">{text}</p>)}
       {row.changes.length > 0 && <dl>{row.changes.map(({ field, old, new: value }) => (
-        <div key={field}><dt>{LABELS[field]}</dt><dd>{row.action === "new" ? shown(field, value) : <><s>{shown(field, old)}</s> → <b>{shown(field, value)}</b></>}</dd></div>))}</dl>}
+        <div key={field}><dt>{LABELS[field]}</dt><dd>{row.action === "new" ? shown(field, value) : <><s>{shown(field, old)}</s> → <b>{shown(field, value)}</b>{field === "quantity" && row.added && ` (${Number(row.added).toLocaleString()} added)`}</>}</dd></div>))}</dl>}
       {phones.names.length > 0 && <details><summary>{phones.names.length} {phones.names.length === 1 ? "phone" : "phones"}{phones.new ? `, ${phones.new} added` : ""}{phones.changed ? `, ${phones.changed} changed` : ""}{phones.kept.length ? `, ${phones.kept.length} kept as tested` : ""}</summary>
         <ul>{phones.names.map((each) => <li key={each.phone}>{each.phone}{each.aliases.length > 0 && ` (also ${each.aliases.join(", ")})`} <Fit status={each.status} />{each.action === "kept" && <small className="muted"> not changed, it was tested</small>}</li>)}</ul></details>}
     </li>
@@ -88,6 +88,7 @@ export function ProtectorImportPage() {
         <pre className="importExample">{EXAMPLE}</pre>
         <ul>
           <li>A new code needs its name, quantity, buying price and selling price. For a code already here, what you leave out stays as it is.</li>
+          <li><b>quantity</b> is how many there are in all. To add to what is there, such as while sorting a mixed-up pile, write <b>add_quantity</b> instead: &quot;add_quantity&quot;: 3 makes 5 into 8.</li>
           <li>Status: <b>printed</b> ({FITS.printed.toLowerCase()}), <b>unclear</b> (test first), <b>confirmed</b> or <b>does_not_fit</b> (tried on).</li>
           <li>Write each phone separately, with 4G and 5G apart when the packet does. &quot;aliases&quot; are other names of the same phone.</li>
           <li>What was tested in the shop is never changed, and no phone is removed.</li>

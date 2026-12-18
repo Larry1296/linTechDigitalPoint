@@ -342,3 +342,26 @@ def test_a_number_emptied_in_the_edit_form_is_an_error_never_zero(shop, key):
     assert [D(str(shop.one()[name])) for name in NUMBER_BOXES] == [10, 50, 150]
     zero = shop.check({"code": "SP-001", key: 0})["rows"][0]
     assert zero["action"] == "updated" and "to 0" in " ".join(zero["warnings"])
+
+
+def test_more_can_be_added_to_what_is_there_while_sorting(shop):
+    def pile(**values):
+        return {**{k: v for k, v in PACKET.items() if k != "quantity"}, **values}
+    shop.save(pile(add_quantity=2))  # a new code starts with them
+    assert D(str(shop.one()["quantity"])) == 2
+    more = {"code": "SP-001", "add_quantity": 3, "compatibility": [{"brand": "Samsung", "models": ["A03"], "status": "printed"}]}
+    row = shop.check(more)["rows"][0]
+    assert (row["action"], row["added"], row["warnings"]) == ("updated", "3", [])
+    assert [(c["field"], D(c["old"]), D(c["new"])) for c in row["changes"]] == [("quantity", 2, 5)]
+    shop.save(more)
+    after = shop.one()
+    assert (D(str(after["quantity"])), after["phones"], D(str(after["selling_price"]))) == (5, 4, 150)
+    with organization_context(shop.org):
+        assert not StockAdjustment.objects.exists()  # already the business's: neither found stock nor a gain
+        assert [lot.unit_cost for lot in ProductVariant.objects.get(sku="SP-001").lots.all()] == [50, 50]
+    assert "already saved" in shop.check(more)["rows"][0]["warnings"][0]
+    assert not shop.check({**more, "add_quantity": 1})["rows"][0]["warnings"]
+    for wrong in ({"quantity": 5}, {"add_quantity": 0}, {"add_quantity": -1}, {"add_quantity": 1.5}):
+        assert shop.check({**more, **wrong})["rows"][0]["action"] == "error"
+    assert "Put them together" in shop.check([more, more])["rows"][0]["errors"][0]
+    assert shop.check({"code": "SP-001", "add_quantity": None, "type": "11D full glue"})["summary"]["same"] == 1
