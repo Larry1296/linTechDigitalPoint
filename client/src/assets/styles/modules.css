@@ -3938,6 +3938,10 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
 .noteCoins { grid-template-columns: 3.5rem minmax(3rem, 1fr); }
 .noteChange { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; }
 .noteChange input { width: auto; margin: 0; }
+.noteItems { margin: 0 0 10px; }
+.noteItems summary { cursor: pointer; }
+.noteItems ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 2px 16px; margin: 4px 0 0; padding: 0; list-style: none; }
+.noteItems .noteChange { margin: 4px 0; }
 .noteSum, .notesForm .noteSum { margin: 10px 0; font-size: 16px; }
 html:has(.notesStrip) { scroll-padding-top: calc(var(--workspace-topbar-height, 0px) + 130px); }
 @media (max-width: 480px) {

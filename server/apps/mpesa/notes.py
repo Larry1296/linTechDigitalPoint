@@ -6,8 +6,12 @@ the notes that came in or went out, and those are added to the count; what was e
 ("track if what was recorded as deposit is what I have entered"). A full count of the drawer at any time starts it
 again from what is really there.
 
+Several transactions can be entered together, as one set of notes that adds up to all of them (2026-12-18, owner: ten
+deposits one after the other, then their notes at once).
+
 Nothing is stored twice: the count now = the last full count + the notes entered since. An entry stops counting by
-itself when its transaction is reversed, and a corrected transaction asks for its notes again. A correction of the money
+itself when its transaction is reversed, and a corrected transaction asks for its notes again; of several entered
+together only the change is asked for, as the other customers' notes are still in the drawer. A correction of the money
 in operation (ADJUSTMENT) changes the records to match the drawer, so no notes move.
 """
 from decimal import Decimal
@@ -85,6 +89,32 @@ def _pending(entries, since, entered):
             and not counted_already(by_id.get(head, group[0]))]
 
 
+def _together(row, by_id):
+    """Whether the notes were entered for several customers' transactions at once (a correction counts with its original)."""
+    heads = set()
+    for pk in row.transactions:
+        entry = by_id[pk]
+        while (before := entry.reversal_of_id or entry.corrects_id) in by_id:
+            entry = by_id[before]
+        heads.add(entry.pk)
+    return len(heads) > 1 and all(by_id[pk].transaction_type in CUSTOMER for pk in heads)
+
+
+def _changed_since(row, by_id, entered):
+    """What was reversed or corrected, after its notes were entered together with others': the entries that did it."""
+    reversals = {entry.reversal_of_id: entry for entry in by_id.values() if entry.reversal_of_id}
+    corrections = {entry.corrects_id: entry for entry in by_id.values() if entry.corrects_id}
+    found = []
+    for pk in row.transactions:
+        while pk in reversals:
+            found.append(reversals[pk])
+            if pk not in corrections:
+                break
+            found.append(corrections[pk])
+            pk = corrections[pk].pk
+    return [entry for entry in found if entry.pk not in entered]
+
+
 def _read(session):
     """(the count now or None, the cash it adds up to, what is pending, the entries since the last full count, when it was last touched)."""
     from .services import count_cash
@@ -99,13 +129,25 @@ def _read(session):
     else:
         return None, None, [], [], None  # opened with an amount and no notes: the drawer is counted once first
     count, _ = count_cash(count)
-    live = [row for row in rows if not row.full and (base is None or row.pk > base.pk) and not undone & set(row.transactions)]
+    by_id = {entry.pk: entry for entry in entries}
+    live = [row for row in rows if not row.full and (base is None or row.pk > base.pk)
+            and (not undone & set(row.transactions) or _together(row, by_id))]
     for row in live:
         count = _add(count, row.notes)
     total = sum((Decimal(key) * value for key, value in count.items() if key != "coins"), ZERO) + Decimal(str(count["coins"]))
     entered = {pk for row in live for pk in row.transactions}
+    changed = []
+    for row in live:
+        row.due = row.expected  # what its notes should add up to, with what was corrected since
+        group = _changed_since(row, by_id, entered)
+        moved = sum((entry.cash_delta for entry in group), ZERO)
+        entered |= {entry.pk for entry in group}
+        if moved and row.total - row.expected == moved:
+            row.due = row.total  # the notes were right all along: only the record was wrong
+        elif moved:
+            changed.append(group)
     last = live[-1] if live else base
-    return count, total, _pending(entries, since, entered), live, last
+    return count, total, [*_pending(entries, since, entered), *changed], live, last
 
 
 def _pending_row(group):
@@ -114,24 +156,30 @@ def _pending_row(group):
             "cash": sum(entry.cash_delta for entry in group), "occurred_at": head.occurred_at}
 
 
+def _customers(group):
+    entry = group[0]
+    return (entry.reversal_of or entry).transaction_type in CUSTOMER
+
+
 def state(session, user):
     """For the desk. An employee is asked for the notes of each customer's transaction, but never shown the drawer's
     count or whether it agrees: they count it blind at the close."""
     from .services import session_balances
     count, total, pending, live, last = _read(session)
     if is_employee(user):
-        return {"pending": [_pending_row(group) for group in pending if group[0].transaction_type in CUSTOMER]}
+        return {"pending": [_pending_row(group) for group in pending if _customers(group)]}
     if count is None:
         return {"count": None, "pending": [], "differences": []}
     expected = session_balances(session)[0]
     waiting = sum((entry.cash_delta for group in pending for entry in group), ZERO)
-    kinds = dict(session.transactions.values_list("pk", "transaction_type"))
+    by_id = session.transactions.in_bulk()
+    kinds = {pk: entry.transaction_type for pk, entry in by_id.items()}
     return {"count": count, "total": total, "expected": expected, "difference": total + waiting - expected,
             "updated_at": last.created_at if last else session.opened_at,
             "pending": [_pending_row(group) for group in pending],
             # Transactions whose notes were saved although they did not add up to it.
-            "differences": [{"id": row.pk, "type": kinds.get(row.transactions[0], ""), "expected": row.expected, "entered": row.total, "at": row.created_at}
-                            for row in live if row.total != row.expected]}
+            "differences": [{"id": row.pk, "type": kinds.get(row.transactions[0], ""), "many": len(row.transactions) if _together(row, by_id) else 1, "expected": row.due, "entered": row.total, "at": row.created_at}
+                            for row in live if row.total != row.due]}
 
 
 def _open(session, user):
@@ -146,7 +194,7 @@ def _open(session, user):
 
 @transaction.atomic
 def enter(*, session, user, transactions, changes, accept_difference=False):
-    """The notes that came in or went out with a transaction. They must add up to it, unless the operator says that is
+    """The notes that came in or went out with one transaction, or with several together. They must add up to it, unless the operator says that is
     really what changed hands: then the difference is kept against it."""
     from .services import audit
     lock_business()
@@ -158,15 +206,15 @@ def enter(*, session, user, transactions, changes, accept_difference=False):
         wanted = {int(pk) for pk in transactions or []}
     except (TypeError, ValueError) as exc:
         raise ValidationError("Say which transaction these notes are for.") from exc
-    group = next((group for group in pending if {entry.pk for entry in group} == wanted), None)
-    if group is None:
+    groups = [group for group in pending if {entry.pk for entry in group} <= wanted]
+    if not wanted or {entry.pk for group in groups for entry in group} != wanted:
         if any(set(row.transactions) == wanted for row in live):
             return  # sent twice
-        raise ValidationError("These notes are no longer needed: the transaction was already entered, reversed, or counted with the whole drawer.")
-    if is_employee(user) and group[0].transaction_type not in CUSTOMER:
+        raise ValidationError("The transactions waiting for notes have changed: one was already entered, reversed, or counted with the whole drawer. Refresh the page and enter them again.")
+    if is_employee(user) and not all(_customers(group) for group in groups):
         raise ValidationError("The business owner enters the notes for this.")
     notes, total = _changes(changes)
-    expected = sum(entry.cash_delta for entry in group)
+    expected = sum(entry.cash_delta for group in groups for entry in group)
     if total != expected and not accept_difference:
         raise ValidationError(f"The notes add up to {abs(total):,.2f}, but {abs(expected):,.2f} was recorded.")
     after = _add(count, notes)

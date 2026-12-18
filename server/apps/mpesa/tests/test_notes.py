@@ -140,3 +140,40 @@ def test_an_employee_enters_notes_but_never_sees_the_count(desk):
     with organization_context(desk.org):
         from apps.mpesa.models import MpesaNoteCount
         assert MpesaNoteCount.objects.get().counted_by == worker
+
+
+def test_many_deposits_take_one_set_of_notes(desk):
+    """2026-12-18, owner: ten deposits one after the other, then only the notes they added, together."""
+    amounts = [113, 114, 115, 116, 117, 118, 119, 120, 158, 160]
+    ids = [customer(desk, "DEPOSIT", amount, f"d{amount}") for amount in amounts]
+    body = {"transactions": ids, "changes": {"500": 1, "200": 2, "100": 2, "50": 3}}  # 1,250
+    assert notes(desk, {**body, "transactions": [*ids, 999999]}).status_code == 400
+    assert notes(desk, {**body, "changes": {"500": 1}}).status_code == 400
+    saved = notes(desk, body).json()
+    assert saved["pending"] == [] and agrees(saved) and D(str(saved["total"])) == D("25225")
+    assert notes(desk, body).status_code == 201 and D(str(drawer(desk)["total"])) == D("25225")  # sent twice, counted once
+    # In and out together: 300 in, 1,000 out.
+    both = [customer(desk, "DEPOSIT", 300, "x1"), customer(desk, "WITHDRAWAL", 1000, "x2")]
+    saved = notes(desk, {"transactions": both, "changes": {"200": 1, "100": 1, "1000": -1}}).json()
+    assert saved["pending"] == [] and agrees(saved)
+
+
+def test_correcting_one_of_many_asks_only_for_the_change(desk):
+    url = "/api/v1/mpesa/transactions/{}/{}/"
+    ids = [customer(desk, "DEPOSIT", amount, f"d{amount}") for amount in (100, 200, 500)]
+    notes(desk, {"transactions": ids, "changes": {"500": 1, "200": 1, "100": 1}})
+    fixed = desk.client.post(url.format(ids[0], "correct"), {"amount": "150", "reason": "it was 150", "idempotency_key": "c1"}, format="json").json()["id"]
+    row = drawer(desk)
+    assert [D(str(p["cash"])) for p in row["pending"]] == [D("50")] and agrees(row) and D(str(row["total"])) == D("24775")
+    row = notes(desk, {"transactions": row["pending"][0]["ids"], "changes": {"50": 1}}).json()
+    assert row["pending"] == [] and agrees(row)
+    desk.client.post(url.format(fixed, "reverse"), {"reason": "not done", "idempotency_key": "u1"}, format="json")
+    row = drawer(desk)
+    assert [D(str(p["cash"])) for p in row["pending"]] == [D("-100")] and agrees(row)
+    # Typed wrong but the notes entered right: correcting the record settles it, with nothing more to enter.
+    more = [customer(desk, "DEPOSIT", amount, f"e{amount}") for amount in (100, 200)]
+    notes(desk, {"transactions": more, "changes": {"200": 2}, "accept_difference": True})
+    assert [(d["many"], D(str(d["expected"]))) for d in drawer(desk)["differences"]] == [(2, D("300"))]
+    desk.client.post(url.format(more[0], "correct"), {"amount": "200", "reason": "typed 100", "idempotency_key": "c2"}, format="json")
+    row = drawer(desk)
+    assert len(row["pending"]) == 1 and agrees(row) and row["differences"] == []

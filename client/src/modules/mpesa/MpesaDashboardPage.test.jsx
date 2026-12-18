@@ -290,17 +290,16 @@ it("a float top-up asks for its transaction cost, 50 unless changed, and the lis
   expect(await screen.findByText(/\+ 50(\.00)? transaction cost/)).toBeInTheDocument();
 });
 
-it("asks for the notes after a deposit, can put it off, and closes from the running count", async () => {
+it("lets transactions wait for their notes, takes them, and closes from the running count", async () => {
   const item = { ids: [9], type: "CUSTOMER_DEPOSIT", amount: "500.00", cash: "500.00", occurred_at: "2026-12-17T07:00:00Z" };
   const drawer = { count: { 1000: 1, 500: 0, 200: 0, 100: 0, 50: 0, coins: "0.00" }, total: "1000.00", expected: "1500.00", difference: "0", pending: [item], differences: [] };
   api.getMpesaDashboard.mockResolvedValue({ ...dashboard, drawer, session: { id: 5, outlet: 1, opening_cash: "1000", opening_float: "20000" },
     cash: "1500.00", float: "19500.00", in_operation: { total: 21000, opening: 21000 } });
   api.saveMpesaNotes.mockResolvedValue({ ...drawer, count: { ...drawer.count, 500: 1 }, total: "1500.00", pending: [] });
   render(<MpesaDashboardPage />);
-  expect(await screen.findByRole("heading", { name: "Which notes came in?" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Later" }));
+  expect(await screen.findByText(/Carry on, and enter the notes together/)).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Which notes came in?" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Enter them now" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Enter notes" })[0]);
   fireEvent.click(screen.getByRole("button", { name: "One 500 note more in" }));
   fireEvent.click(screen.getByRole("button", { name: "Save notes" }));
   await waitFor(() => expect(api.saveMpesaNotes).toHaveBeenCalledWith(5, expect.objectContaining({ transactions: [9] })));

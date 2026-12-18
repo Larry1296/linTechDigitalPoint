@@ -11,7 +11,7 @@ const money = (value) => `${businessCurrency()} ${Math.abs(round(value)).toLocal
 const clock = (value) => new Date(value).toLocaleTimeString([], { timeZone: businessTimeZone(), hour: "2-digit", minute: "2-digit" });
 const KINDS = { CUSTOMER_DEPOSIT: "deposit", CUSTOMER_WITHDRAWAL: "withdrawal", AIRTIME_SALE: "airtime sale", FLOAT_TOPUP: "float top-up",
   CASH_REBALANCE: "cash brought in", PART_RETURN: "money returned", EXPENSE: "cost paid", COMMISSION: "commission paid in cash",
-  INVESTMENT: "money moved to or from an investment" };
+  INVESTMENT: "money moved to or from an investment", REVERSAL: "correction" };
 const kind = (type) => KINDS[type] || "transaction";
 
 // The count to start a full count from: the running one, so only what differs is changed.
@@ -50,15 +50,23 @@ export function NotesStrip({ drawer, onCount, onEnter }) {
         </span>
       </div>
       {difference !== 0 && drawer.differences.length > 0 && <p className="notesWhere">
-        {drawer.differences.slice(-3).map((row) => `${clock(row.at)} ${kind(row.type)}: ${money(row.entered)} entered, ${money(row.expected)} recorded`).join(" · ")}</p>}
+        {drawer.differences.slice(-3).map((row) => `${clock(row.at)} ${row.many > 1 ? `${row.many} transactions` : kind(row.type)}: ${money(row.entered)} entered, ${money(row.expected)} recorded`).join(" · ")}</p>}
     </section>
   );
 }
 
+// What the waiting transactions brought in and took out, together.
+const sumOf = (items) => items.reduce((sum, item) => {
+  const cash = Number(item.cash);
+  return cash > 0 ? { ...sum, in: round(sum.in + cash) } : { ...sum, out: round(sum.out - cash) };
+}, { in: 0, out: 0 });
+const inAndOut = ({ in: came, out: went }) => [came > 0 && `${money(came)} in`, went > 0 && `${money(went)} out`].filter(Boolean).join(" and ");
+
+// Never in the way of the next customer: the notes are entered when the person is ready, for all of them at once.
 export function WaitingNotes({ waiting, onEnter }) {
   return <p className="formNotice notesReminder" role="status">
-    <span>The notes of {waiting.length} {waiting.length === 1 ? "transaction are" : "transactions are"} not entered yet.</span>
-    <button type="button" className="secondary" onClick={onEnter}>Enter them now</button>
+    <span>{waiting.length} {waiting.length === 1 ? "transaction" : "transactions"} without notes yet: <strong>{inAndOut(sumOf(waiting))}</strong>. Carry on, and enter the notes together when you are ready.</span>
+    <button type="button" className="secondary" onClick={onEnter}>Enter notes</button>
   </p>;
 }
 
@@ -88,18 +96,25 @@ function NotesSide({ legend, words, count, onChange }) {
   );
 }
 
-// After a deposit, a withdrawal or anything else that moved cash: which notes? Change given back is the other side.
-export function NotesForm({ item, others = 0, employee = false, onSave, onLater, onCount }) {
-  const cameIn = Number(item.cash) > 0;
-  const due = Math.abs(round(item.cash));
+// The notes of everything that moved cash since the last time, as one set: ten deposits, then the notes they added.
+// Any of them can be left out for later. Change given back, or what went out meanwhile, is the other side.
+export function NotesForm({ items, employee = false, onSave, onLater, onCount }) {
+  const [leftOut, setLeftOut] = useState([]);
   const [main, setMain] = useState(emptyCount);
   const [change, setChange] = useState(emptyCount);
-  const [withChange, setWithChange] = useState(false);
+  const [gaveChange, setGaveChange] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const key = (item) => item.ids.join("-");
+  const chosen = items.filter((item) => !leftOut.includes(key(item)));
+  const sums = sumOf(chosen);
+  const both = sums.in > 0 && sums.out > 0; // deposits and withdrawals together
+  const cameIn = both || !sums.out;
+  const withChange = both || gaveChange;
+  const due = cameIn ? round(sums.in - sums.out) : sums.out;
   const entered = round(countTotal(main) - (withChange ? countTotal(change) : 0));
   const left = round(due - entered);
-  const started = countTotal(main) > 0;
+  const started = countTotal(main) > 0 || (withChange && countTotal(change) > 0);
   const save = async (accept) => {
     if (busy) return;
     const given = countPayload(main), back = countPayload(withChange ? change : emptyCount());
@@ -107,36 +122,46 @@ export function NotesForm({ item, others = 0, employee = false, onSave, onLater,
     setBusy(true);
     setError("");
     try {
-      await onSave({ transactions: item.ids, accept_difference: accept,
+      await onSave({ transactions: chosen.flatMap((item) => item.ids), accept_difference: accept,
         changes: Object.fromEntries(Object.keys(given).map((key) => [key, key === "coins" ? String(round(sign * (given[key] - back[key]))) : sign * (given[key] - back[key])])) });
     } catch (err) {
       setError(err.message);
       setBusy(false);
     }
   };
-  const name = kind(item.type);
+  const one = chosen.length === 1 ? chosen[0] : null;
+  const name = one ? kind(one.type) : `${chosen.length} transactions`;
+  const tick = (item) => setLeftOut((all) => (all.includes(key(item)) ? all.filter((each) => each !== key(item)) : [...all, key(item)]));
   return (
-    <form className="formCard notesForm" aria-label="Notes for this transaction" onSubmit={(event) => { event.preventDefault(); if (!left) void save(false); }}>
-      <h2>{cameIn ? "Which notes came in?" : "Which notes went out?"}</h2>
-      <p>{clock(item.occurred_at)} {name}: <strong>{money(due)}</strong> {cameIn ? "into" : "out of"} the drawer
-        {item.ids.length > 1 && ", with its transaction cost"}.{others > 0 && ` ${others} more to enter after this.`}</p>
+    <form className="formCard notesForm" aria-label="Notes of the transactions" onSubmit={(event) => { event.preventDefault(); if (!left && chosen.length) void save(false); }}>
+      <h2>{both ? "Which notes came in and went out?" : cameIn ? "Which notes came in?" : "Which notes went out?"}</h2>
+      {items.length === 1 ? <p>{clock(one?.occurred_at ?? items[0].occurred_at)} {name}: <strong>{money(due)}</strong> {cameIn ? "into" : "out of"} the drawer
+        {one?.type === "FLOAT_TOPUP" && one.ids.length > 1 && ", with its transaction cost"}.</p>
+        : <>
+          <p>{name}: <strong>{inAndOut(sums) || money(0)}</strong>. Enter only the notes they {both ? "brought in and took out" : cameIn ? "added" : "took out"}, all together.</p>
+          <details className="noteItems"><summary>See them, or leave some for later</summary>
+            <ul>{items.map((item) => <li key={key(item)}><label className="noteChange">
+              <input type="checkbox" checked={!leftOut.includes(key(item))} disabled={busy} onChange={() => tick(item)} />
+              {clock(item.occurred_at)} {kind(item.type)}: {money(item.cash)} {Number(item.cash) > 0 ? "in" : "out"}</label></li>)}</ul></details>
+        </>}
       <fieldset disabled={busy} className="noteFields">
         <div className="noteSides">
           <NotesSide legend={cameIn ? "Came in" : "Went out"} words={cameIn ? "in" : "out"} count={main} onChange={setMain} />
-          {withChange && <NotesSide legend={cameIn ? "Change you gave back" : "Change you got back"} words={cameIn ? "given back" : "got back"} count={change} onChange={setChange} />}
+          {withChange && <NotesSide legend={both ? "Went out" : cameIn ? "Change you gave back" : "Change you got back"} words={both ? "out" : cameIn ? "given back" : "got back"} count={change} onChange={setChange} />}
         </div>
-        <label className="noteChange"><input type="checkbox" checked={withChange} onChange={(event) => { setWithChange(event.target.checked); if (!event.target.checked) setChange(emptyCount()); }} />
-          {cameIn ? "I gave change back" : "I got change back"}</label>
-        <p className={`noteSum ${left ? "notesOff" : "notesOk"}`} role="status">{left === 0 ? `✓ Adds up to the ${name}: ${money(due)}`
+        {!both && <label className="noteChange"><input type="checkbox" checked={gaveChange} onChange={(event) => { setGaveChange(event.target.checked); if (!event.target.checked) setChange(emptyCount()); }} />
+          {cameIn ? "I gave change back" : "I got change back"}</label>}
+        <p className={`noteSum ${left ? "notesOff" : "notesOk"}`} role="status">{left === 0 ? `✓ Adds up to the ${name}: ${both ? inAndOut(sums) : money(due)}`
+          : both ? `${money(left)} ${left > 0 ? "less" : "more"} than the ${name} should leave in the drawer`
           : left > 0 ? `${money(entered)} entered, ${money(left)} still to enter` : `${money(left)} more than the ${name}`}</p>
         <div className="actionRow">
-          <button disabled={left !== 0}>Save notes</button>
-          {started && left !== 0 && <button type="button" className="secondary" onClick={() => void save(true)}>
+          <button disabled={left !== 0 || !chosen.length}>Save notes</button>
+          {started && left !== 0 && chosen.length > 0 && <button type="button" className="secondary" onClick={() => void save(true)}>
             Save anyway, {money(left)} {left > 0 === cameIn ? "short" : "over"}</button>}
           <button type="button" className="secondary" onClick={onLater}>Later</button>
-          {!employee && others > 1 && <button type="button" className="secondary" onClick={onCount}>Count the whole drawer instead</button>}
+          {!employee && items.length > 1 && <button type="button" className="secondary" onClick={onCount}>Count the whole drawer instead</button>}
         </div>
-        {started && left !== 0 && <p className="muted">If the {name} itself was typed wrong, press Later and use Correct on it.</p>}
+        {started && left !== 0 && <p className="muted">If {one ? `the ${name} itself` : "one of them"} was typed wrong, press Later and use Correct on it.</p>}
       </fieldset>
       <FormError title="Could not save the notes." message={error} />
     </form>

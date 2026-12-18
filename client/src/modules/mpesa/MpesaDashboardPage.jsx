@@ -321,7 +321,7 @@ export function MpesaDashboardPage() {
   const [correcting, setCorrecting] = useState(false);
   const [checking, setChecking] = useState(false);
   const [counting, setCounting] = useState(false);
-  const [later, setLater] = useState([]);  // transactions whose notes were put off with "Later"
+  const [entering, setEntering] = useState(false);  // the notes of the waiting transactions
   const canCorrect = Boolean(user?.permissions?.includes("mpesa.reverse_mpesa_transaction"));
   const load = async () => {
     try {
@@ -477,21 +477,21 @@ export function MpesaDashboardPage() {
     setChecking(false);
     await load();
   };
-  // The notes and coins in the drawer: after each cash transaction the notes that came in or went out are asked for, the
-  // newest first, unless put off with Later.
+  // The notes and coins in the drawer: the cash transactions wait, any number of them, until the person enters
+  // their notes together. Nothing opens by itself between two customers.
   const drawer = dashboard.session ? dashboard.drawer : null;
   const waiting = drawer?.pending || [];
-  const key = (row) => row.ids.join("-");
-  const asking = !closing && !checking && !counting && [...waiting].reverse().find((row) => !later.includes(key(row)));
+  const asking = entering && !closing && !checking && !counting && waiting.length > 0;
   const saveNotes = async (body) => {
     const updated = await saveMpesaNotes(dashboard.session.id, body);
     setDashboard((old) => ({ ...old, drawer: updated }));
     setCounting(false);
-    // Nothing more to enter: back to the deposit and withdrawal forms, for the next customer.
-    if (!updated.pending.some((row) => !later.includes(key(row)))) requestAnimationFrame(() => document.querySelector(".mpesaDesk")?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
+    setEntering(false);
+    // Back to the deposit and withdrawal forms, for the next customer.
+    requestAnimationFrame(() => document.querySelector(".mpesaDesk")?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
   };
   const enterNotes = () => {
-    setLater([]);
+    setEntering(true);
     setCounting(false);
     requestAnimationFrame(() => document.querySelector(".notesForm")?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
   };
@@ -666,8 +666,8 @@ export function MpesaDashboardPage() {
           {checking && !closing && <MoneyCheckForm dashboard={dashboard} onCount={countMoney} onCancel={() => setChecking(false)} />}
           {!employee && <MoneyChecks session={dashboard.session} />}
           {counting && <CountDrawerForm drawer={drawer} onSave={saveNotes} onCancel={() => setCounting(false)} />}
-          {asking && <NotesForm key={key(asking)} item={asking} others={waiting.length - 1} employee={employee} onSave={saveNotes}
-            onLater={() => setLater(waiting.map(key))} onCount={() => setCounting(true)} />}
+          {asking && <NotesForm items={waiting} employee={employee} onSave={saveNotes}
+            onLater={() => setEntering(false)} onCount={() => setCounting(true)} />}
           {!asking && !counting && waiting.length > 0 && <WaitingNotes waiting={waiting} onEnter={enterNotes} />}
           <div className="deskGrid mpesaDesk">
             <MpesaDepositForm
