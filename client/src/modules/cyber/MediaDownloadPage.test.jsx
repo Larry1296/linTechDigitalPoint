@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("../../core/api/client", () => ({ apiUrl: (path) => path }));
-import { fileNames, partDone, readTracks, totalDone } from "./mediaFiles";
+import { fileNames, inMb, itemSize, listSize, partDone, readTracks, totalDone } from "./mediaFiles";
 import { MediaDownloadPage } from "./MediaDownloadPage";
 
 const song = { link: "https://youtu.be/aaaaaaaaaaa", error: "", video: "aaaaaaaaaaa", title: "Vitu Ndogo", artist: "Otile", duration: 200, mixtape: false, tracks: [] };
@@ -25,7 +25,7 @@ beforeEach(() => {
   program = vi.fn(async (url, options) => {
     const path = url.replace("http://127.0.0.1:8717/", "");
     const json = (body) => new Response(JSON.stringify(body));
-    if (!path) return json({ ready: true, version: 5 });
+    if (!path) return json({ ready: true, version: 6 });
     if (options?.method === "POST") {
       jobs.push(JSON.parse(options.body));
       if (path === "fetch/") asked.push(jobs.at(-1));
@@ -124,6 +124,36 @@ it("the total counts a long mixtape for more than a song, and is 100 only when a
   expect(totalDone([done, { state: "working", duration: 1800, progress: 0.999 }])).toBe(99);
   expect(totalDone([done, { ...done, duration: 1800 }])).toBe(100);
   expect(totalDone([done, { state: "failed", duration: 200, progress: 0 }])).toBe(50);
+});
+
+it("knows each size and how much of the whole is downloaded", () => {
+  const mp3 = { format: "mp3", duration: 137.5, tracks: [] }; // 5.5 MB at 320 kbps
+  const ten = Array.from({ length: 10 }, (_, n) => ({ ...mp3, state: n < 3 ? "done" : "", progress: n === 3 ? 0.5 : 0 }));
+  expect(inMb(itemSize(mp3))).toBe("5.5 MB");
+  const { all, done, unknown } = listSize(ten);
+  expect([inMb(all), inMb(done), unknown, totalDone(ten)]).toEqual(["55 MB", "19.3 MB", 0, 35]);
+  expect([inMb(123.4e6), inMb(1.254e9)]).toEqual(["123 MB", "1.25 GB"]);
+  const mp4 = { ...mp3, format: "mp4" };
+  expect(listSize([mp4, mp3])).toMatchObject({ all: 5.5e6, unknown: 1 });
+  expect([itemSize({ ...mp4, heard: 7e6 }), itemSize({ ...mp4, size: 8e6, heard: 7e6 }), itemSize({ ...mp4, size: 8e6, saved: 9e6 })]).toEqual([7e6, 8e6, 9e6]);
+  expect(itemSize({ ...mix, format: "mp4", split: true, size: 36e6 })).toBeCloseTo(4e6);
+});
+
+it("shows every song's size, the total, and the size of a video", { timeout: 20000 }, async () => {
+  found = [{ ...song, size: 30e6 }, { ...song, video: "ccccccccccc", title: "Other", size: 0 }];
+  await check();
+  expect(await screen.findByText(/^1 Vitu Ndogo - Otile\.mp3 · 3:20 · 8 MB$/, {}, SOON)).toBeInTheDocument();
+  const list = within(screen.getByRole("region", { name: "To download" }));
+  const total = () => list.getByText("Total size:").parentElement;
+  expect(total()).toHaveTextContent("Total size: 16 MB");
+  const formats = list.getAllByLabelText("Format");
+  fireEvent.change(formats[0], { target: { value: "mp4" } });
+  fireEvent.change(formats[1], { target: { value: "mp4" } });
+  expect(list.getByText(/^1 Vitu Ndogo.* · about 30 MB$/)).toBeInTheDocument();
+  expect(total()).toHaveTextContent("Total size: about 30 MB and 1 whose size shows once it starts");
+  fireEvent.click(list.getByRole("button", { name: "Download" }));
+  expect(await screen.findByText("2 of 2 finished", {}, SOON)).toBeInTheDocument();
+  expect(list.getByText(/MB of .*downloaded$/)).toBeInTheDocument();
 });
 
 it("downloads three songs together, still numbered in order", { timeout: 20000 }, async () => {

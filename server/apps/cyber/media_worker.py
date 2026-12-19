@@ -30,7 +30,7 @@ try:
 except ImportError:  # Windows: no queue
     fcntl = None
 
-VERSION = 5  # raised when the program on people's own computers is worth getting again; the page asks them to
+VERSION = 6  # raised when the program on people's own computers is worth getting again; the page asks them to
 ABANDONED = 15 * 60  # seconds nobody has asked about a running job (the page was closed) before it is given up
 LIST_LIMIT = 100  # songs read from one playlist
 PIECE = 8 * 1024 * 1024  # a file is sent in pieces, so no request is long enough to be cut off
@@ -218,6 +218,20 @@ def plain(error, facebook=False):
     return "YouTube did not give this one: " + re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*\S+:\s*)?", "", text)[:200]
 
 
+def choice(audio, facebook):
+    """MP3: the best sound there is. MP4: up to 1080p as H.264 with AAC, which every TV, phone and car plays."""
+    if audio:
+        return {"format": "bestaudio/best"}
+    # Facebook's sharper versions are AV1, which many TVs and phones do not play; its "hd" is H.264.
+    return {"format": "hd/sd/b/bv*+ba" if facebook else "bv*+ba/b", "format_sort": ["res:1080", "vcodec:h264", "acodec:aac"], "merge_output_format": "mp4"}
+
+
+def size_of(info):
+    """Bytes of what yt-dlp chose, picture and sound together; 0 when the site does not say."""
+    sizes = [part.get("filesize") or part.get("filesize_approx") or 0 for part in info.get("requested_formats") or [info]]
+    return int(sum(sizes)) if all(sizes) else 0
+
+
 def ffmpeg():
     found = shutil.which("ffmpeg")
     if found:
@@ -290,8 +304,10 @@ class Job:
                     raise ValueError("live")
                 item.update(facebook_row(info) if facebook else video_row(info))
                 # Kept for the download, so the site is not asked the same thing twice.
+                kept = json.dumps(tool.sanitize_info(info))
+                item["size"] = self.video_size(kept, facebook)
                 part = self.cache / f"{item['video']}.{uuid4().hex}"
-                part.write_text(json.dumps(tool.sanitize_info(info)))
+                part.write_text(kept)
                 part.replace(self.known(item["video"]))
             if link["list"]:
                 item["list"] = self.songs(link)
@@ -299,6 +315,21 @@ class Job:
             if "video" not in item:  # the song itself was read: only its list could not be
                 item["error"] = "This is live now: download it once it has ended." if str(error) == "live" else plain(error, facebook)
         return item
+
+    def video_size(self, kept, facebook):
+        """How big it would be as an MP4, from what the site already said. (An MP3's size follows from its length.)"""
+        try:
+            return size_of(self.youtube(**choice(False, facebook)).process_ie_result(self.afresh(kept), download=False))
+        except Exception:  # only the size is missing then: the page shows it once the download starts
+            return 0
+
+    @staticmethod
+    def afresh(kept):
+        """What was learnt about a video, without the format chosen at the time."""
+        info = json.loads(kept)
+        for old in ("requested_formats", "requested_downloads", "requested_subtitles", "format", "format_id", "filepath", "_filename", "filesize", "filesize_approx"):
+            info.pop(old, None)
+        return info
 
     def known(self, video):
         return self.cache / f"{video}.info.json"
@@ -311,10 +342,8 @@ class Job:
         except FileNotFoundError:
             fresh = False
         if fresh:
-            info = json.loads(known.read_text())
+            info = self.afresh(known.read_text())
             known.unlink(missing_ok=True)  # once: if YouTube refuses these addresses, the next try asks for new ones
-            for old in ("requested_formats", "requested_downloads", "requested_subtitles", "format", "format_id", "filepath", "_filename"):
-                info.pop(old, None)
             tool.process_ie_result(info, download=True)
         else:
             tool.extract_info(address(self.work["video"]), download=True)
@@ -335,14 +364,11 @@ class Job:
             total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
             if data.get("status") == "downloading" and total and time.time() - self.said > 1:
                 self.said = time.time()
-                self.say(percent=min(99, round(100 * (data.get("downloaded_bytes") or 0) / total)))
-        self.said = 0
+                parts[data.get("filename")] = total  # the picture and the sound come as two files
+                self.say(percent=min(99, round(100 * (data.get("downloaded_bytes") or 0) / total)), **({} if audio else {"size": int(sum(parts.values()))}))
+        self.said, parts = 0, {}
         self.say(state="working", step=f"Getting it from {site}")
-        # MP3: the best sound there is. MP4: up to 1080p as H.264 with AAC, which every TV, phone and car plays.
-        choice = {"format": "bestaudio/best"} if audio else {"format": "bv*+ba/b", "format_sort": ["res:1080", "vcodec:h264", "acodec:aac"], "merge_output_format": "mp4"}
-        if site == "Facebook" and not audio:  # its sharper versions are AV1, which many TVs and phones do not play; "hd" is H.264
-            choice["format"] = "hd/sd/b/bv*+ba"
-        tool = self.youtube(outtmpl=str(self.folder / "source.%(ext)s"), progress_hooks=[progress], max_filesize=4 * 1024 ** 3, **choice)
+        tool = self.youtube(outtmpl=str(self.folder / "source.%(ext)s"), progress_hooks=[progress], max_filesize=4 * 1024 ** 3, **choice(audio, site == "Facebook"))
         for left in (2, 1, 0):
             try:
                 self.get(tool)

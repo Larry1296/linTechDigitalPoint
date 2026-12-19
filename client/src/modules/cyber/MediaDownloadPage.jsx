@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, FolderOpen, X } from "lucide-react";
 import { isPhone } from "../../core/ui/device";
 import { FormField } from "../../components/forms/FormField";
 import { FormError, FormSuccess } from "../../components/forms/FormNotice";
-import { canChooseFolder, COMPUTER, computerReady, fileNames, filesOf, NEWEST, partDone, readTracks, rememberComputer, safeName, saveFile, totalDone, usesComputer } from "./mediaFiles";
+import { canChooseFolder, COMPUTER, computerReady, fileNames, filesOf, inMb, itemSize, listSize, NEWEST, partDone, readTracks, rememberComputer, safeName, saveFile, totalDone, trackSize, usesComputer } from "./mediaFiles";
 import { DownloadsSetup } from "./DownloadsSetup";
 import { RecordingToMp3 } from "./RecordingToMp3";
 import "./media.css";
@@ -75,7 +75,7 @@ function useComputer() {
 function ThisComputer({ version, tries }) {
   if (version) return <>
     <p className="formNotice formNoticeSuccess mediaWhere" role="status">Ready. Downloads go through this computer and its own internet.</p>
-    {version < NEWEST && <section className="formCard" aria-label="Newer program"><h2>A newer version is ready</h2><p>It also downloads Facebook videos and reels. Do the setup below once more, the same way as the first time, to get it. Until then only YouTube links work.</p></section>}
+    {version < NEWEST && <section className="formCard" aria-label="Newer program"><h2>A newer version is ready</h2><p>It also shows how big a video (MP4) is before it is downloaded{version < 5 && ", and downloads Facebook videos and reels"}. Do the setup below once more, the same way as the first time, to get it. Until then {version < 5 ? "only YouTube links work" : "everything else works as before"}.</p></section>}
     <details className="formCard" open={version < NEWEST}><summary>Guidelines: setting up a computer and downloading</summary><DownloadsSetup /></details>
   </>;
   if (version === null) return <p className="muted" role="status">Looking for the downloads program on this computer…</p>;
@@ -96,15 +96,19 @@ function ThisComputer({ version, tries }) {
   );
 }
 
+// A size, " · 5.5 MB", or nothing while it is not known. A video's is the site's own estimate until it is saved.
+const sizeText = (bytes, about) => (bytes ? ` · ${about ? "about " : ""}${inMb(bytes)}` : "");
+
 const row = (song, format) => ({ key: crypto.randomUUID(), video: song.video, title: song.title, artist: song.artist, duration: song.duration,
-  mixtape: song.mixtape, tracks: song.tracks || [], split: false, format, state: "", note: "" });
+  mixtape: song.mixtape, tracks: song.tracks || [], split: false, size: song.size || 0, saved: 0, heard: 0, format, state: "", note: "" });
 
 // The songs of a playlist or a mixtape, to tick the ones wanted.
-function ChooseSongs({ songs, onChosen, onBack }) {
+function ChooseSongs({ songs, sizeOf, onChosen, onBack }) {
   const [ticked, setTicked] = useState(() => new Set());
   const [search, setSearch] = useState("");
   const words = search.trim().toLowerCase();
   const shown = songs.map((song, n) => ({ song, n })).filter(({ song }) => `${song.title} ${song.artist}`.toLowerCase().includes(words));
+  const chosen = songs.reduce((sum, song, n) => sum + (ticked.has(n) ? sizeOf(song) : 0), 0);
   const all = shown.length > 0 && shown.every(({ n }) => ticked.has(n));
   const tick = (numbers, on) => setTicked((now) => {
     const next = new Set(now);
@@ -117,9 +121,10 @@ function ChooseSongs({ songs, onChosen, onBack }) {
       <label className="mediaCheck"><input type="checkbox" checked={all} onChange={() => tick(shown.map(({ n }) => n), !all)} /> <b>{words ? `All ${shown.length} found` : `All ${songs.length} songs`}</b></label>
       <ul>{shown.map(({ song, n }) => (
         <li key={n}><label className="mediaCheck"><input type="checkbox" checked={ticked.has(n)} onChange={() => tick([n], !ticked.has(n))} />
-          <span>{n + 1}. {song.title}{song.artist && <small> · {song.artist}</small>}{" "}<small>{clock(song.duration ?? song.end - song.start)}</small></span></label></li>))}</ul>
+          <span>{n + 1}. {song.title}{song.artist && <small> · {song.artist}</small>}{" "}<small>{clock(song.duration ?? song.end - song.start)}{sizeText(sizeOf(song))}</small></span></label></li>))}</ul>
       <div className="actionRow">
         <button type="button" disabled={!ticked.size} onClick={() => onChosen(songs.filter((_, n) => ticked.has(n)))}>{ticked.size ? `Add the ${ticked.size} chosen` : "Tick the songs you want"}</button>
+        {chosen > 0 && <span>{inMb(chosen)}</span>}
         <button type="button" className="secondary" onClick={onBack}>Back</button>
       </div>
     </div>
@@ -131,7 +136,7 @@ function Question({ found, onAnswer }) {
   const [list, setList] = useState("");
   const [times, setTimes] = useState("");
   const [choosing, setChoosing] = useState(false);
-  const { item } = found;
+  const { item, format } = found;
   const songs = item.list?.songs || [];
   const typed = readTracks(times, item.duration);
   if (item.list && (list === "" || !item.video)) {
@@ -139,7 +144,7 @@ function Question({ found, onAnswer }) {
       <section className="formCard mediaAsk" aria-label={item.list.title || "Playlist"}>
         <h2>{item.list.title || "Playlist"}</h2>
         <p>This link is a list of {songs.length} songs. Which do you want?</p>
-        {choosing ? <ChooseSongs songs={songs} onBack={() => setChoosing(false)} onChosen={(some) => onAnswer(some.map((song) => ({ song })))} /> : <div className="actionRow">
+        {choosing ? <ChooseSongs songs={songs} sizeOf={(song) => itemSize({ ...song, format })} onBack={() => setChoosing(false)} onChosen={(some) => onAnswer(some.map((song) => ({ song })))} /> : <div className="actionRow">
           <button type="button" onClick={() => onAnswer(songs.map((song) => ({ song })))}>All {songs.length} songs</button>
           <button type="button" onClick={() => setChoosing(true)}>Choose songs</button>
           {item.video && <button type="button" className="secondary" onClick={() => (item.mixtape ? setList("one") : onAnswer([{ song: item }]))}>Only “{item.title}”</button>}
@@ -152,7 +157,7 @@ function Question({ found, onAnswer }) {
     <section className="formCard mediaAsk" aria-label={item.title}>
       <h2>{item.title}</h2>
       <p>This is a mixtape ({clock(item.duration)}){item.tracks.length ? ` of ${item.tracks.length} songs` : ""}. How do you want it?</p>
-      {choosing ? <ChooseSongs songs={item.tracks} onBack={() => setChoosing(false)} onChosen={(tracks) => onAnswer([{ song: item, tracks }])} /> : <div className="actionRow">
+      {choosing ? <ChooseSongs songs={item.tracks} sizeOf={(track) => trackSize({ ...item, format }, track)} onBack={() => setChoosing(false)} onChosen={(tracks) => onAnswer([{ song: item, tracks }])} /> : <div className="actionRow">
         <button type="button" onClick={() => onAnswer([{ song: item }])}>The whole mixtape as one file</button>
         {item.tracks.length > 0 && <button type="button" onClick={() => onAnswer([{ song: item, tracks: item.tracks }])}>Each of the {item.tracks.length} songs, separately</button>}
         {item.tracks.length > 0 && <button type="button" onClick={() => setChoosing(true)}>Choose songs</button>}
@@ -282,11 +287,15 @@ function Downloads() {
         // It only ever goes forward: a video comes as picture then sound, each counted from zero by the site.
         const tell = (note, part = 0) => change(item.key, (now) => ({ state: "working", note, progress: Math.max(now.progress || 0, part) }));
         try {
-          change(item.key, { state: "working", note: "Starting", progress: 0 });
+          change(item.key, { state: "working", note: "Starting", progress: 0, saved: 0, heard: 0 });
           const { video, title, artist } = item;
           const tracks = item.split ? item.tracks.map(({ title: t, artist: a, start, end }) => ({ title: t || "Untitled", artist: a, start, end })) : [];
           const job = await run("fetch/", { video, format: item.format, title: title || "Untitled", artist, tracks }, signal,
-            (now) => tell(now.state === "waiting" ? "Waiting for its turn" : `${now.step || "Nearly done"} ${now.percent ? `${now.percent}%` : ""}`, partDone(now)));
+            (now) => {
+              if (now.size) change(item.key, { heard: now.size });
+              tell(now.state === "waiting" ? "Waiting for its turn" : `${now.step || "Nearly done"} ${now.percent ? `${now.percent}%` : ""}`, partDone(now));
+            });
+          change(item.key, { saved: job.files.reduce((sum, file) => sum + file.size, 0) });
           try {
             for (const [n, file] of job.files.entries()) {
               await saveFile({ path: `${job.id}/files/${n}/`, size: file.size, name: called[n], folder: place, signal,
@@ -319,6 +328,9 @@ function Downloads() {
 
   const left = items.filter((item) => item.state !== "done").length;
   const total = totalDone(items);
+  const bytes = listSize(items);
+  const about = items.some((item) => item.format === "mp4" && !item.saved);
+  const unknown = bytes.unknown > 0 && `${bytes.all ? "and " : ""}${bytes.unknown} whose size shows once ${bytes.unknown === 1 ? "it starts" : "they start"}`;
   return (
     <section className="mediaPage">
       <span className="eyebrow">Services</span>
@@ -344,6 +356,7 @@ function Downloads() {
 
       {items.length > 0 && <section className="formCard" aria-label="To download">
         <h2>To download ({files.length} {files.length === 1 ? "file" : "files"})</h2>
+        <p><b>Total size:</b> {bytes.all > 0 && `${about ? "about " : ""}${inMb(bytes.all)}`} {unknown}</p>
         <ol className="mediaList">
           {items.map((item, index) => {
             const first = files.findIndex((file) => file.item === item.key);
@@ -352,7 +365,7 @@ function Downloads() {
                 <div className="mediaItem">
                   <label>{item.split ? "Mixtape" : "Title"}<input value={item.title} maxLength={200} disabled={busy} onChange={(event) => change(item.key, { title: event.target.value })} /></label>
                   <label>Artist<input value={item.artist} maxLength={200} disabled={busy} onChange={(event) => change(item.key, { artist: event.target.value })} /></label>
-                  <label>Format<select value={item.format} disabled={busy} onChange={(event) => change(item.key, { format: event.target.value, state: "", note: "", progress: 0 })}>
+                  <label>Format<select value={item.format} disabled={busy} onChange={(event) => change(item.key, { format: event.target.value, state: "", note: "", progress: 0, saved: 0, heard: 0 })}>
                     {FORMATS.map(([id]) => <option key={id} value={id}>{id.toUpperCase()}</option>)}</select></label>
                   <div className="mediaMoves">
                     <button type="button" className="secondary" aria-label={`Move ${item.title} up`} disabled={busy || !index} onClick={() => move(index, -1)}><ArrowUp size={16} /></button>
@@ -361,7 +374,7 @@ function Downloads() {
                   </div>
                 </div>
                 {item.split ? <details open={item.tracks.length <= 30}>
-                  <summary>{item.tracks.length} songs, one file each</summary>
+                  <summary>{item.tracks.length} songs, one file each{sizeText(itemSize(item), item.format === "mp4" && !item.saved)}</summary>
                   {item.format === "mp4" && <p className="muted">Video can only be cut where the picture refreshes, so a song may start a few seconds early.</p>}
                   <ul className="mediaTracks">{item.tracks.map((track, n) => (
                     <li key={track.start}>
@@ -371,11 +384,11 @@ function Downloads() {
                       <input aria-label={`Song ${n + 1} artist`} value={track.artist} maxLength={200} disabled={busy} placeholder="Artist"
                         onChange={(event) => change(item.key, (now) => ({ tracks: now.tracks.map((t, i) => (i === n ? { ...t, artist: event.target.value } : t)) }))} />
                       <button type="button" className="secondary" aria-label={`Leave out ${track.title}`} disabled={busy || item.tracks.length === 1}
-                        onClick={() => change(item.key, (now) => ({ tracks: now.tracks.filter((_, i) => i !== n) }))}><X size={14} /></button>
-                      <small className="mediaName">{names[first + n]}</small>
+                        onClick={() => change(item.key, (now) => ({ tracks: now.tracks.filter((_, i) => i !== n), saved: 0 }))}><X size={14} /></button>
+                      <small className="mediaName">{names[first + n]}{sizeText(trackSize(item, track, item.size || item.heard), item.format === "mp4")}</small>
                     </li>))}</ul>
-                </details> : <small className="mediaName">{names[first]} · {clock(item.duration)}</small>}
-                {item.note && <p className="mediaNote" role="status">{item.note}</p>}
+                </details> : <small className="mediaName">{names[first]} · {clock(item.duration)}{sizeText(itemSize(item), item.format === "mp4" && !item.saved)}</small>}
+                {item.note && <p className="mediaNote" role="status">{item.note}{item.state === "working" && itemSize(item) > 0 && ` · ${inMb(itemSize(item) * (item.progress || 0))} of ${inMb(itemSize(item))}`}</p>}
               </li>
             );
           })}
@@ -396,7 +409,7 @@ function Downloads() {
             : <button type="button" className="secondary" onClick={() => { setItems([]); setInside(""); setDone(""); setError(""); }}>Clear the list</button>}
         </div>
         {(busy || total > 0) && <div className="mediaTotal">
-          <div><b>{total}%</b> <span>{items.length - left} of {items.length} finished</span></div>
+          <div><b>{total}%</b> {bytes.all > 0 && <span>{inMb(bytes.done)} of {about && "about "}{inMb(bytes.all)} downloaded</span>} <span>{items.length - left} of {items.length} finished</span></div>
           <progress max="100" value={total} aria-label="Total downloaded">{total}%</progress>
         </div>}
         {busy && <p className="muted">Keep this page open until it is done.</p>}

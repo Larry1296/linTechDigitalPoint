@@ -24,7 +24,7 @@ export const usesComputer = () => { try { return localStorage.getItem(REMEMBER) 
 export function rememberComputer() {
   try { localStorage.setItem(REMEMBER, "1"); } catch { /* asked again next time */ }
 }
-export const NEWEST = 5; // VERSION in media_worker.py: an older program still works, but not with Facebook
+export const NEWEST = 6; // VERSION in media_worker.py: an older program still works, but before 5 not with Facebook, and before 6 without MP4 sizes
 // The program's version, or 0 when it is not running.
 export const computerReady = () => ask("", {}).then((answer) => answer.json()).then((data) => data.version || 1, () => 0);
 
@@ -37,9 +37,42 @@ export function partDone({ state, step, percent }) {
   return state !== "working" ? 0 : /^Getting/.test(step) ? part * 0.7 : /^(Cutting|Making|Finishing)/.test(step) ? 0.7 + part * 0.2 : 0;
 }
 
-// The whole list, 0 to 100: a long mixtape counts for more than a song, and 100 only once everything is saved.
+const MP3_BYTES = 40000; // one second at 320 kbps
+const long = (track) => Math.max(track.end - track.start, 0);
+
+// Bytes of one song cut out of a mixtape: an MP3's follow from its length, a video's are its share of the whole. 0: not known.
+export const trackSize = (item, track, whole = item.size) => (item.format === "mp3" ? long(track) * MP3_BYTES
+  : item.duration ? ((whole || 0) * long(track)) / item.duration : 0);
+
+// What was known before downloading. "size" is the video's as an MP4; the songs of a playlist come without it.
+function expected(item, whole = item.size) {
+  if (item.split) return item.tracks.reduce((sum, track) => sum + trackSize(item, track, whole), 0);
+  return item.format === "mp3" ? (Number(item.duration) || 0) * MP3_BYTES : item.format === "mp4" ? whole || 0 : 0;
+}
+
+// Bytes of one item: its saved files, else what was expected, else what the site says while it comes in. 0: not known yet.
+export const itemSize = (item) => item.saved || expected(item) || expected(item, item.heard);
+
+// The list in bytes: all of it, what is downloaded so far, and how many items have no known size yet.
+export function listSize(items) {
+  return items.reduce((sum, item) => {
+    const size = itemSize(item);
+    return { all: sum.all + size, done: sum.done + size * (item.state === "done" ? 1 : item.progress || 0), unknown: sum.unknown + (size ? 0 : 1) };
+  }, { all: 0, done: 0, unknown: 0 });
+}
+
+// "5.5 MB", "120 MB", "1.25 GB"
+export function inMb(bytes) {
+  const mb = bytes / 1e6;
+  if (mb >= 1000) return `${Number((mb / 1000).toFixed(2))} GB`;
+  return `${mb >= 100 ? Math.round(mb) : Number(mb.toFixed(1))} MB`;
+}
+
+// The whole list, 0 to 100: a big file counts for more than a small one, and 100 only once everything is saved. Where a
+// size was not known from the start, length counts instead, so the bar does not jump when the size comes.
 export function totalDone(items) {
-  const size = (item) => Math.max(Number(item.duration) || 0, 60);
+  const sized = items.every((item) => expected(item) > 0);
+  const size = (item) => (sized ? expected(item) : Math.max(Number(item.duration) || 0, 60));
   const all = items.reduce((sum, item) => sum + size(item), 0);
   return all ? Math.floor((100 * items.reduce((sum, item) => sum + size(item) * (item.state === "done" ? 1 : item.progress || 0), 0)) / all + 1e-6) : 0;
 }

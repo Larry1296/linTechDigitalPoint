@@ -143,6 +143,24 @@ def test_windows_gets_one_line_that_sets_everything_up(client):
     assert given.status_code == 200 and "'http://localhost:8000/api/programs/dukaflow-downloads.py'" in text and "{program}" not in text
 
 
+def test_the_size_of_a_video_is_known_before_it_is_downloaded(tmp_path):
+    """2026-12-19, owner: show the size of each one, and of the whole list."""
+    assert media_worker.size_of({"requested_formats": [{"filesize": 900}, {"filesize_approx": 100.5}]}) == 1000
+    assert media_worker.size_of({"requested_formats": [{"filesize": 900}, {}]}) == 0 and media_worker.size_of({"filesize": 7}) == 7
+    pytest.importorskip("yt_dlp")
+    folder = tmp_path / "own-1"
+    folder.mkdir()
+    (folder / "job.json").write_text("{}")
+    at = {"url": "https://example.com/a", "protocol": "https"}
+    info = {"id": "a", "title": "T", "extractor": "youtube", "extractor_key": "Youtube", "duration": 10, "format_id": "9", "filesize": 5, "formats": [
+        {**at, "format_id": "1", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "filesize": 100},
+        {**at, "format_id": "2", "ext": "mp4", "vcodec": "avc1.64", "acodec": "none", "height": 1080, "width": 1920, "filesize": 2000},
+        {**at, "format_id": "3", "ext": "mp4", "vcodec": "avc1.64", "acodec": "none", "height": 2160, "width": 3840, "filesize": 9000}]}
+    job = media_worker.Job(folder)
+    assert job.video_size(json.dumps(info), False) == 2100
+    assert job.video_size("{}", False) == 0
+
+
 def test_a_job_that_stopped_says_so_and_old_ones_are_cleared(tmp_path):
     folder, left = tmp_path / "own-1", tmp_path / "own-2"  # the second: what Windows could not delete at the time
     for each in (folder, left):
