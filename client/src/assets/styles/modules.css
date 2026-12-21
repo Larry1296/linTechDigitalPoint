@@ -3797,6 +3797,7 @@ a.notInvested.soldTotal:hover, a.notInvested.soldTotal:focus-visible { border-co
 .admin .investForm label.checkRow { display: flex; font-weight: 500; color: var(--text); font-size: 14px; }
 .admin .investForm :is(p.muted, .investHint) { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
 .admin .investForm .investHint b { color: var(--text); }
+.admin .investForm .investWhose .investHint { flex-basis: 100%; }
 .admin .investForm h2 { font-size: 18px; margin: 0 0 4px; }
 .admin .investForm .loanFields label:has(textarea) { grid-column: auto; }
 .admin .investForm textarea { min-height: 38px; padding: 8px 10px; font-size: 14px; font-weight: 500; line-height: 1.4; resize: none; }

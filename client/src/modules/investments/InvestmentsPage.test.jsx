@@ -182,9 +182,9 @@ it("takes out the business's money back to a place, or the owner's own back to t
   fireEvent.click(screen.getByRole("button", { name: "Take money out" }));
   const form = screen.getByRole("form", { name: "Take money out" });
   expect(screen.getByLabelText(/Sanlam MMF · the business's account/)).toBeChecked();  // the only account holding money
-  expect(within(form).getByLabelText(/The business's money, back/)).toBeChecked();
+  expect(within(form).getByLabelText(/To spend in the business/)).toBeChecked();
   expect(within(form).getByLabelText(/Amount/)).toHaveValue(12150);
-  fireEvent.click(within(form).getByLabelText(/My own money, to me/));
+  fireEvent.click(within(form).getByLabelText(/Nothing in the business changes/));
   expect(within(form).getByLabelText(/Amount/)).toHaveValue(8000);
   fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "1000" } });
   // It must say how: nothing is sent until standard or instant is chosen.
@@ -197,6 +197,21 @@ it("takes out the business's money back to a place, or the owner's own back to t
   expect(JSON.parse(options.body)).toEqual(expect.objectContaining({ kind: "WITHDRAWAL", amount: "1000", source: "OWNER", speed: "INSTANT", charge: "100" }));
 });
 
+it("the business's money taken out can go to the owner themselves, keeping the amount typed", async () => {
+  render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Take money out" }));
+  const form = screen.getByRole("form", { name: "Take money out" });
+  fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "700" } });
+  fireEvent.click(within(form).getByLabelText(/To me, for myself/));
+  expect(within(form).getByLabelText(/Amount/)).toHaveValue(700);
+  expect(within(form).queryByLabelText("Kept until spent in")).not.toBeInTheDocument();
+  expect(within(form).queryByLabelText(/M-Pesa agency's float/)).not.toBeInTheDocument();  // no agency in this business
+  fireEvent.click(within(form).getByLabelText(/Standard, to the bank/));
+  await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money taken out" })); });
+  expect(sent()).toEqual([["/api/v1/accounting/investments/3/move/", expect.objectContaining({ kind: "WITHDRAWAL", amount: "700", source: "TAKEN", speed: "STANDARD" })]]);
+  expect(sent()[0][1].place).toBeUndefined();
+});
+
 it("a cost bigger than the money in hand opens Take money out with your own money going into the drawer", async () => {
   twoAccounts();
   render(<MemoryRouter initialEntries={["/admin/investments?take=3500.00&to=CASH&unit=SHOP&back=expenses"]}><InvestmentsPage /></MemoryRouter>);
@@ -205,10 +220,10 @@ it("a cost bigger than the money in hand opens Take money out with your own mone
   fireEvent.click(screen.getByLabelText(/Sanlam MMF · the business's account/));
   const again = screen.getByRole("form", { name: "Take money out" });
   // The business's account holds 12,150 of the business's money, enough for it: that money goes back to the drawer.
-  expect(within(again).getByLabelText(/The business's money, back/)).toBeChecked();
-  fireEvent.click(within(again).getByLabelText(/My own money, into the business/));
+  expect(within(again).getByLabelText(/To spend in the business/)).toBeChecked();
+  fireEvent.click(within(again).getByLabelText(/Into the business, to spend/));
   expect(within(again).getByLabelText(/Amount/)).toHaveValue(3500);
-  expect(within(again).getByLabelText("To")).toHaveValue("CASH");
+  expect(within(again).getByLabelText("Kept until spent in")).toHaveValue("CASH");
   fireEvent.click(within(again).getByLabelText(/Standard, to the bank/));
   await act(async () => { fireEvent.click(within(again).getByRole("button", { name: "Record money taken out" })); });
   expect(sent()).toEqual([["/api/v1/accounting/investments/3/move/", expect.objectContaining({ kind: "WITHDRAWAL", amount: "3500", source: "CAPITAL", place: "CASH", speed: "STANDARD" })]]);
@@ -224,8 +239,7 @@ it("money taken out can top up the M-Pesa agency's float at once, where there is
   fireEvent.click(await screen.findByRole("button", { name: "Take money out" }));
   fireEvent.click(screen.getByLabelText(/Sanlam MMF · the business's account/));
   const form = screen.getByRole("form", { name: "Take money out" });
-  fireEvent.click(within(form).getByLabelText(/My own money, into the business/));
-  fireEvent.change(within(form).getByLabelText("To"), { target: { value: "AGENCY_FLOAT" } });
+  fireEvent.click(within(form).getAllByLabelText(/Into the M-Pesa agency's float/)[1]);  // your own money's
   expect(within(form).queryByLabelText("Part")).not.toBeInTheDocument();
   fireEvent.click(within(form).getByLabelText(/Standard, to the phone/));
   expect(within(form).getByLabelText(/^Charge/)).toHaveValue(13);

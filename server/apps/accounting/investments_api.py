@@ -13,7 +13,7 @@ from . import fund_check, fund_rates
 from .investment_interest import (current_rate, day_by_day, due, earnings, estimate, first_rate, month_label, month_of, rate_now, record_month,
                                   statement_checks)
 from apps.mpesa.commission import kept_in_agency
-from .investments import CAPITAL, KINDS, SOURCES, business_money_in, business_split, invest_sold, set_holder, split, transfer, business_sources, business_places, claim, into_agency_float, kind_row, move, open_investment, record_statement, remove, settle_books, shares, switch_half, totals, undo, value
+from .investments import CAPITAL, KINDS, SOURCES, TAKEN_BY_OWNER, take_for_owner, business_money_in, business_split, invest_sold, set_holder, split, transfer, business_sources, business_places, claim, into_agency_float, kind_row, move, open_investment, record_statement, remove, settle_books, shares, switch_half, totals, undo, value
 from .models import Investment, InvestmentMovement
 
 
@@ -191,7 +191,7 @@ class InvestmentsView(APIView):
 class MoveInput(serializers.Serializer):
     kind = serializers.ChoiceField(choices=["DEPOSIT", "WITHDRAWAL"])
     amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
-    source = serializers.ChoiceField(choices=sorted(SOURCES | {CAPITAL}), required=False, default="OWNER")  # BUSINESS, OWNER, or CAPITAL (own money put into the business)
+    source = serializers.ChoiceField(choices=sorted(SOURCES | {CAPITAL, TAKEN_BY_OWNER}), required=False, default="OWNER")  # BUSINESS, OWNER, CAPITAL (own money put into the business) or TAKEN (the business's money taken out for the owner)
     # AGENCY_FLOAT only for money taken out: it tops up the M-Pesa agency's float at once, through the open shift.
     place = serializers.ChoiceField(choices=["CASH", "MPESA", "BANK", "OTHER", "AGENCY_FLOAT"], required=False, allow_null=True)
     unit = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
@@ -219,6 +219,12 @@ class InvestmentMoveView(APIView):
         form.is_valid(raise_exception=True)
         d = form.validated_data
         investment = get_object_or_404(Investment, pk=pk)
+        if d["source"] == TAKEN_BY_OWNER:
+            if d["kind"] != "WITHDRAWAL":
+                raise serializers.ValidationError({"source": "Only money taken out can be taken for yourself."})
+            take_for_owner(investment=investment, user=request.user, amount=d["amount"], key=d["idempotency_key"], occurred_on=d.get("occurred_on"),
+                           reference=d["reference"], note=d["note"], speed=d["speed"], charge=d.get("charge"))
+            return Response(investment_row(Investment.objects.get(pk=pk)), status=201)
         if d["kind"] == "WITHDRAWAL" and d.get("place") == "AGENCY_FLOAT":
             into_agency_float(investment=investment, user=request.user, amount=d["amount"], source=d["source"], key=d["idempotency_key"],
                               occurred_on=d.get("occurred_on"), reference=d["reference"], note=d["note"], speed=d["speed"], charge=d.get("charge"))

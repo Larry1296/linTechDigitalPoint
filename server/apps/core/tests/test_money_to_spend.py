@@ -184,3 +184,23 @@ def test_only_those_who_may_see_investments_are_shown_it(shop):
     other = APIClient()
     other.force_login(worker)
     assert other.get(f"{SPEND}to-spend/").json() == []
+
+
+def test_the_businesss_money_taken_out_for_the_owner_leaves_the_business(shop):
+    client, org, owner, rent, business = shop
+    def books():
+        with organization_context(org):
+            from apps.accounting import statements
+            rows = statements.balances()
+            return {code: rows[code]["balance"] if code in rows else D("0") for code in ("1400", "3000", "6200")}
+    before = books()
+    row = _move(client, business, "WITHDRAWAL", "5000", "me", source="TAKEN", speed="PHONE", note="School fees")
+    assert D(str(row["shop_value"])) == D("24987")  # 5,000 and the 13 charge
+    assert _waiting(client) == [] and _page(client) == (D("0"), D("0"), D("0"))  # no drawer, till or bank changed
+    after = books()
+    assert {k: after[k] - before[k] for k in after} == {"1400": D("-5013"), "3000": D("5000"), "6200": D("13")}
+    _move(client, business, "WITHDRAWAL", "24987", "all", source="TAKEN", speed="INSTANT", status=400)  # nothing left for the charge
+    _move(client, business, "DEPOSIT", "10", "in", source="TAKEN", status=400)
+    movement = next(m for m in row["movements"] if m["amount"] in ("5000.00", 5000.0, "5000"))
+    assert client.post(f"{INVEST}movements/{movement['id']}/undo/", {"reason": "Wrong"}, format="json").status_code in (200, 201)
+    assert books() == before

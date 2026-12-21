@@ -431,6 +431,44 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
     return movement
 
 
+TAKEN_BY_OWNER = "TAKEN"  # MoveInput's source: the business's money taken out for the owner themselves
+
+
+@transaction.atomic
+def take_for_owner(*, investment, user, amount, key, occurred_on=None, reference="", note="", speed="", charge=None):
+    """The business's money taken out of its account for the owner themselves (2026-12-21, owner: taking money out of the
+    business's account offered only its drawer, till or bank). It leaves the business: Dr 3000 / Cr 1400, not a cost, so
+    profit stays as it is, and no drawer, till or bank changes. Undone like any other movement."""
+    lock_business()
+    done = InvestmentMovement.objects.filter(idempotency_key=key).first()
+    if done:
+        return done
+    investment = Investment.objects.select_for_update().get(pk=investment.pk)
+    if investment.removed_at:
+        raise ValidationError(f"{investment.name} was removed. Add it again to record money in it.")
+    amount, day, speed = _amount(amount), _day(occurred_on), str(speed or "").upper()
+    if speed not in SPEEDS:
+        raise ValidationError("Choose how the money was taken out: standard to the bank (free), standard to the phone, or instant (each with a charge).")
+    charge = Decimal("0") if speed not in CHARGES else CHARGES[speed] if charge in (None, "") else money(charge)
+    if charge < 0:
+        raise ValidationError("The withdrawal charge cannot be below zero.")
+    holds = max(business_value(investment), Decimal("0"))
+    if amount + charge > holds:
+        raise ValidationError(f"{investment.name} only holds {holds:,.2f} of the business's money as far as the app knows"
+                              + (f", and the {charge:,.2f} charge leaves it too. Take out less." if charge and amount <= holds
+                                 else ". If the statement shows more, record the interest first."))
+    movement = InvestmentMovement.objects.create(investment=investment, kind=InvestmentMovement.WITHDRAWAL, amount=amount, business_amount=amount,
+                                                 whose=BUSINESS_MONEY, occurred_on=day, reference=str(reference or "").strip().upper()[:120],
+                                                 note=f"{str(note or '').strip()} · taken by you".lstrip(" ·")[:1000], speed=speed,
+                                                 branch=resolve_branch(), idempotency_key=key, created_by=user)
+    post_journal(key=f"{MOVED}:{movement.pk}", description=f"Taken by the owner from {investment.name}"[:255], lines=paired("3000", "1400", amount),
+                 branch=movement.branch, date=day, user=user)
+    audit(movement, user, f"{investment.name}: {amount} of the business's money taken by the owner")
+    if charge:
+        _charge(movement, charge, user, business=True)
+    return movement
+
+
 TO_FLOAT = "agency-float:"  # the key of money taken out into the M-Pesa agency's float, and of its top-up there
 
 

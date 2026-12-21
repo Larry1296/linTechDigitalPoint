@@ -25,6 +25,7 @@ const OWNER = "OWNER";
 const BUSINESS = "BUSINESS";
 // Your own money put into the business: it goes into the business's account and becomes the business's money.
 const CAPITAL = "CAPITAL";
+const TAKEN = "TAKEN"; // the business's money taken out for the owner themselves
 // Whose account an investment is: the business's (everything sold goes there, cost of goods and profit) or the owner's own
 // (only what the owner moves there or puts in from their pocket).
 const BUSINESS_ACCOUNT = "BUSINESS";
@@ -364,15 +365,19 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
   const businessAccount = !isOwn(investment);
   const ownIn = Number(investment.owner_value) > 0.004;
   const [whose, setWhose] = useState(preset?.whose ?? (ownAccount ? OWNER : putIn || Number(investment.shop_value) > 0 ? BUSINESS : OWNER));
+  const forMe = whose === TAKEN;  // the business's money taken out for the owner: it leaves the business
   const business = whose === BUSINESS;
   // Your own money taken out into the business's drawer, till or bank (2026-12-11, owner): to pay a cost bigger than the
   // money in hand. It becomes your own money put into the business.
   const intoBusiness = !putIn && whose === CAPITAL;
   const toPlace = business || intoBusiness;
   const hasAgency = parts.some((each) => each.key === "MPESA");
-  const holds = business ? investment.shop_value : investment.owner_value;
+  const holds = business || forMe ? investment.shop_value : investment.owner_value;
   const [amount, setAmount] = useState(preset?.amount ?? (putIn ? "" : String(Math.max(Number(holds) || 0, 0))));
-  const [place, setPlace] = useState(preset?.place || "MPESA");
+  // Money taken out into the business is to be spent from a place, or goes straight into the agency's float.
+  const [drawer, setPlace] = useState(preset?.place || "MPESA");
+  const [float, setFloat] = useState(false);
+  const place = !putIn && float ? FLOAT : drawer;
   const [part, setPart] = useState(preset?.unit || parts[0]?.key);
   // The business's money put in is all of it: everything the drawer, till and bank hold that was not invested yet goes
   // in together, whichever place it is sent from, so it is never less than that (2026-11-18, owner).
@@ -387,16 +392,20 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
   const how = (next) => { setSpeed(next); setCharge(WITHDRAWAL_CHARGE[next] ?? ""); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const choose = (next) => {
+  const ofBusiness = (each) => each === BUSINESS || each === TAKEN;
+  const choose = (next, toFloat = false) => {
     setWhose(next);
-    if (!putIn && preset?.amount == null) setAmount(String(Math.max(Number(next === BUSINESS ? investment.shop_value : investment.owner_value) || 0, 0)));
+    setFloat(toFloat);
+    // The amount typed stays unless the money is now someone else's.
+    if (!putIn && preset?.amount == null && ofBusiness(next) !== ofBusiness(whose)) setAmount(String(Math.max(Number(ofBusiness(next) ? investment.shop_value : investment.owner_value) || 0, 0)));
   };
   const submit = async (event) => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
     const sum = money(values.amount);
     const title = business
-      ? (putIn ? `Move ${sum} of the business's money from the ${placeName(place)} into ${investment.name}?` : `Take ${sum} of the business's money out of ${investment.name} back to the ${placeName(place)}?`)
+      ? (putIn ? `Move ${sum} of the business's money from the ${placeName(place)} into ${investment.name}?` : `Take ${sum} of the business's money out of ${investment.name} into the ${placeName(place)}?`)
+      : forMe ? `Take ${sum} of the business's money out of ${investment.name} for yourself?`
       : intoBusiness ? `Take ${sum} of your own money out of ${investment.name} into the business's ${placeName(place)}?`
       : whose === CAPITAL ? `Put ${sum} of your own money into the business, in ${investment.name}?`
       : (putIn ? `Add ${sum} of your own money to ${investment.name}?` : `Take ${sum} of your own money out of ${investment.name} to you?`);
@@ -408,10 +417,11 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
         ? `It is the business's money, kept in the investment: ${least > 0 ? `${holding.map((p) => `the ${p.label.toLowerCase()} (${money(p.expected)})`).join(", ")} ${holding.length > 1 ? "are" : "is"} emptied` : "nothing was waiting in the drawer, till or bank"}, and the business's money, sales and profit stay as they are.`
           + (Number(values.amount) > least ? ` The other ${money(Number(values.amount) - least)} is your own money put into the business: it becomes the business's money too.` : "")
         : `It stays the business's money: the ${placeName(place)} goes up by ${sum}, kept there to be spent. It will not be counted as not invested yet, and the forms where you spend offer it first.`)
+      : forMe ? "It leaves the business and becomes your own money. No drawer, till or bank changes, and it is not a cost, so profit stays as it is."
       : intoBusiness ? `It becomes your own money put into the business: the ${placeName(place)} goes up by ${sum}, ready to pay a cost. Sales and profit stay as they are.`
       : whose === CAPITAL ? "It becomes the business's money: no drawer, till or bank changes, and sales and profit stay as they are. To keep it yours, put it in your own account instead."
       : "It is not the business's money, so nothing in the business changes.")
-      + (charged ? ` ${speed === "PHONE" ? "Standard, to the phone" : "Instant"}: the ${money(charge)} charge also leaves ${investment.name}, ${business ? "a cost of the business" : "from your own money"}, so it goes down by ${money(Number(values.amount) + Number(charge))}.`
+      + (charged ? ` ${speed === "PHONE" ? "Standard, to the phone" : "Instant"}: the ${money(charge)} charge also leaves ${investment.name}, ${business || forMe ? "a cost of the business" : "from your own money"}, so it goes down by ${money(Number(values.amount) + Number(charge))}.`
         : !putIn ? " Standard, to the bank: no charge." : "");
     if (!(await confirmAction({ title, text, confirmButtonText: putIn ? "Record money added" : "Record money taken out" }))) return;
     setBusy(true);
@@ -430,14 +440,24 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
     <form className="loanRepay investForm" onSubmit={(event) => void submit(event)} aria-label={putIn ? "Add money" : "Take money out"}>
       <fieldset disabled={busy} className="loanFields">
         {!putIn ? <fieldset className="investWhose">
-          <legend>Whose money, and where it goes</legend>
-          {Number(investment.shop_value) > 0.004 && <label><input type="radio" name="whose" checked={business} onChange={() => choose(BUSINESS)} />
-            The business's money, back to its drawer, till or bank<small>{money(investment.shop_value)}</small></label>}
+          <legend>Where does it go?</legend>
+          {Number(investment.shop_value) > 0.004 && <>
+            <p className="investHint">The business's money: <b>{money(investment.shop_value)}</b></p>
+            <label><input type="radio" name="whose" checked={business && !float} onChange={() => choose(BUSINESS)} />
+              To spend in the business<small>A cost, or stock to buy</small></label>
+            {hasAgency && <label><input type="radio" name="whose" checked={business && float} onChange={() => choose(BUSINESS, true)} />
+              Into the M-Pesa agency&apos;s float<small>A top-up in today&apos;s shift</small></label>}
+            <label><input type="radio" name="whose" checked={forMe} onChange={() => choose(TAKEN)} />
+              To me, for myself<small>It leaves the business</small></label>
+          </>}
           {Number(investment.owner_value) > 0.004 && <>
-            <label><input type="radio" name="whose" checked={intoBusiness} onChange={() => choose(CAPITAL)} />
-              My own money, into the business (to pay a cost or top up the float)<small>{money(investment.owner_value)}</small></label>
+            <p className="investHint">My own money: <b>{money(investment.owner_value)}</b></p>
             <label><input type="radio" name="whose" checked={whose === OWNER} onChange={() => choose(OWNER)} />
-              My own money, to me<small>{money(investment.owner_value)}</small></label>
+              To me<small>Nothing in the business changes</small></label>
+            <label><input type="radio" name="whose" checked={intoBusiness && !float} onChange={() => choose(CAPITAL)} />
+              Into the business, to spend<small>A cost, or stock to buy</small></label>
+            {hasAgency && <label><input type="radio" name="whose" checked={intoBusiness && float} onChange={() => choose(CAPITAL, true)} />
+              Into the M-Pesa agency&apos;s float<small>A top-up in today&apos;s shift</small></label>}
           </>}
         </fieldset> : ownAccount ? <p className="muted">Your own account: only your own money.</p> : <fieldset className="investWhose">
           <legend>Whose money</legend>
@@ -454,10 +474,9 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
           <label><input type="radio" name="speed" value="PHONE" checked={speed === "PHONE"} onChange={() => how("PHONE")} /> Standard, to the phone<small>{money(WITHDRAWAL_CHARGE.PHONE)} charge</small></label>
           <label><input type="radio" name="speed" value="INSTANT" checked={speed === "INSTANT"} onChange={() => how("INSTANT")} /> Instant<small>{money(WITHDRAWAL_CHARGE.INSTANT)} charge</small></label>
         </fieldset>}
-        {toPlace && <FormField label={putIn ? "From" : "To"}>
+        {toPlace && place !== FLOAT && <FormField label={putIn ? "From" : "Kept until spent in"}>
           <select value={place} onChange={(event) => setPlace(event.target.value)}>
             {PLACES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            {!putIn && hasAgency && <option value={FLOAT}>M-Pesa agency&apos;s float (top-up)</option>}
           </select>
         </FormField>}
         {toPlace && place !== FLOAT && parts.length > 1 && <FormField label="Part">
@@ -1039,7 +1058,7 @@ function InvestmentCard({ investment, others = [], funds, places = [], preset, m
               <td data-label="Amount">{money(m.amount)}{m.switch && <small> · already in it</small>}
                 {m.reversed_at && <small> · undone ({m.reverse_reason})</small>}</td>
               <td data-label="From / to">{m.transfer ? <>{m.whose === BUSINESS ? "Business" : "My own"}<small> · {m.note.split(":")[0].replace(/^Moved (to|from) /, "")}</small></>
-                : m.whose === BUSINESS ? (m.kind === "DEPOSIT" || m.kind === "WITHDRAWAL" ? <>Business<small> · {placeName(m.source)}</small></> : "Business")
+                : m.whose === BUSINESS ? (m.kind === "DEPOSIT" || m.kind === "WITHDRAWAL" ? <>Business<small> · {m.source ? placeName(m.source) : "taken by me"}</small></> : "Business")
                 : m.source === OWNER ? (m.kind === "DEPOSIT" ? "My own money" : "Me") : "—"}</td>
               <td data-label="Reference"><span className="investRef" title={m.reference || m.note || undefined}>{m.reference || m.note || "—"}</span></td>
               <td className="stackActions">{!m.reversed_at && canCorrect && <div className="actionRow">
