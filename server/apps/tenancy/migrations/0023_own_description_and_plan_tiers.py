@@ -32,6 +32,11 @@ def untier(apps, schema_editor):
     if plan and not Subscription.objects.filter(plan=plan).exists() and not Payment.objects.filter(plan=plan).exists():
         plan.delete()
     Plan.objects.filter(code="PRO").update(sort_order=2)
+    # The delete's foreign key checks wait for the end of the transaction, and PostgreSQL will not drop the column from a
+    # table with checks waiting: make them now.
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        schema_editor.execute("SET CONSTRAINTS ALL DEFERRED")
 
 
 class Migration(migrations.Migration):
