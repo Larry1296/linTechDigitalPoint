@@ -114,7 +114,8 @@ export function StockCheckPage() {
     }
     return result;
   }, [rows, counts]);
-  if (error) return <ErrorState message={error} retry={load} />;
+  // A refresh that fails keeps the page and what is typed in it.
+  if (error && !rows) return <ErrorState message={error} retry={load} />;
   if (!rows) return <Loading />;
   const shown = rows.filter((row) => !filter || `${row.name} ${row.sku}`.toLowerCase().includes(filter.toLowerCase()));
   const differing = rows.filter((row) => counted(row) != null && counted(row) !== Number(row.on_shelf));

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 import { api } from "../api/client";
@@ -7,6 +7,8 @@ import { FormError } from "../../components/forms/FormNotice";
 import { Loading } from "../../components/States";
 import { PinField } from "./PinField";
 import { LockCountdown, WARNING_MS } from "./LockCountdown";
+import { setPrivateGate } from "./privateGate";
+import { PageClosed } from "../data/liveRefresh";
 
 const STATUS = "/api/v1/auth/protected/";
 // A private page left untouched this long locks again, so figures are not left on a screen customers can see.
@@ -23,8 +25,11 @@ const pageOf = (pathname) => (pathname.startsWith("/admin/investments") ? "inves
 // and each person has their own: the owner's, and each employee's for the pages the owner gave them, set by them the
 // first time and reset only by the owner. Investments are the owner's alone. An open page locks again
 // after five minutes untouched, with "Lock now", or when the workspace locks or they sign out.
+// A page that locks is only hidden, never thrown away: its PIN brings it back exactly as it was left (a count half
+// done, an open form, the place scrolled to). Leaving the page or signing out drops it.
 export function ProtectedPages() {
-  const page = pageOf(useLocation().pathname);
+  const { pathname } = useLocation();
+  const page = pageOf(pathname);
   const [state, setState] = useState(null);
   const [error, setError] = useState("");
   const check = useCallback(() => api(STATUS).then((data) => { setError(""); setState(data.protected); })
@@ -49,16 +54,49 @@ export function ProtectedPages() {
   }, [check]);
   const open = Boolean(state?.pages[page]?.unlocked);
   const [warnEnds, keepOpen] = useIdleLock(open, lockNow);
+  // The address whose page was opened here, kept while it is locked. Another address starts behind its own PIN.
+  const [openedAt, setOpenedAt] = useState(null);
+  const keep = open || (openedAt === pathname && Boolean(state?.pages[page]?.allowed));
+  const keptAt = keep ? pathname : null;
+  if (openedAt !== keptAt) setOpenedAt(keptAt);
+  useEffect(() => { setPrivateGate({ page, open }); }, [page, open, state]);
+  useEffect(() => () => setPrivateGate(null), []);
   if (!state) return error ? <FormError message={error} /> : <Loading />;
-  if (open) return <>
-    <p className="protectedBar"><ShieldCheck size={16} aria-hidden="true" /> Private page. It locks after 5 minutes untouched.
-      <button type="button" className="linkButton" onClick={() => void lockNow()}>Lock now</button></p>
-    <Outlet />
+  return <>
+    {open && <p className="protectedBar"><ShieldCheck size={16} aria-hidden="true" /> Private page. It locks after 5 minutes untouched.
+      <button type="button" className="linkButton" onClick={() => void lockNow()}>Lock now</button></p>}
+    {keep && <KeptPage key={pathname} open={open}><Outlet /></KeptPage>}
     {warnEnds != null && <LockCountdown endsAt={warnEnds} title={`${state.pages[page].label || "This page"} is about to lock`}
       message="Nobody has touched this private page for a while. It locks when the count reaches 0, and then opens again only with the PIN."
       onStay={keepOpen} onLockNow={() => void lockNow()} />}
+    {!open && <LockArea><PrivatePageLock page={page} state={state} onOpen={setState} /></LockArea>}
   </>;
-  return <LockArea><PrivatePageLock page={page} state={state} onOpen={setState} /></LockArea>;
+}
+
+// The private page itself. While it is locked nothing of it shows or can be reached (a question it had open included),
+// and it reads nothing; opened again, it is at the same place, in the box that was being typed in.
+function KeptPage({ open, children }) {
+  const node = useRef(null);
+  const left = useRef({ top: 0, field: null });
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const { top, field } = left.current;
+    if (top > 0) window.scrollTo({ top, behavior: "instant" });
+    if (field?.isConnected) field.focus({ preventScroll: true });
+    const page = node.current;
+    const scrolled = () => { left.current.top = window.scrollY; };
+    const focused = (event) => { left.current.field = event.target; };
+    window.addEventListener("scroll", scrolled, { passive: true });
+    page.addEventListener("focusin", focused);
+    return () => { window.removeEventListener("scroll", scrolled); page.removeEventListener("focusin", focused); };
+  }, [open]);
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("privatePageClosed", !open);
+    return () => document.documentElement.classList.remove("privatePageClosed");
+  }, [open]);
+  return <div ref={node} style={{ display: open ? "contents" : "none" }} inert={!open} aria-hidden={open ? undefined : true}>
+    <PageClosed.Provider value={!open}>{children}</PageClosed.Provider>
+  </div>;
 }
 
 // The private page's lock card sits in the middle of what is left of the screen below the bar and back link, whole

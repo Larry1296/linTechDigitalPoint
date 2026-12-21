@@ -307,3 +307,16 @@ it("lets transactions wait for their notes, takes them, and closes from the runn
   fireEvent.click(screen.getByRole("button", { name: /Close & reconcile shift/ }));
   expect(screen.getByLabelText("Number of 500 notes")).toHaveValue(1);
 });
+
+it("keeps the closing count when a refresh fails while the money is being counted", async () => {
+  api.getMpesaDashboard.mockResolvedValue({ ...dashboard, session: { id: 8, opened_at: new Date().toISOString() }, cash: "1000", float: "1000" });
+  render(<MpesaDashboardPage />);
+  fireEvent.click(await screen.findByRole("button", { name: /Close & reconcile shift/ }));
+  fireEvent.change(screen.getByLabelText(/Float on the line/), { target: { value: "4321" } });
+  const reads = api.getMpesaDashboard.mock.calls.length;
+  api.getMpesaDashboard.mockRejectedValueOnce(new Error("Can't reach the server."));
+  fireEvent(window, new Event("focus"));
+  await waitFor(() => expect(api.getMpesaDashboard.mock.calls.length).toBe(reads + 1));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(screen.getByLabelText(/Float on the line/)).toHaveValue(4321);
+});

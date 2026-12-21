@@ -111,7 +111,8 @@ export function PromisesPage() {
     setProblem("");
     try { setData(await api(path, options)); return true; } catch (err) { setProblem(err.message); return false; }
   };
-  if (error) return <ErrorState message={error} retry={load} />;
+  // A refresh that fails keeps the page and what is typed in it.
+  if (error && !data) return <ErrorState message={error} retry={load} />;
   if (!data) return <Loading />;
   const close = async (promise, status) => {
     const answer = await askForm({

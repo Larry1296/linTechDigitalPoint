@@ -300,7 +300,8 @@ export function ToBuyPage() {
     }
   };
   const draft = (id, value) => setDrafts((all) => { const next = { ...all }; if (value) next[id] = value; else delete next[id]; return next; });
-  if (error) return <ErrorState message={error} retry={load} />;
+  // A refresh that fails keeps the page and what is typed in it.
+  if (error && !data) return <ErrorState message={error} retry={load} />;
   if (!data) return <Loading />;
   const left = data.items.filter((item) => !item.bought);
   const bought = data.items.filter((item) => item.bought);

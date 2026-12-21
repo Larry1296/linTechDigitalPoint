@@ -290,8 +290,6 @@ function CorrectMoney({ dashboard, onDone, onCancel }) {
 
 export function MpesaDashboardPage() {
   const { user } = useAuth();
-  // A new business day starts at 00:00: reload everything so today's lists, balances and warnings start fresh.
-  useNewBusinessDay(() => window.location.reload());
   const canAddOutlet = Boolean(user?.permissions?.includes("mpesa.add_mpesaoutlet"));
   const canChangeOutlet = Boolean(user?.permissions?.includes("mpesa.change_mpesaoutlet"));
   const canDeleteOutlet = Boolean(user?.permissions?.includes("mpesa.delete_mpesaoutlet"));
@@ -342,9 +340,13 @@ export function MpesaDashboardPage() {
   useEffect(() => {
     void load();
   }, []);
+  // A new business day starts at 00:00: reload everything so today's lists, balances and warnings start fresh. A count
+  // or form being filled in is kept: only the figures behind it are read again.
+  useNewBusinessDay(() => { if (closing || correcting || checking || counting || entering) void load(); else window.location.reload(); });
   // Other staff record on the same desk: refresh after changes, on return to the tab, and every 20 seconds.
   useLiveRefresh(load, { pollMs: 20000 });
-  if (error) return <ErrorState message={error} retry={load} />;
+  // A refresh that fails keeps the page and what is typed in it.
+  if (error && !dashboard) return <ErrorState message={error} retry={load} />;
   if (!dashboard) return <Loading />;
   // An employee records the shift's transactions and counts at the close; the agency's money and commission are the owner's.
   const employee = Boolean(dashboard.employee);

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { setPrivateGate } from "../auth/privateGate";
 import { api, clearAccessToken, resetCsrfToken, setActiveOrganization, setWorkspaceLocked, SERVER_FAILED, SERVER_UNREACHABLE, SESSION_EXPIRED_MESSAGE } from "./client";
 const response = (status, data) => ({
   status,
@@ -295,4 +296,32 @@ it("asks once more, quietly, when a load was refused mid lock/unlock but the sig
   }));
   await expect(api("/api/v1/accounting/expenses/")).resolves.toEqual([{ id: 1 }]);
   expect(loads).toBe(2);
+});
+
+it("a private page's load refused because the page locked waits for its PIN, and fails once the page is left", async () => {
+  resetCsrfToken();
+  setWorkspaceLocked(false);
+  let open = false;
+  const fetch = vi.fn(async (path) => path.endsWith("/me/") ? response(200, { authenticated: true, session: { locked: false } })
+    : open ? response(200, { cash: 5 }) : response(403, { code: "protected_locked", page: "mpesa", detail: "Enter its PIN to open it." }));
+  vi.stubGlobal("fetch", fetch);
+  const loads = () => fetch.mock.calls.filter(([path]) => path.includes("/mpesa/")).length;
+  // No private page on the screen (the dashboard, say): refused at once.
+  await expect(api("/api/v1/mpesa/dashboard/")).rejects.toMatchObject({ status: 403 });
+  setPrivateGate({ page: "mpesa", open: true });
+  const refused = () => new Promise((resolve) => window.addEventListener("protected-locked", resolve, { once: true }));
+  let asked = refused();
+  const waiting = api("/api/v1/mpesa/dashboard/");
+  await asked;
+  setPrivateGate({ page: "mpesa", open: false });
+  expect(loads()).toBe(2);
+  open = true;
+  setPrivateGate({ page: "mpesa", open: true });
+  await expect(waiting).resolves.toEqual({ cash: 5 });
+  open = false;
+  asked = refused();
+  const dropped = api("/api/v1/mpesa/dashboard/");
+  await asked;
+  setPrivateGate(null);
+  await expect(dropped).rejects.toMatchObject({ status: 403 });
 });

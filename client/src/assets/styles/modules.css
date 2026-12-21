@@ -3028,6 +3028,8 @@ h3.productGroup, h4.productGroup, h5.productGroup { font-size: 15px; color: var(
 .stockTotals dd { margin: 4px 0 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stockTotals small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
 /* Protected pages (M-Pesa, investments): the password card sits in the page, the bar above an opened page. */
+/* A question the private page had open waits behind the PIN with the page. */
+.privatePageClosed .swal2-container { display: none !important; }
 .protectedLockArea { display: grid; place-items: safe center; padding: 12px 0; }
 .protectedCard { margin: 0 auto; }
 .protectedCard form > small { color: var(--muted); }

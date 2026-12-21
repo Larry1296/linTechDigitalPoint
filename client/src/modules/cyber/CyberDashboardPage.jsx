@@ -120,7 +120,8 @@ export function CyberDashboardPage() {
     return () => { live = false; };
   }, [donePage, version]);
   useLiveRefresh(load);
-  if (error) return <ErrorState message={error} retry={load} />;
+  // A refresh that fails keeps the page and what is typed in it.
+  if (error && !dashboard) return <ErrorState message={error} retry={load} />;
   if (!dashboard) return <Loading />;
   // Hide or show again every price option of a service (a hidden service cannot be chosen when recording).
   const toggleService = async (service) => {

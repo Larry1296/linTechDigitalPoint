@@ -195,7 +195,8 @@ export function MoneyCheckPage() {
   };
   useEffect(() => { void load(); }, []);
   useLiveRefresh(load);
-  if (error) return <ErrorState message={error} retry={load} />;
+  // A refresh that fails keeps the page and what is typed in it.
+  if (error && !data) return <ErrorState message={error} retry={load} />;
   if (!data) return <Loading />;
   return (
     <>

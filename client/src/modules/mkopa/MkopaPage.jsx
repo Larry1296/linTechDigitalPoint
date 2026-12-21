@@ -650,7 +650,8 @@ export function MkopaPage() {
   const phonesById = useMemo(() => Object.fromEntries((data?.phones || []).map((phone) => [phone.id, phone])), [data]);
   // "Plan 2" for a sale, numbered as on its phone's card.
   const planNumber = useMemo(() => Object.fromEntries((data?.phones || []).flatMap((phone) => [...phone.plans, ...phone.old_plans].map((plan, index) => [plan.id, index + 1]))), [data]);
-  if (error) return <ErrorState message={error} retry={load} />;
+  // A refresh that fails keeps the page and what is typed in it.
+  if (error && !data) return <ErrorState message={error} retry={load} />;
   if (!data) return <Loading />;
   const seeMoney = data.can_see_money;
   const summary = data.summary;

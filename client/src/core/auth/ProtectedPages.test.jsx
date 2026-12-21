@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { useState } from "react";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("../api/client", () => ({ api: vi.fn() }));
 import { api } from "../api/client";
+import { useLiveRefresh } from "../data/liveRefresh";
 import { PRIVATE_IDLE_MS, ProtectedPages } from "./ProtectedPages";
 
 const pages = (mpesa = {}, investments = {}) => ({
@@ -155,9 +157,9 @@ it("closes an open private page the moment the workspace locks, so unlocking sho
   // The server's answer is held back: the page must already be closed without waiting for it.
   api.mockImplementation(() => new Promise(() => {}));
   act(() => { window.dispatchEvent(new Event("workspace-locked")); });
-  expect(screen.queryByText("M-Pesa records")).toBeNull();
+  expect(screen.getByText("M-Pesa records")).not.toBeVisible();
   act(() => { window.dispatchEvent(new Event("session-unlocked")); });
-  expect(screen.queryByText("M-Pesa records")).toBeNull();
+  expect(screen.getByText("M-Pesa records")).not.toBeVisible();
   expect(screen.getByRole("heading", { name: "Enter your M-Pesa PIN" })).toBeInTheDocument();
 });
 
@@ -175,6 +177,69 @@ it("an open page closes when the sign-in runs out", async () => {
   page();
   expect(await screen.findByText("M-Pesa records")).toBeInTheDocument();
   await act(async () => { window.dispatchEvent(new Event("session-expired")); });
-  expect(screen.queryByText("M-Pesa records")).toBeNull();
+  expect(screen.getByText("M-Pesa records")).not.toBeVisible();
   expect(screen.queryByText(/session expired/i)).toBeNull();
+});
+
+// The server's side of the lock: closed by lock/, opened by the PIN. The page counts what is typed and how often it reads.
+function counting() {
+  let open = true;
+  api.mockImplementation(async (path) => {
+    if (path.endsWith("protected/lock/")) open = false;
+    if (path.endsWith("unlock/")) open = true;
+    return { protected: status({ pages: pages({ unlocked: open }) }) };
+  });
+  const load = vi.fn();
+  function Count() {
+    const [notes, setNotes] = useState("");
+    useLiveRefresh(load, { pollMs: 20000 });
+    return <label>Notes of 1000<input value={notes} onChange={(event) => setNotes(event.target.value)} /></label>;
+  }
+  render(<MemoryRouter initialEntries={["/admin/mpesa"]}><Link to="/admin/investments">Go to investments</Link><Routes><Route element={<ProtectedPages />}>
+    <Route path="/admin/mpesa" element={<Count />} />
+    <Route path="/admin/investments" element={<p>Investment records</p>} />
+  </Route></Routes></MemoryRouter>);
+  return load;
+}
+
+it("goes on exactly where it was after the page locks by itself and its PIN is entered", async () => {
+  vi.useFakeTimers();
+  const load = counting();
+  await act(async () => {});
+  const box = screen.getByLabelText("Notes of 1000");
+  fireEvent.change(box, { target: { value: "17" } });
+  act(() => box.focus());
+  await act(async () => { vi.advanceTimersByTime(PRIVATE_IDLE_MS + 1000); });
+  await act(async () => {});
+  expect(box).not.toBeVisible();
+  // Nothing is read while it is locked, however long that is.
+  load.mockClear();
+  await act(async () => { vi.advanceTimersByTime(10 * 60 * 1000); });
+  expect(load).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.change(screen.getByLabelText("PIN"), { target: { value: "4826" } }); });
+  expect(screen.getByLabelText("Notes of 1000")).toBe(box);
+  expect(box).toBeVisible();
+  expect(box).toHaveValue("17");
+  expect(box).toHaveFocus();
+  expect(screen.queryByLabelText("PIN")).toBeNull();
+  await act(async () => { vi.advanceTimersByTime(300); });
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it("goes on where it was after the workspace locks too, and leaving a locked page drops it", async () => {
+  counting();
+  const box = await screen.findByLabelText("Notes of 1000");
+  fireEvent.change(box, { target: { value: "9" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Lock now" })); });
+  act(() => { window.dispatchEvent(new Event("workspace-locked")); });
+  await act(async () => { window.dispatchEvent(new Event("session-unlocked")); });
+  expect(box).not.toBeVisible();
+  await act(async () => { fireEvent.change(screen.getByLabelText("PIN"), { target: { value: "4826" } }); });
+  expect(box).toBeVisible();
+  expect(box).toHaveValue("9");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Lock now" })); });
+  fireEvent.click(screen.getByRole("link", { name: "Go to investments" }));
+  expect(box).not.toBeInTheDocument();
+  expect(screen.queryByText("Investment records")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Enter your Investments PIN" })).toBeInTheDocument();
 });

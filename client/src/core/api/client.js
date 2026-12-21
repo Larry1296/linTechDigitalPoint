@@ -1,6 +1,7 @@
 import { announceDataChanged } from "../data/liveRefresh";
 import { mutationFinished, mutationStarted } from "../ui/outcome";
 import { requestStarted } from "../ui/pageLoad";
+import { keptBehindPin, waitForPin } from "../auth/privateGate";
 let accessToken;
 let accessExpiresAt = 0;
 let refreshFlight;
@@ -240,7 +241,13 @@ async function request(path, options = {}, retried = false, coordinated = false)
       if (response.status === 401 && !retried) return request(path, options, true);
     }
     // M-Pesa and investments are private pages with a PIN: let the page ask for it.
-    if (response.status === 403 && data.code === "protected_locked") window.dispatchEvent(new Event("protected-locked"));
+    if (response.status === 403 && data.code === "protected_locked") {
+      const kept = safe && !retried && keptBehindPin(data.page);
+      const opened = kept && waitForPin(data.page, requestOptions.signal);
+      window.dispatchEvent(new Event("protected-locked"));
+      // The page is kept behind its PIN: what it was reading is read once the PIN opens it.
+      if (kept && await opened) return request(path, options, true);
+    }
     throw new ApiError(response.status, data.detail || errorText(data) || "Request failed.", data);
   }
   if (path.startsWith("/api/v1/auth/") && data.authenticated) expiryNotified = false;

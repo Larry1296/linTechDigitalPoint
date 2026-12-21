@@ -1,4 +1,7 @@
-import { useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
+
+// True for a private page kept behind its PIN: it reads nothing until the PIN opens it, then refreshes once.
+export const PageClosed = createContext(false);
 
 // Every successful change (a sale, a payment, a stock adjustment…) is announced here, in this tab and in the
 // user's other open tabs, so any page showing figures can fetch them again without a manual reload.
@@ -20,8 +23,11 @@ export function announceDataChanged(path) {
 // Bursts (a change that triggers several saves) are merged into one refresh.
 export function useLiveRefresh(load, { pollMs } = {}) {
   const latest = useRef(load);
+  const closed = useContext(PageClosed);
+  const wasClosed = useRef(closed);
   useEffect(() => { latest.current = load; });
   useEffect(() => {
+    if (closed) { wasClosed.current = true; return undefined; }
     let timer;
     const refresh = () => {
       clearTimeout(timer);
@@ -35,6 +41,7 @@ export function useLiveRefresh(load, { pollMs } = {}) {
     document.addEventListener("visibilitychange", whenVisible);
     const other = typeof BroadcastChannel === "function" ? new BroadcastChannel(CHANNEL) : null;
     if (other) other.onmessage = refresh;
+    if (wasClosed.current) { wasClosed.current = false; refresh(); }
     const poll = pollMs ? setInterval(whenVisible, pollMs) : null;
     return () => {
       clearTimeout(timer);
@@ -45,5 +52,5 @@ export function useLiveRefresh(load, { pollMs } = {}) {
       document.removeEventListener("visibilitychange", whenVisible);
       other?.close();
     };
-  }, [pollMs]);
+  }, [pollMs, closed]);
 }

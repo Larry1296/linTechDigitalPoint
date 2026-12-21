@@ -64,7 +64,8 @@ export function ChamaHomePage() {
   };
   useEffect(() => { if (state?.enabled && state.chamas > 0) void loadList(); }, [state]);
   useLiveRefresh(() => { if (state?.enabled && state.chamas > 0) void loadList(); });
-  if (error) return <ErrorState message={error} retry={load} />;
+  // A refresh that fails keeps the page and what is typed in it.
+  if (error && !state) return <ErrorState message={error} retry={load} />;
   if (!state) return <Loading />;
   if (!state.enabled || state.chamas === 0) return <ChamaSetupPage state={state} />;
   if (listError) return <ErrorState message={listError} retry={loadList} />;
