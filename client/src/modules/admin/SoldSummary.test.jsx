@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { SoldSummary } from "./SoldSummary";
+import { SoldSummary, handWhere } from "./SoldSummary";
 
 const money = (value) => `KES ${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const sold = {
@@ -87,4 +87,10 @@ test("counts the M-Pesa agency's float and cash in today's shift in the money in
   expect(screen.getByText(/put in to run the M-Pesa agency/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /KES 25,300 in the M-Pesa agency: KES 20,300 float and KES 5,000 cash in today's shift, with KES 300 commission not invested yet/ }))
     .toHaveAttribute("href", "/admin/mpesa");
+});
+
+test("money taken out of an investment to spend is not called not invested yet", () => {
+  const money = (v) => `KSh ${Number(v)}`;
+  expect(handWhere({ in_places: "3820", in_agency: "0", to_spend: "3010" }, money)).toBe("KSh 810 not invested yet + KSh 3010 taken out to spend = KSh 3820");
+  expect(handWhere({ in_places: "3010", in_agency: "0", to_spend: "3010" }, money)).toBe("All of it taken out of an investment to spend");
 });

@@ -314,7 +314,9 @@ def complete_stock_receipt(*, supplier_name="", external_reference="", received_
             settle(receipt=receipt, amount=_d(payment["amount"]), source="OWNER", user=user, key=f"receipt:{receipt.receipt_number}",
                    paid_on=timezone.localtime(receipt.received_at).date(), reference=str(payment.get("reference") or ""))
         else:
-            pay_purchase(purchase=purchase, amount=_d(payment["amount"]), method=method,
+            # TAKEN_OUT: from money taken out of an investment to spend, in the place it was taken out into.
+            if method=="TAKEN_OUT" and not payment.get("spends"):raise ValidationError({"payment":"Choose the money taken out that pays the supplier."})
+            pay_purchase(purchase=purchase, amount=_d(payment["amount"]), method=method, spends=payment.get("spends") if method=="TAKEN_OUT" else None,
                          key=f"receipt:{receipt.receipt_number}", user=user, reference=str(payment.get("reference") or ""))
     return receipt
 @transaction.atomic

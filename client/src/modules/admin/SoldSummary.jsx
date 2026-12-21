@@ -58,10 +58,12 @@ export function handWhere(bridge, money) {
   const places = Number(bridge.in_places || 0);
   const agency = Number(bridge.in_agency || 0);
   const shift = bridge.agency?.live ? "today's M-Pesa shift" : "the M-Pesa agency, as the last shift closed";
-  const parts = [places ? `${money(places)} not invested yet` : null, agency ? `${money(agency)} in ${shift}` : null].filter(Boolean);
+  const out = Number(bridge.to_spend || 0);  // taken out of an investment to spend, not waiting to be invested
+  const sold = Math.round((places - out) * 100) / 100;
+  const parts = [sold ? `${money(sold)} not invested yet` : null, out ? `${money(out)} taken out to spend` : null, agency ? `${money(agency)} in ${shift}` : null].filter(Boolean);
   if (!parts.length) return "Nothing in hand: everything is invested";
   if (parts.length > 1) return `${parts.join(" + ")} = ${money(inHand(bridge))}`;
-  return places ? "In the drawer, till and bank, not invested yet" : `All of it in ${shift}`;
+  return out ? "All of it taken out of an investment to spend" : places ? "In the drawer, till and bank, not invested yet" : `All of it in ${shift}`;
 }
 
 function AgencyMoney({ bridge, money }) {
@@ -102,7 +104,8 @@ function MoneySum({ bridge, total, money }) {
       <div className="last"><dt>= The business's money now<small>
         {invested ? <><a href="/admin/investments">{money(invested)} in {funds}</a>{Number(bridge.interest) ? `, with the ${money(bridge.interest)} interest it earned there` : ""}</> : null}
         {invested && inPlaces ? " · " : null}
-        {inPlaces ? <a href="/admin/money-check">{money(inPlaces)} in the drawer, till and bank: sold, not invested yet</a>
+        {inPlaces ? <a href="/admin/money-check">{money(inPlaces)} in the drawer, till and bank: {Number(bridge.to_spend) > 0.004
+          ? `${money(bridge.to_spend)} of it taken out to spend, the rest sold and not invested yet` : "sold, not invested yet"}</a>
           : invested ? " · nothing in the drawer, till or bank" : null}
         {inAgency ? <>{invested || inPlaces ? " · " : null}<AgencyMoney bridge={bridge} money={money} /></> : null}
       </small></dt><dd>{money(bridge.money_now)}</dd></div>

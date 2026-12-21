@@ -115,6 +115,7 @@ class InvestmentsView(APIView):
         rows = [investment_row(i) for i in Investment.objects.filter(removed_at__isnull=True).prefetch_related("movements")]
         each = business_places()
         in_places = sum((row["expected"] for row in each), Decimal("0"))
+        to_spend = sum((row["to_spend"] for row in each), Decimal("0"))
         from apps.tenancy.permissions import has_business_permission
         from .net_worth import business_worth
         whole = has_business_permission(request.user, "accounting.view_moneycheck")
@@ -126,12 +127,14 @@ class InvestmentsView(APIView):
                          # its drawer, till and bank, and the M-Pesa commission still in the agency. The agency's own cash
                          # and float run the agency and cannot be invested, so they show on the dashboard only.
                          "business_money_to_invest": {"total": shop_value + in_places + kept, "in_investments": shop_value,
-                                                      "in_places": in_places, "commission": kept} if whole else None,
+                                                      "in_places": in_places - to_spend, "to_spend": to_spend, "commission": kept} if whole else None,
                          # What the business is worth, in its own card: its stock, what the M-Pesa agency holds, its money
                          # and what it is owed, less what it owes (the dashboard's figure).
                          "business_worth": business_worth() if whole and has_business_permission(request.user, "accounting.view_profit") else None,
                          # The business's money the app expects in its drawer, till, bank and other money, not in investments.
                          "business_in_places": in_places,
+                         # The part of it taken out of an investment to spend and not spent yet: never waiting to be invested.
+                         "to_spend": to_spend,
                          "business_places": each,
                          # The same money split into what the goods cost (for the business's account) and the profit (for yours).
                          "not_invested_split": split(),

@@ -285,6 +285,8 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
     taking = []  # with_business into the owner's own account: (method, unit, amount) the owner takes from each place
     if with_business and kind == InvestmentMovement.DEPOSIT:
         waiting = _others(None, None, _day_end(_day(occurred_on)))
+        # More than what was sold: money taken out and not spent goes back in first, then the owner's own.
+        waiting = _with(waiting, _put_back(money(amount) - sum((v for *_, v in waiting), Decimal("0")), _day(occurred_on)))
         if investment.holder == Investment.BUSINESS:
             source = BUSINESS_MONEY if waiting else CAPITAL
             place, unit = (waiting[0][0], waiting[0][1]) if waiting else (None, None)
@@ -342,6 +344,15 @@ def move(*, investment, user, kind, amount, source=OWNER, place=None, unit=None,
             spread = _spread([(place, unit, here), *others])
             raise ValidationError(f"The business held {held:,.2f} sold and not invested yet on {day:%-d %b %Y} ({spread}). Put in at least "
                                   f"{held:,.2f}: all of it goes into {investment.name}. Anything more is your own money put into the business.")
+        elif amount > held:
+            # Money taken out and not spent goes back in before any of the owner's own.
+            from .money_mode import separate_cash
+            mine_only = place if alone else None
+            back = _put_back(amount - held, day, method=mine_only, unit=unit if mine_only == "CASH" and separate_cash() else None)
+            same = [row for row in back if row[0] == place and (place != "CASH" or not separate_cash() or row[1] == unit)]
+            here += sum((v for *_, v in same), Decimal("0"))
+            others = _with(others, [row for row in back if row not in same])
+            held += sum((v for *_, v in back), Decimal("0"))
         # What the places held is the business's money from them; anything more is the owner's own money put into the
         # business with it (2026-11-29, owner: the business's account holds only the business's money), so all of it is
         # the business's from now on. ``mine`` is what came from the places.
@@ -879,12 +890,16 @@ def _held(method, unit):
 
 
 def held_on(method, unit, day):
-    """What the app expects the place held at the end of ``day``: the business's money in it not invested yet."""
+    """What was sold and not invested yet in the place at the end of ``day``: what the app expects it held, less money
+    taken out of an investment to spend (set_aside.py), which is not waiting to be invested again."""
     from .money_check import _entries
     from .money_mode import separate_cash
+    from .set_aside import by_place
+    one = unit if method == "CASH" and separate_cash() else None
+    aside = sum((v for (m, u), v in by_place(_day_end(day)).items() if m == method and one in (None, u)), Decimal("0"))
     end = timezone.make_aware(datetime.combine(day, time.max)) if day != timezone.localdate() else None
     rows = _entries(method, unit if method == "CASH" and separate_cash() else None)
-    return (rows.filter(occurred_at__lte=end) if end else rows).aggregate(v=Sum("amount"))["v"] or Decimal("0")
+    return ((rows.filter(occurred_at__lte=end) if end else rows).aggregate(v=Sum("amount"))["v"] or Decimal("0")) - aside
 
 
 GATHER = "investment-gathered:"
@@ -892,11 +907,33 @@ GATHERED = ":gathered"
 
 
 def _places_held(at=None):
-    """{(method, unit): amount} the business's places held at ``at`` (now when None), each part's share."""
+    """{(method, unit): amount} sold and not invested yet in the business's places at ``at`` (now when None), each part's
+    share: money taken out of an investment to spend is left out (set_aside.py)."""
+    from .set_aside import by_place
     rows = CashEntry.objects.filter(account__payment_method__in=BUSINESS)
     if at:
         rows = rows.filter(occurred_at__lte=at)
-    return {(m, u): v for m, u, v in rows.order_by().values_list("account__payment_method", "business_unit").annotate(v=Sum("amount")) if v}
+    held = {(m, u): v for m, u, v in rows.order_by().values_list("account__payment_method", "business_unit").annotate(v=Sum("amount"))}
+    for key, v in by_place(at).items():
+        held[key] = held.get(key, Decimal("0")) - v
+    return {key: v for key, v in held.items() if v}
+
+
+def _put_back(cap, day, method=None, unit=None):
+    """Up to ``cap`` of the money taken out to spend and not spent by the end of ``day`` (only in ``method``'s place, when
+    given), to go back into an investment: [(method, unit, amount)]."""
+    from .set_aside import by_place
+    if cap <= 0:
+        return []
+    return _capped([(m, u, v) for (m, u), v in by_place(_day_end(day)).items() if method in (None, m) and unit in (None, u)], cap)
+
+
+def _with(rows, more):
+    """``rows`` and ``more`` added together, one row for each place and part."""
+    out = {(m, u): v for m, u, v in rows}
+    for m, u, v in more:
+        out[(m, u)] = out.get((m, u), Decimal("0")) + v
+    return [(m, u, v) for (m, u), v in out.items()]
 
 
 def _others(place, unit, at=None):
@@ -1093,8 +1130,13 @@ def business_places():
     its own. [{"key", "method", "unit", "label", "expected"}]. Every place the business uses is listed, even one the app
     expects empty: the business's money put in may be more than a place is expected to hold."""
     from .money_check import places
+    from .set_aside import by_place
+    aside = by_place()
     return [{"key": f"{row['method']}-{row['unit']}" if row["unit"] else row["method"], "method": row["method"], "unit": row["unit"],
-             "label": row["label"], "expected": row["expected"]} for row in places()]
+             "label": row["label"], "expected": row["expected"],
+             # What of it was taken out of an investment to spend, and what was sold and not invested yet.
+             "to_spend": (out := sum((v for (m, u), v in aside.items() if m == row["method"] and row["unit"] in (None, u)), Decimal("0"))),
+             "sold": row["expected"] - out} for row in places()]
 
 
 PUT = "business-money-put"
@@ -1222,9 +1264,9 @@ SOLD = "sold:"  # invest_sold(): its two deposits, sold:<key>:own and sold:<key>
 TAKEN = "profit-taken:"  # the profit taken out of a place to the owner's own account, profit-taken:<key>:<place>:<part>
 
 
-def split(at=None):
-    """The business's money not invested yet (what its drawer, till and bank hold), split into what the goods sold had
-    cost, which stays the business's to buy the stock again, and the profit, which is the owner's to take.
+def split(at=None, whole=False):
+    """The business's money not invested yet (what its drawer, till and bank hold, less money taken out of an investment to
+    spend, set_aside.py; ``whole`` keeps that in), split into what the goods sold had cost, which stays the business's to buy the stock again, and the profit, which is the owner's to take.
 
     The cash book is read in order. Money from a sale brings its goods' cost (each payment carries its share of the
     sale's cost) and the profit on it; services and commission are all profit. Running costs paid out come off the
@@ -1254,6 +1296,11 @@ def split(at=None):
             cost, profit = cost + profit, Decimal("0")
         if cost + profit <= 0:
             gross = spent = Decimal("0")
+    if not whole:
+        from .set_aside import by_place
+        cost -= sum(by_place(at).values(), Decimal("0"))  # taken back from an investment, it came in on the cost side
+        if cost < 0 < profit:
+            profit, cost = profit + cost, Decimal("0")
     held = cost + profit
     if held <= 0:
         return {"held": held, "cost": held, "profit": Decimal("0"), "gross_profit": Decimal("0"), "running_costs": Decimal("0")}
@@ -1301,7 +1348,7 @@ def business_split():
     cost = profit = Decimal("0")
     for *_, kind, amount, cogs in sorted(lines, key=lambda line: (line[0], line[1])):
         cost, profit = _bucket(cost, profit, kind, amount, cogs)
-    places = split()
+    places = split(whole=True)
     kept = {"cost": cost - max(places["cost"], Decimal("0")), "profit": profit - places["profit"]}
     if kept["cost"] < 0 < kept["profit"]:
         kept = {"cost": Decimal("0"), "profit": kept["profit"] + kept["cost"]}

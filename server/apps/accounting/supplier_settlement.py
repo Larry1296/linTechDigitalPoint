@@ -24,6 +24,8 @@ ZERO = Decimal("0")
 SOURCES = {"CASH": "Shop cash drawer", "MPESA": "M-Pesa (Lipa na M-Pesa till)", "BANK": "Bank",
            "OWNER": "Owner's own money", "INVESTMENT": "Investment (MMF)", "INVESTMENT_BUSINESS": "The business's money in an investment"}
 
+TAKEN_OUT = "TAKEN_OUT"
+
 
 def _opening(receipt):
     from apps.inventory.models import StockReceipt
@@ -57,9 +59,10 @@ def receipt_balance(receipt):
     from .services import purchase_outstanding
     undone = set(CashEntry.objects.filter(reversal_of__purchasepayment__purchase=purchase).values_list("reversal_of_id", flat=True))
     payments = [{"id": p.entry_id, "amount": -p.entry.amount, "paid_on": timezone.localtime(p.entry.occurred_at).date(),
-                 "source": _source(p.entry), "source_label": SOURCES.get(_source(p.entry), p.entry.account.payment_method.title()),
+                 "source": _source(p.entry), "source_label": f"Money taken out of {p.entry.spends.investment.name}" if p.entry.spends_id
+                 else SOURCES.get(_source(p.entry), p.entry.account.payment_method.title()),
                  "undone": p.entry_id in undone}
-                for p in PurchasePayment.objects.filter(purchase=purchase).select_related("entry__account").order_by("entry__occurred_at", "pk")]
+                for p in PurchasePayment.objects.filter(purchase=purchase).select_related("entry__account", "entry__spends__investment").order_by("entry__occurred_at", "pk")]
     returned = PurchaseReturn.objects.filter(receipt=receipt).aggregate(v=Sum("total_cost"))["v"] or ZERO
     opening = _opening(receipt)
     return {"purchase_id": purchase.pk, "supplier": _supplier(purchase), "amount": purchase.amount, "returned": returned,
@@ -81,15 +84,16 @@ def _paid_on(receipt, day):
 
 
 @transaction.atomic
-def pay_supplier(*, receipt, amount, source, user, key, paid_on=None, investment_id=None, via=None, reference=""):
-    """Records money paid to the supplier of a receipt, on the day it was really paid."""
+def pay_supplier(*, receipt, amount, source, user, key, paid_on=None, investment_id=None, via=None, reference="", spends=None):
+    """Records money paid to the supplier of a receipt, on the day it was really paid. ``source`` TAKEN_OUT: money taken
+    out of an investment before (``spends``), from the place it was taken out into."""
     from .services import pay_purchase
     lock_business()
     purchase = SupplierPurchase.objects.select_for_update().filter(receipt=receipt).first()
     if not purchase or _opening(receipt):
         raise ValidationError("This receipt is stock you already owned; there is no supplier to pay.")
     source = str(source or "").upper()
-    if source not in SOURCES:
+    if source not in {*SOURCES, TAKEN_OUT} or (source == TAKEN_OUT and not spends):
         raise ValidationError({"source": "Choose where the money came from."})
     occurred_at = _paid_on(receipt, paid_on)
     replay = CashEntry.objects.filter(source_key=f"purchase:{key}").first()
@@ -103,7 +107,8 @@ def pay_supplier(*, receipt, amount, source, user, key, paid_on=None, investment
     if source == "OWNER":
         return owner_pays(purchase=purchase, amount=amount, key=key, user=user, reference=reference, occurred_at=occurred_at,
                           words=f"Owner's own money to pay {_supplier(purchase)} for {receipt.receipt_number}")
-    return pay_purchase(purchase=purchase, amount=amount, method=source, key=key, user=user, reference=reference, occurred_at=occurred_at)
+    return pay_purchase(purchase=purchase, amount=amount, method=source, key=key, user=user, reference=reference, occurred_at=occurred_at,
+                        spends=spends if source == TAKEN_OUT else None)
 
 
 def owner_pays(*, purchase, amount, key, user, reference, occurred_at=None, words):

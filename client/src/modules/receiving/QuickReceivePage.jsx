@@ -17,7 +17,7 @@ const SOURCES = [
 ];
 
 // Purchases are the everyday case; stock already in the shop is chosen on purpose or opened from its own menu link.
-const PAID = { CASH: "paid now in cash", MPESA: "paid now by M-Pesa", BANK: "paid now by bank" };
+const PAID = { CASH: "paid now in cash", MPESA: "paid now by M-Pesa", BANK: "paid now by bank", TAKEN_OUT: "paid now from money taken out of an investment" };
 
 export function QuickReceivePage({ defaultSource = "PURCHASE" }) {
   const [source, setSource] = useState(defaultSource);

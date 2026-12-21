@@ -13,6 +13,7 @@ import { askForm, confirmAction } from "../../core/ui/alerts";
 import { Empty, ErrorState, Loading } from "../../components/States";
 import { FormField } from "../../components/forms/FormField";
 import { FormError } from "../../components/forms/FormNotice";
+import { takenWords, useMoneyToSpend } from "./moneyToSpend";
 import { useLiveRefresh } from "../../core/data/liveRefresh";
 import { InterestCalculator } from "./InterestCalculator";
 import { InvestmentAnalysis } from "./InvestmentAnalysis";
@@ -53,6 +54,7 @@ export function MoneySplit({ split, interest }) {
 // invested, so they are on the dashboard only (owner 2026-12-02).
 function BusinessMoneyToInvest({ figures, money }) {
   const parts = [[figures.in_investments, "invested"], [figures.in_places, "in the drawer, till and bank, not invested yet"],
+    [figures.to_spend, "taken out to spend"],
     [figures.commission, "M-Pesa commission still in the agency"]].filter(([amount]) => Math.abs(Number(amount)) > 0.004);
   return <article aria-label="The business's money, invested or to invest">
     <span>The business's money, invested or to invest</span><strong>{money(figures.total)}</strong>
@@ -227,17 +229,20 @@ function NewInvestmentForm({ funds, kinds, thenAdd, holder: startHolder = BUSINE
 // account it goes into, then, when the drawer, till or bank hold money sold and not invested yet, whether that money is
 // in the amount. Yes into the business's account: it is the business's money (more is your own put into the business).
 // Yes into your own account: you take it out of the business (profit stays as it is). No: all of it is your own money.
-function PutInForm({ investments, start, places = [], onNew, onSaved, onCancel }) {
+function PutInForm({ investments, start, places = [], toSpend = 0, onNew, onSaved, onCancel }) {
   const [target, setTarget] = useState(start != null ? String(start) : "");
   const account = investments.find((i) => String(i.id) === target);
   const own = account ? isOwn(account) : false;
   const holding = places.filter((p) => Number(p.expected) > 0);
   const waiting = holding.reduce((sum, p) => sum + Number(p.expected), 0);
   const where = holding.map((p) => `${p.label.toLowerCase()} ${money(p.expected)}`).join(", ");
-  const [included, setIncluded] = useState(waiting > 0 ? "" : "NO");
+  const [included, setIncluded] = useState(waiting > 0 || toSpend > 0 ? "" : "NO");
   const yes = included === "YES";
   const [amount, setAmount] = useState("");
-  const extra = Math.max(Number(amount || 0) - (yes ? waiting : 0), 0);
+  const over = Math.max(Number(amount || 0) - (yes ? waiting : 0), 0);
+  // Above what was sold, money taken out and not spent goes back in before any of your own.
+  const back = yes ? Math.min(over, toSpend) : 0;
+  const extra = Math.round((over - back) * 100) / 100;
   // Less than all of it was sent (people send round amounts): the owner says the rest is still in the drawer, till or bank.
   const rest = yes && Number(amount) > 0 ? Math.max(Math.round((waiting - Number(amount)) * 100) / 100, 0) : 0;
   const [busy, setBusy] = useState(false);
@@ -249,9 +254,9 @@ function PutInForm({ investments, start, places = [], onNew, onSaved, onCancel }
   // What the amount is, in a plain sum, once the account and the answer are known.
   const sum = !account || !included || !(Number(amount) > 0) ? null
     : rest > 0 ? <><b>{money(amount)}</b> of the business's money{own ? ", taken by you," : ""} goes into {account.name}; {money(rest)} stays not invested yet.</>
-    : yes ? <>{money(waiting)} the business's money{own ? ", taken by you" : ""}{extra > 0.004 && <> + {money(extra)} your own money</>} = <b>{money(amount)}</b>,
+    : yes ? <>{money(waiting + back)} the business's money{own ? ", taken by you" : ""}{back > 0.004 && ` (${money(back)} of it taken out before and not spent)`}{extra > 0.004 && <> + {money(extra)} your own money</>} = <b>{money(amount)}</b>,
         all {own ? "your own money" : "the business's money"} in {account.name}.
-        {" "}{own ? "The drawer, till and bank go to zero; the profit stays as it is, and the business has that much less money." : "The drawer, till and bank go to zero."}</>
+        {own && " The profit stays as it is, and the business has that much less money."}</>
     : own ? <><b>{money(amount)}</b> of your own money in {account.name}: nothing in the business changes.
         {waiting > 0 && ` The ${money(waiting)} stays not invested yet.`}</>
     : <><b>{money(amount)}</b> of your own money put into the business, in {account.name}: it becomes the business's money.
@@ -264,7 +269,7 @@ function PutInForm({ investments, start, places = [], onNew, onSaved, onCancel }
     const title = `Put ${money(values.amount)} into ${account.name}?`;
     const text = yes
       ? rest > 0 ? `All of it is the business's money${own ? ", taken by you into your own account" : ""}. The other ${money(rest)} was not sent: it stays in the drawer, till or bank.`
-      : `${money(waiting)} of it is the business's money (${where})${own ? ", taken by you into your own account" : ""}`
+      : `${money(waiting + back)} of it is the business's money (${[where, back > 0.004 && `${money(back)} taken out before and not spent`].filter(Boolean).join(", ")})${own ? ", taken by you into your own account" : ""}`
         + (extra > 0.004 ? ` and ${money(extra)} is your own money${own ? "" : " put into the business"}.` : ".")
       : own ? "All of it is your own money: nothing in the business changes." : "All of it is your own money, put into the business: it becomes the business's money.";
     if (!(await confirmAction({ title, text, confirmButtonText: "Record money added" }))) return;
@@ -292,10 +297,11 @@ function PutInForm({ investments, start, places = [], onNew, onSaved, onCancel }
             </label>))}
           {onNew && <button type="button" className="linkButton" onClick={onNew}>A new account</button>}
         </fieldset>
-        {waiting > 0 && <fieldset className="investWhose">
+        {(waiting > 0 || toSpend > 0) && <fieldset className="investWhose">
           <legend>Is the business's money in this amount?</legend>
-          <p className="investHint">Sold and not invested yet: <b>{money(waiting)}</b> ({where}).</p>
-          <label><input type="radio" name="included" checked={yes} onChange={() => include("YES")} /> Yes, the {money(waiting)} is in it</label>
+          {waiting > 0 && <p className="investHint">Sold and not invested yet: <b>{money(waiting)}</b> ({where}).</p>}
+          {toSpend > 0 && <p className="investHint">Taken out to spend and not spent: <b>{money(toSpend)}</b>. It stays out unless the amount covers it too.</p>}
+          <label><input type="radio" name="included" checked={yes} onChange={() => include("YES")} /> {waiting > 0 ? `Yes, the ${money(waiting)} is in it` : "Yes, money taken out and not spent is going back"}</label>
           <label><input type="radio" name="included" checked={included === "NO"} onChange={() => include("NO")} /> No, it is all my own money</label>
         </fieldset>}
         <FormField label={`Amount sent (${businessCurrency()})`} name="amount" type="number" min="0.01" step="0.01"
@@ -401,7 +407,7 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
       ? (putIn
         ? `It is the business's money, kept in the investment: ${least > 0 ? `${holding.map((p) => `the ${p.label.toLowerCase()} (${money(p.expected)})`).join(", ")} ${holding.length > 1 ? "are" : "is"} emptied` : "nothing was waiting in the drawer, till or bank"}, and the business's money, sales and profit stay as they are.`
           + (Number(values.amount) > least ? ` The other ${money(Number(values.amount) - least)} is your own money put into the business: it becomes the business's money too.` : "")
-        : `It stays the business's money: the ${placeName(place)} goes up by ${sum}, and the business's money, sales and profit stay as they are.`)
+        : `It stays the business's money: the ${placeName(place)} goes up by ${sum}, kept there to be spent. It will not be counted as not invested yet, and the forms where you spend offer it first.`)
       : intoBusiness ? `It becomes your own money put into the business: the ${placeName(place)} goes up by ${sum}, ready to pay a cost. Sales and profit stay as they are.`
       : whose === CAPITAL ? "It becomes the business's money: no drawer, till or bank changes, and sales and profit stay as they are. To keep it yours, put it in your own account instead."
       : "It is not the business's money, so nothing in the business changes.")
@@ -463,7 +469,8 @@ function MoveForm({ investment, kind, preset, places = [], onSaved, onCancel }) 
           onChange={(event) => setCharge(event.target.value)} required />}
         <FormField label="Date" name="occurred_on" type="date" max={today()} defaultValue={today()} required />
         <FormField label="Reference" name="reference" maxLength={120} autoComplete="off" placeholder="Optional" />
-        <FormField label="Note" name="note" maxLength={500} autoComplete="off" placeholder="Optional" />
+        <FormField label={!putIn && toPlace && place !== FLOAT ? "What is it for?" : "Note"} name="note" maxLength={500} autoComplete="off"
+          placeholder={!putIn && toPlace && place !== FLOAT ? "Optional, e.g. rent or stock" : "Optional"} />
         {business && putIn && <p className="investHint">{least > 0
           ? <>Not invested yet: {money(least)} ({holding.map((p) => `${p.label.toLowerCase()} ${money(p.expected)}`).join(", ")}). At least this goes in.</>
           : "Nothing is waiting in the drawer, till or bank."}
@@ -733,7 +740,7 @@ function RateSource({ investment, funds, canMove, onChanged }) {
 // Everything sold and not invested yet goes into the business's account, cost of goods and profit alike (2026-11-29,
 // owner: "all business money goes to business account… it is me to move what i want later"). The split is shown so the
 // owner knows how much of it is profit; taking some of it is a move to their own account afterwards.
-function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel }) {
+function InvestSoldForm({ split, commission = [], investments, toSpend = 0, onSaved, onCancel }) {
   const businessFunds = investments.filter((i) => !isOwn(i));
   const sold = Math.max(Number(split?.held || 0), 0);
   const kept = commission.reduce((sum, row) => sum + Number(row.amount || 0), 0);
@@ -744,7 +751,9 @@ function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel
   const [typed, setTyped] = useState(null);
   const sent = typed ?? String(held);
   const rest = Math.max(Math.round((held - Number(sent || 0)) * 100) / 100, 0);
-  const extra = Math.max(Math.round((Number(sent || 0) - held) * 100) / 100, 0);
+  const over = Math.max(Math.round((Number(sent || 0) - held) * 100) / 100, 0);
+  const back = Math.min(over, toSpend);  // money taken out and not spent goes back in before any of your own
+  const extra = Math.round((over - back) * 100) / 100;
   const [side, setSide] = useState("CASH");
   const [business, setBusiness] = useState(businessFunds[0] ? String(businessFunds[0].id) : "");
   const [busy, setBusy] = useState(false);
@@ -753,8 +762,8 @@ function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel
   const submit = async (event) => {
     event.preventDefault();
     if (!(await confirmAction({ title: `Invest ${money(sent)} in ${name}?`,
-      text: (rest > 0 ? `The other ${money(rest)} was not sent: it stays in the drawer, till or bank, not invested yet` : "The drawer, till and bank are emptied")
-        + (extra > 0 ? `, and ${money(extra)} is your own money put into the business` : "") + (withCommission ? `, and the ${money(kept)} commission comes out of the M-Pesa agency `
+      text: (rest > 0 ? `The other ${money(rest)} was not sent: it stays in the drawer, till or bank, not invested yet` : "All that was sold goes in")
+        + (back > 0 ? `, with ${money(back)} taken out before and not spent` : "") + (extra > 0 ? `, and ${money(extra)} is your own money put into the business` : "") + (withCommission ? `, and the ${money(kept)} commission comes out of the M-Pesa agency `
         + (side === "CASH" ? "as cash from its drawer" : "from its float") : "") + ". All of it stays the business's money, the cost of goods and the profit. "
         + "To take some of the profit for yourself later, move it to your own account.",
       confirmButtonText: "Invest it" }))) return;
@@ -762,7 +771,7 @@ function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel
     setError("");
     try {
       await api("/api/v1/accounting/investments/sold/", { method: "POST", body: JSON.stringify({ business_fund: Number(business),
-        occurred_on: day, commission_from: side, ...(rest > 0 || extra > 0 ? { amount: sent } : {}), idempotency_key: crypto.randomUUID() }) });
+        occurred_on: day, commission_from: side, ...(rest > 0 || over > 0 ? { amount: sent } : {}), idempotency_key: crypto.randomUUID() }) });
       await onSaved();
     } catch (err) {
       setError(err.message);
@@ -796,6 +805,7 @@ function InvestSoldForm({ split, commission = [], investments, onSaved, onCancel
         <FormField label={`Amount sent (${businessCurrency()})`} type="number" min="0.01" step="0.01" value={sent}
           onChange={(event) => setTyped(event.target.value)} required />
         {rest > 0 && <label className="checkRow"><input type="checkbox" required /> The other {money(rest)} was not sent: it is still in the drawer, till or bank</label>}
+        {back > 0 && <p className="investHint">{money(back)} of it is money taken out before and not spent, going back in.</p>}
         {extra > 0 && <p className="investHint">{money(extra)} of it is your own money put into the business.</p>}
         <FormField label="Date the money went in" name="occurred_on" type="date" max={today()} value={day} onChange={(event) => setDay(event.target.value)} required />
         {withCommission && <FormField label="The commission leaves the agency">
@@ -1106,10 +1116,12 @@ export function InvestmentsPage() {
     ? { amount: Number(params.get("take")), place: params.get("to") || "CASH", unit: params.get("unit") || undefined, back: params.get("back") } : null;
   const [taking, setTaking] = useState(asked);
   const [taken, setTaken] = useState(null);
+  const { taken: waitingToSpend, reload: loadToSpend } = useMoneyToSpend();
   const [checking, setChecking] = useState(null); // the code of the fund whose balances are being checked
   const load = async () => {
     try {
-      setData(await api("/api/v1/accounting/investments/"));
+      const [page] = await Promise.all([api("/api/v1/accounting/investments/"), data ? loadToSpend() : null]);
+      setData(page);
       setError("");
     } catch (err) {
       // A refresh that fails (coming back from the fund's app on a weak network, say) keeps the page and what is typed in it.
@@ -1128,6 +1140,9 @@ export function InvestmentsPage() {
   const funds = data.funds || [];
   const earning = data.earning;
   const split = data.not_invested_split;
+  // Money taken out to spend is in the same places, but it is not waiting to be invested: each place shows only what was sold.
+  const toSpend = Number(data.to_spend || 0);
+  const soldPlaces = (data.business_places || []).map((place) => ({ ...place, expected: place.sold ?? place.expected }));
   const commission = data.agency_commission || [];
   // Accounts that follow a fund, checked together against the fund's own app; those off, or not checked since money moved.
   const check = (code) => { setAdding(false); setChoosing(false); setInvesting(false); setTaking(false); setChecking(code); };
@@ -1167,8 +1182,11 @@ export function InvestmentsPage() {
           <article><span>Your own money</span><strong>{money(data.owner_value)}</strong>
             <small>Kept out of the business's books</small></article>
         </>}
-        {data.business_in_places != null && <NotInvested total={data.business_in_places}
-          places={(data.business_places || []).map((place) => ({ label: place.label, amount: place.expected }))} split={split} money={money} />}
+        {data.business_in_places != null && <NotInvested total={Number(data.business_in_places) - toSpend}
+          places={soldPlaces.map((place) => ({ label: place.label, amount: place.expected }))} split={split} money={money} />}
+        {toSpend > 0.004 && <article aria-label="Taken out to spend"><span>Taken out to spend</span><strong>{money(toSpend)}</strong>
+          {waitingToSpend.map((row) => <small key={row.id}>{takenWords(row)}</small>)}
+          <small>Goes down by itself as you <Link to="/admin/expenses">record what you spend</Link>.</small></article>}
       </div>
       {/* What the business is worth, in its own card: its stock, what the M-Pesa agency holds, its money and what it is owed. */}
       {data.business_worth && <div className="investWorth"><BusinessWorth worth={data.business_worth} money={money} /></div>}
@@ -1189,10 +1207,10 @@ export function InvestmentsPage() {
         action={canMove ? <button type="button" onClick={() => check(unchecked[0].code)}>Check with {unchecked[0]?.fund}</button> : <span />} />}
       {commission.length > 0 && !investing && <CommissionReminder rows={commission}
         action={canMove ? <button type="button" onClick={() => setInvesting(true)}>Invest it</button> : <span />} />}
-      {investing && <InvestSoldForm key={data.investments.map((i) => `${i.id}${i.holder}`).join()} split={split} commission={commission} investments={data.investments}
+      {investing && <InvestSoldForm key={data.investments.map((i) => `${i.id}${i.holder}`).join()} split={split} commission={commission} investments={data.investments} toSpend={toSpend}
         onCancel={() => setInvesting(false)} onSaved={async () => { setInvesting(false); await load(); }} />}
       {taken && <p className="investHint" role="status">{taken.text}{taken.back === "expenses" && <> <Link to="/admin/expenses">Back to expenses</Link> to record the cost.</>}</p>}
-      {choosing && <PutInForm investments={data.investments} start={choosing.start} places={data.business_places || []} onCancel={() => setChoosing(false)}
+      {choosing && <PutInForm investments={data.investments} start={choosing.start} places={soldPlaces} toSpend={toSpend} onCancel={() => setChoosing(false)}
         onNew={() => { setChoosing(false); setAdding("deposit"); }} onSaved={async () => { setChoosing(false); await load(); }} />}
       {taking && canMove && <TakeOutForm investments={data.investments} need={taking === true ? null : taking}
         onCancel={() => { setTaking(false); if (asked) setParams({}, { replace: true }); }}
@@ -1214,7 +1232,7 @@ export function InvestmentsPage() {
           if (deposit && row?.id) setChoosing({ start: row.id });
         }} />}
       {data.investments.length
-        ? <ul className="loanList investList">{data.investments.map((i) => <InvestmentCard key={i.id} investment={i} moneySplit={accountSplit(i)} others={data.investments.filter((o) => o.id !== i.id)} funds={funds} places={data.business_places || []}
+        ? <ul className="loanList investList">{data.investments.map((i) => <InvestmentCard key={i.id} investment={i} moneySplit={accountSplit(i)} others={data.investments.filter((o) => o.id !== i.id)} funds={funds} places={soldPlaces}
           preset={preset?.id === i.id ? preset : null} month={data.this_month}
           canMove={canMove} canCorrect={can("accounting.reverse_cashentry")}
           canRemove={can("accounting.reverse_cashentry") && can("accounting.add_investment")} canRename={can("accounting.add_investment")} onChanged={async () => { setPreset(null); await load(); }} />)}</ul>

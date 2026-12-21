@@ -230,4 +230,5 @@ def test_the_m_pesa_agency_money_is_the_business_money_with_its_kept_commission(
     org.save(update_fields=["enabled_modules"])
     page = client.get("/api/v1/accounting/investments/").json()
     assert "business_money_now" not in page
-    assert {k: D(v) for k, v in page["business_money_to_invest"].items()} == {"total": D("300"), "in_investments": D("0"), "in_places": D("0"), "commission": D("300")}
+    assert {k: D(v) for k, v in page["business_money_to_invest"].items()} == {"total": D("300"), "in_investments": D("0"), "in_places": D("0"),
+                                                                                    "to_spend": D("0"), "commission": D("300")}

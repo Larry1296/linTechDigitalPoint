@@ -125,3 +125,29 @@ it("a cost above the money in hand says to take the rest out of an investment fi
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "The cash drawer has it: record anyway" })); });
   expect(posted).toMatchObject({ payment_method: "CASH", amount: "6000" });
 });
+
+const TAKEN = [{ id: 236, account: "CIC MMF BUSINESS ACCOUNT", on: "2026-12-19", for: "", amount: "2010.00", left: "2010.00", method: "MPESA", unit: "SHOP", place: "the Lipa na M-Pesa till" },
+  { id: 237, account: "CIC MMF BUSINESS ACCOUNT", on: "2026-12-21", for: "tokens", amount: "1000.00", left: "1000.00", method: "MPESA", unit: "SHOP", place: "the Lipa na M-Pesa till" }];
+
+it("pays from money taken out of an investment by itself, the withdrawal that fits, unless another place is picked", async () => {
+  auth.permissions = ["accounting.view_investment"];
+  const usual = withMoney([{ key: "CASH", method: "CASH", unit: null, label: "Cash drawer", expected: "810" }, { key: "MPESA", method: "MPESA", unit: null, label: "Till", expected: "3010" }]);
+  api.mockImplementation(async (path, options) => (path === "/api/v1/accounting/expenses/to-spend/" ? TAKEN : usual(path, options)));
+  render(<MemoryRouter><ExpensesPage /></MemoryRouter>);
+  expect(await screen.findByRole("option", { name: "KSh 1,000 taken out on 21 Dec for tokens, in the Lipa na M-Pesa till" })).toBeInTheDocument();
+  fill();
+  fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "950" } });
+  expect(screen.getByLabelText("Paid from")).toHaveValue("OUT:237");
+  expect(screen.getByText("KSh 50 of it stays to be spent.")).toBeInTheDocument();
+  await record();
+  expect(posted).toMatchObject({ spends: 237, amount: "950" });
+  expect(posted.payment_method).toBeUndefined();
+  fill();
+  fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "2010" } });
+  expect(screen.getByLabelText("Paid from")).toHaveValue("OUT:236");
+  fireEvent.change(screen.getByLabelText("Paid from"), { target: { value: "CASH" } });
+  fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "100" } });
+  await record();
+  expect(posted).toMatchObject({ payment_method: "CASH", amount: "100" });
+  expect(posted.spends).toBeUndefined();
+});

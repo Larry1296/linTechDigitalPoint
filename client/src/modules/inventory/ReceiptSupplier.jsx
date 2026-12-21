@@ -4,6 +4,7 @@ import { businessCurrency, businessTimeZone } from "../../core/organization/pres
 import { askForm, confirmAction } from "../../core/ui/alerts";
 import { FormError } from "../../components/forms/FormNotice";
 import { usePayableInvestments } from "../receiving/ReceiptCosts";
+import { likelyTaken, takenLeaves, takenWords, useMoneyToSpend } from "../investments/moneyToSpend";
 import { TextArea } from "../../components/forms/TextBox";
 
 const money = (value) => `${businessCurrency()} ${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
@@ -91,17 +92,23 @@ function PayForm({ receipt, onCancel, onSaved }) {
   const today = day(new Date());
   const [amount, setAmount] = useState(String(Number(supplier.owed)));
   const [paidOn, setPaidOn] = useState(today);
-  const [source, setSource] = useState("CASH");
+  // Money taken out of an investment to spend pays first, until another place is picked.
+  const [picked, setPicked] = useState(null);
+  const { taken } = useMoneyToSpend();
+  const likely = likelyTaken(taken, amount);
+  const chosen = picked ?? (likely ? `TAKEN_OUT:${likely.id}` : "CASH");
+  const source = chosen.split(":")[0];
+  const out = taken.find((row) => `TAKEN_OUT:${row.id}` === chosen);
   const [investmentId, setInvestmentId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const key = useRef(crypto.randomUUID());
   const { investments } = usePayableInvestments();
   const investment = investments.find((i) => String(i.id) === String(investmentId)) || (investments.length === 1 ? investments[0] : null);
-  const from = source === "INVESTMENT" ? `${investment?.name || "your investment"}`
+  const from = source === "TAKEN_OUT" ? `the ${out ? takenWords(out) : "money taken out"}` : source === "INVESTMENT" ? `${investment?.name || "your investment"}`
     : SOURCES.find(([value]) => value === source)[1].toLowerCase();
   const valid = Number(amount) > 0 && Number(amount) <= Number(supplier.owed) && paidOn && paidOn >= received && paidOn <= today
-    && (source !== "INVESTMENT" || investment);
+    && (source !== "INVESTMENT" || investment) && (source !== "TAKEN_OUT" || out);
   async function submit(event) {
     event.preventDefault();
     if (!valid || busy) return;
@@ -112,7 +119,7 @@ function PayForm({ receipt, onCancel, onSaved }) {
     try {
       const data = await api(`/api/v1/inventory/receipts/${receipt.id}/pay-supplier/`, { method: "POST", body: JSON.stringify({
         amount, source, paid_on: paidOn, idempotency_key: key.current,
-        ...(source === "INVESTMENT" ? { investment_id: investment.id } : {}) }) });
+        ...(source === "INVESTMENT" ? { investment_id: investment.id } : {}), ...(source === "TAKEN_OUT" ? { spends: out.id } : {}) }) });
       onSaved(data, `Payment recorded. ${Number(data.supplier.owed) > 0 ? `Still owed: ${money(data.supplier.owed)}.` : `Nothing is owed to ${supplier.supplier} for this receipt now.`}`);
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
@@ -128,11 +135,13 @@ function PayForm({ receipt, onCancel, onSaved }) {
         </label>
         <small>If you paid when the stock arrived, choose {shown(received)}.</small>
         <label>Paid from
-          <select value={source} onChange={(e) => setSource(e.target.value)}>
+          <select value={chosen} onChange={(e) => setPicked(e.target.value)}>
+            {taken.map((row) => <option key={row.id} value={`TAKEN_OUT:${row.id}`}>{takenWords(row)}</option>)}
             {SOURCES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
             {investments.length > 0 && <option value="INVESTMENT">My investment (MMF)</option>}
           </select>
         </label>
+        {out && <small>{takenLeaves(out, amount)}</small>}
         {source === "INVESTMENT" && <>
           {investments.length > 1 && <label>Taken out of
             <select value={investmentId} required onChange={(e) => setInvestmentId(e.target.value)}>

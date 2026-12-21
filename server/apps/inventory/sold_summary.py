@@ -167,11 +167,14 @@ def money_bridge(sold_total, interest):
     kept = kept_in_investments()
     invested = kept["total"]
     from apps.accounting.investments import business_places, business_split, split
+    from apps.accounting.set_aside import by_place
     return {"lines": [{"key": key, "amount": amount} for key, amount in lines if amount],
             "money_now": in_places + invested + in_agency, "in_places": in_places, "in_investments": invested, "in_agency": in_agency,
             "agency": {**agency, "commission": commission_kept} if agency else None, "interest": interest,
             "funds": [row["name"] for row in kept["accounts"]],
-            # Not invested yet, place by place (the drawer, till, bank): what each should hold of the business's money.
+            # Of what the places hold, money taken out of an investment to spend and not spent yet.
+            "to_spend": sum(by_place().values(), ZERO),
+            # Place by place (the drawer, till, bank): what each should hold of the business's money.
             "places": [{"label": row["label"], "amount": row["expected"]} for row in business_places()],
             # The same money, split into what the goods cost (stays the business's) and the profit (the owner's to take).
             "split": split(),

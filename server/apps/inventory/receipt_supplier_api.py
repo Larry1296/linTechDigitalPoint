@@ -34,7 +34,8 @@ def _run(request, pk, permission, action):
 
 class PaymentInput(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
-    source = serializers.ChoiceField(choices=list(settlement.SOURCES))
+    source = serializers.ChoiceField(choices=[*settlement.SOURCES, settlement.TAKEN_OUT])
+    spends = serializers.IntegerField(required=False, allow_null=True)  # TAKEN_OUT: the withdrawal it is paid from
     paid_on = serializers.DateField(required=False, allow_null=True)
     investment_id = serializers.IntegerField(required=False, allow_null=True)
     via = serializers.ChoiceField(choices=["MPESA", "BANK"], required=False, allow_null=True)
@@ -50,7 +51,7 @@ def pay_supplier(request, pk):
     d = form.validated_data
     return _run(request, pk, "accounting.add_purchasepayment", lambda receipt: settlement.pay_supplier(
         receipt=receipt, amount=d["amount"], source=d["source"], paid_on=d.get("paid_on"), investment_id=d.get("investment_id"),
-        via=d.get("via"), reference=d["reference"], key=d["idempotency_key"], user=request.user))
+        via=d.get("via"), spends=d.get("spends"), reference=d["reference"], key=d["idempotency_key"], user=request.user))
 
 
 @api_view(["POST"])

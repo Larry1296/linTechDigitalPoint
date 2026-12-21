@@ -10,6 +10,7 @@ import { ErrorState, Loading } from "../../components/States";
 import { FormError, FormSuccess } from "../../components/forms/FormNotice";
 import { useLiveRefresh } from "../../core/data/liveRefresh";
 import { TextBox } from "../../components/forms/TextBox";
+import { likelyTaken, takenLeaves, takenWords, useMoneyToSpend } from "../investments/moneyToSpend";
 
 export function LedgerPage() {
   const { t } = useTranslation();
@@ -96,9 +97,17 @@ const paidAt = (values) => (values.paid_at && values.paid_at !== values.paid_at_
 
 // Where the money for a cost came from: the drawer, till or bank, or the M-Pesa agency's float or cash (through the
 // open shift). The place chosen goes down by the amount. Money in an investment is taken out into one of these first,
-// on the investments page (2026-12-11, owner), so a cost is always paid from money in hand.
-function PaidFrom({ agency }) {
-  return <label>Paid from<select name="payment_method">
+// on the investments page (2026-12-11, owner), so a cost is always paid from money in hand. Money already taken out to
+// spend comes first and is chosen by itself until the owner picks another place (2026-12-21, owner: "make it automatic").
+function PaidFrom({ agency, taken = [], amount }) {
+  const [picked, setPicked] = useState(null);
+  const likely = likelyTaken(taken, amount);
+  const value = picked ?? (likely ? `OUT:${likely.id}` : "CASH");
+  const row = taken.find((each) => `OUT:${each.id}` === value);
+  return <><label>Paid from<select name="payment_method" value={value} onChange={(e) => setPicked(e.target.value)}>
+    {taken.length > 0 && <optgroup label="Taken out of an investment, to spend">
+      {taken.map((each) => <option key={each.id} value={`OUT:${each.id}`}>{takenWords(each)}</option>)}
+    </optgroup>}
     <optgroup label="The business's money">
       <option value="CASH">Cash drawer</option><option value="MPESA">Lipa na M-Pesa (till)</option><option value="BANK">Bank</option>
       <option value="OTHER">Other confirmed payment</option>
@@ -106,7 +115,8 @@ function PaidFrom({ agency }) {
     {agency && <optgroup label="M-Pesa agency (today's open shift)">
       <option value="AGENCY_FLOAT">M-Pesa float</option><option value="AGENCY_CASH">Agency cash drawer</option>
     </optgroup>}
-  </select></label>;
+  </select></label>
+  {row && <p className="muted">{takenLeaves(row, amount)}</p>}</>;
 }
 
 // When the money was paid out: now, unless changed.
@@ -161,6 +171,17 @@ export function ExpensesPage() {
     .then((data) => setHand({ places: data.business_places || [], invested: (data.investments || []).some((i) => Number(i.value) > 0.004) }))
     .catch(() => setHand(null));
   useEffect(() => { void loadHand(); }, []);
+  const { taken, reload: loadTaken } = useMoneyToSpend();
+  // With a drawer for each part, only cash taken out into the paying part's own drawer can pay its cost.
+  const separate = viewer?.organization?.money_mode === "SEPARATE_CASH";
+  const takenFor = (unit) => taken.filter((row) => row.method !== "CASH" || !separate || row.unit === unit);
+  const newUnit = !sharing ? parts[0].key : expenseFor.for === "SHARED" ? expenseFor.payer : expenseFor.for;
+  // What the chosen "Paid from" sends: a place, or money taken out (paid from the place it was taken out into).
+  const paidFrom = (value) => {
+    const [method, id] = String(value || "CASH").split(":");
+    return method === "OUT" ? { spends: Number(id) } : { payment_method: method };
+  };
+  const placeOf = (value) => taken.find((row) => `OUT:${row.id}` === value)?.method || String(value || "CASH");
   const canTakeOut = Boolean(viewer?.permissions?.includes("accounting.add_investmentmovement"));
   // {amount, have, place, unit, method, values, kind}: a cost bigger than its place holds, waiting for the owner's choice.
   const [short, setShort] = useState(null);
@@ -187,7 +208,7 @@ export function ExpensesPage() {
     if (paid && !anyway) {
       const shared = sharing && expenseFor.for === "SHARED";
       const unit = !sharing ? values.business_unit || 'SHOP' : shared ? expenseFor.payer : expenseFor.for;
-      const gap = shortOf(String(values.payment_method || 'CASH'), unit, values.amount);
+      const gap = shortOf(placeOf(values.payment_method), unit, values.amount);
       if (gap) { setShort({ ...gap, kind: "new", form }); return; }
     }
     setShort(null);
@@ -197,35 +218,33 @@ export function ExpensesPage() {
       if (!category) category = await api('/api/v1/accounting/categories/', { method: 'POST', body: JSON.stringify({ name: values.category_name.trim() }) });
       const shared = sharing && expenseFor.for === "SHARED";
       const unit = !sharing ? values.business_unit || 'SHOP' : shared ? expenseFor.payer : expenseFor.for;
-      const [method, fund] = String(values.payment_method || 'CASH').split(':');
       await api('/api/v1/accounting/expenses/', { method: 'POST', body: JSON.stringify({ category: category.id, business_unit: unit,
-        payment_method: method, ...(fund ? { investment_id: Number(fund) } : {}), ...(paid ? paidAt(values) : {}),
+        ...paidFrom(paid ? values.payment_method : "CASH"), ...(paid ? paidAt(values) : {}),
         amount: values.amount, description: values.description, idempotency_key: key, paid,
         incurred_on: values.incurred_on || null, due_date: paid ? null : values.due_date || null,
         ...(shared ? { split: expenseFor.how, shares: expenseFor.how === "AMOUNTS" ? expenseFor.amounts : {} } : {}) }) });
-      setKey(crypto.randomUUID()); form.reset(); setPaid(true); setAmount(""); setExpenseFor(freshFor()); await Promise.all([load(), loadHand()]);
+      setKey(crypto.randomUUID()); form.reset(); setPaid(true); setAmount(""); setExpenseFor(freshFor()); await Promise.all([load(), loadHand(), loadTaken()]);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
   const act = async (event, anyway = false) => {
     event.preventDefault?.();
     const values = Object.fromEntries(new FormData(event.currentTarget));
     if (action.kind === "pay" && !anyway) {
-      const gap = shortOf(String(values.payment_method || 'CASH'), action.row.business_unit, values.amount);
+      const gap = shortOf(placeOf(values.payment_method), action.row.business_unit, values.amount);
       if (gap) { setShort({ ...gap, kind: "pay", form: event.currentTarget }); return; }
     }
     setShort(null);
     setBusy(true); setNotice(null);
     try {
       if (action.kind === "pay") {
-        const [method, fund] = String(values.payment_method || 'CASH').split(':');
-        await api(`/api/v1/accounting/expenses/${action.row.id}/pay/`, { method: 'POST', body: JSON.stringify({ amount: values.amount, payment_method: method,
-          ...(fund ? { investment_id: Number(fund) } : {}), ...paidAt(values), idempotency_key: action.key }) });
+        await api(`/api/v1/accounting/expenses/${action.row.id}/pay/`, { method: 'POST', body: JSON.stringify({ amount: values.amount, ...paidFrom(values.payment_method),
+          ...paidAt(values), idempotency_key: action.key }) });
         setNotice({ kind: "success", text: `Payment recorded for ${action.row.description}.` });
       } else {
         await api(`/api/v1/accounting/expenses/${action.row.id}/cancel/`, { method: 'POST', body: JSON.stringify({ reason: values.reason }) });
         setNotice({ kind: "success", text: `${action.row.description} was cancelled and no longer counts.` });
       }
-      setAction(null); await Promise.all([load(), loadHand()]);
+      setAction(null); await Promise.all([load(), loadHand(), loadTaken()]);
     } catch (err) { setNotice({ kind: "error", text: err.message }); } finally { setBusy(false); }
   };
   const owed = rows.filter(r => r.status === 'UNPAID' || r.status === 'PARTLY_PAID').reduce((sum, r) => sum + Number(r.outstanding), 0);
@@ -242,7 +261,7 @@ export function ExpensesPage() {
       <label><input type="radio" name="paid_choice" checked={paid} onChange={() => setPaid(true)} /> Yes, paid now</label>
       <label><input type="radio" name="paid_choice" checked={!paid} onChange={() => setPaid(false)} /> No, to be paid later</label>
     </fieldset>
-    {paid ? <><PaidFrom agency={agency} /><PaidAt /></>
+    {paid ? <><PaidFrom key={key} agency={agency} taken={takenFor(newUnit)} amount={amount} /><PaidAt /></>
       : <label>Due date (optional)<input name="due_date" type="date" /></label>}
     {short?.kind === "new" && <NotEnough short={short} canTakeOut={canTakeOut} invested={hand?.invested}
       onAnyway={() => void submit({ currentTarget: short.form }, true)} onClose={() => setShort(null)} />}
@@ -268,8 +287,9 @@ export function ExpensesPage() {
     {action && <form className="formCard" onSubmit={act}>
       <h3>{action.kind === "pay" ? `Pay: ${action.row.description}` : `Cancel: ${action.row.description}`}</h3>
       {action.kind === "pay" ? <>
-        <label>Amount<input name="amount" type="number" min="0.01" step="0.01" max={action.row.outstanding} defaultValue={action.row.outstanding} required /></label>
-        <PaidFrom agency={agency} /><PaidAt />
+        <label>Amount<input name="amount" type="number" min="0.01" step="0.01" max={action.row.outstanding} value={action.amount ?? action.row.outstanding}
+          onChange={(e) => setAction({ ...action, amount: e.target.value })} required /></label>
+        <PaidFrom key={action.key} agency={agency} taken={takenFor(action.row.business_unit)} amount={action.amount ?? action.row.outstanding} /><PaidAt />
       </> : <label>Why cancel it?<TextBox name="reason" required maxLength="200" placeholder="e.g. recorded twice" /></label>}
       {action.kind === "pay" && short?.kind === "pay" && <NotEnough short={short} canTakeOut={canTakeOut} invested={hand?.invested}
         onAnyway={() => void act({ currentTarget: short.form }, true)} onClose={() => setShort(null)} />}

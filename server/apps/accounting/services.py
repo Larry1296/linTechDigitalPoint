@@ -22,8 +22,9 @@ def check_date(date, account=None):
 
 
 @transaction.atomic
-def post(*, unit, method, amount, kind, reference, key, user=None, cogs=0, occurred_at=None, reason='', reversal_of=None, branch=None, journal=True):
-    """A cash-book entry (money in or out). ``journal=False`` when the caller posts the double entry itself."""
+def post(*, unit, method, amount, kind, reference, key, user=None, cogs=0, occurred_at=None, reason='', reversal_of=None, branch=None, journal=True, spends=None):
+    """A cash-book entry (money in or out). ``journal=False`` when the caller posts the double entry itself. ``spends``: the
+    money taken out of an investment that it is paid from (set_aside.py)."""
     lock_business()
     existing = CashEntry.objects.filter(source_key=key).first()
     if existing:
@@ -36,7 +37,7 @@ def post(*, unit, method, amount, kind, reference, key, user=None, cogs=0, occur
     occurred_at = occurred_at or timezone.now()
     check_date(timezone.localtime(occurred_at).date(), account)
     entry = CashEntry.objects.create(account=account, business_unit=unit, amount=amount, kind=kind, reference=reference,
-        source_key=key, created_by=user, branch=branch, cogs=cogs, occurred_at=occurred_at, reason=reason, reversal_of=reversal_of)
+        source_key=key, created_by=user, branch=branch, cogs=cogs, occurred_at=occurred_at, reason=reason, reversal_of=reversal_of, spends=spends)
     if journal:
         from .ledger import post_cash_entry
         post_cash_entry(entry)
@@ -64,7 +65,7 @@ def expense_outstanding(expense):
 
 @transaction.atomic
 def record_expense(*, user, category, unit, method, amount, description, key, paid=True, incurred_on=None, due_date=None, shares=None,
-                   source=None, investment_id=None, paid_at=None):
+                   source=None, investment_id=None, paid_at=None, spends=None):
     """An operating expense in the period it relates to (``incurred_on``), paid now or owed.
 
     The cost is always booked as Dr expense category / Cr accrued expenses on the incurred date;
@@ -76,7 +77,8 @@ def record_expense(*, user, category, unit, method, amount, description, key, pa
 
     Paid now, the money leaves ``method`` (the drawer, till or bank) at ``paid_at`` (now when not given), or comes from
     ``source`` instead: the M-Pesa agency's float or cash, or an investment account (``investment_id``), the business's
-    or the owner's own; see paid_from.py.
+    or the owner's own; see paid_from.py. ``spends``: the id of money taken out of an investment that pays it, from the
+    place it was taken out into; see set_aside.py.
     """
     from .ledger import expense_account, paired, post_journal, resolve_branch
     lock_business()
@@ -101,12 +103,16 @@ def record_expense(*, user, category, unit, method, amount, description, key, pa
     branch = resolve_branch()
     entry = None
     paid_at = when_paid(paid_at)
+    out = None
+    if paid and spends:
+        from .set_aside import chosen
+        source, (out, method) = None, chosen(spends, unit)
     if paid and source:
         from .paid_from import check
         check(source, investment_id, user)
     if paid:
         entry = post(unit=unit, method='OTHER' if source else method, amount=-amount, kind='EXPENSE', reference=description[:160],
-                     key=f'expense:{key}', user=user, reason=description, branch=branch, journal=False, occurred_at=paid_at)
+                     key=f'expense:{key}', user=user, reason=description, branch=branch, journal=False, occurred_at=paid_at, spends=out)
     expense = Expense.objects.create(category=category, business_unit=unit, unit_shares=shares, description=description, created_by=user,
                                      entry=entry, amount=amount, incurred_on=incurred_on, due_date=due_date, branch=branch, idempotency_key=key)
     post_journal(key=f'expense:{expense.pk}', description=f'{category.name}: {description}'[:240], branch=branch, date=incurred_on,
@@ -141,7 +147,7 @@ def _post_expense_payment(expense, entry, user):
 
 
 @transaction.atomic
-def pay_expense(*, expense, amount, method, key, user, source=None, investment_id=None, paid_at=None):
+def pay_expense(*, expense, amount, method, key, user, source=None, investment_id=None, paid_at=None, spends=None):
     """Pays an owed expense (or part of it). This settles a liability; it is not a second expense. The money leaves
     ``method`` at ``paid_at``, or comes from ``source`` as record_expense() says."""
     lock_business()
@@ -154,11 +160,15 @@ def pay_expense(*, expense, amount, method, key, user, source=None, investment_i
     if amount > expense_outstanding(expense):
         raise ValidationError('Payment exceeds what is still owed for this expense.')
     paid_at = when_paid(paid_at)
+    out = None
+    if spends:
+        from .set_aside import chosen
+        source, (out, method) = None, chosen(spends, expense.business_unit)
     if source:
         from .paid_from import check
         check(source, investment_id, user)
     entry = post(unit=expense.business_unit, method='OTHER' if source else method, amount=-amount, kind='EXPENSE', reference=f'Paid: {expense.description}'[:160],
-                 key=f'expense-payment:{key}', user=user, branch=expense.branch, journal=False, occurred_at=paid_at)
+                 key=f'expense-payment:{key}', user=user, branch=expense.branch, journal=False, occurred_at=paid_at, spends=out)
     _post_expense_payment(expense, entry, user)
     if source:
         from .paid_from import take
@@ -288,8 +298,9 @@ def purchase_outstanding(purchase):
 
 
 @transaction.atomic
-def pay_purchase(*, purchase, amount, method, key, user, reference='', occurred_at=None):
-    """Settles what is owed to a supplier. It is not an expense and does not touch inventory."""
+def pay_purchase(*, purchase, amount, method, key, user, reference='', occurred_at=None, spends=None):
+    """Settles what is owed to a supplier. It is not an expense and does not touch inventory. ``spends``: the id of money
+    taken out of an investment that pays it, from the place it was taken out into (set_aside.py)."""
     from .models import PurchasePayment
     lock_business()
     amount = Decimal(str(amount)).quantize(Decimal('0.01'))
@@ -297,12 +308,16 @@ def pay_purchase(*, purchase, amount, method, key, user, reference='', occurred_
         raise ValidationError('Enter a payment above zero.')
     existing = CashEntry.objects.filter(source_key=f'purchase:{key}').first()
     if existing:
-        if existing.amount != -amount or existing.account.payment_method != method or not PurchasePayment.objects.filter(purchase=purchase, entry=existing).exists():
+        if existing.amount != -amount or (not spends and existing.account.payment_method != method) or not PurchasePayment.objects.filter(purchase=purchase, entry=existing).exists():
             raise ValidationError('Payment key already used.')
         return existing
     if amount > purchase_outstanding(purchase):
         raise ValidationError('Payment exceeds what is still owed to the supplier for this receipt.')
-    entry = post(unit=purchase.business_unit, method=method, amount=-amount, kind='PURCHASE',
+    out = None
+    if spends:
+        from .set_aside import chosen
+        out, method = chosen(spends, purchase.business_unit)
+    entry = post(unit=purchase.business_unit, method=method, amount=-amount, kind='PURCHASE', spends=out,
                  reference=(reference or purchase.receipt.receipt_number)[:160], key=f'purchase:{key}', user=user,
                  branch=purchase.receipt.branch, occurred_at=occurred_at)
     PurchasePayment.objects.create(purchase=purchase, entry=entry, created_by=user)

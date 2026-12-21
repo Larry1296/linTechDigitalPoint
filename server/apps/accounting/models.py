@@ -72,6 +72,8 @@ class CashEntry(PostedRecord):
     source_key = models.CharField(max_length=180)
     reason = models.TextField(blank=True)
     reversal_of = models.OneToOneField('self', null=True, blank=True, related_name='reversal', on_delete=models.PROTECT)
+    # The money taken out of an investment that this payment was made from, when it was chosen (see set_aside.py).
+    spends = models.ForeignKey('InvestmentMovement', null=True, blank=True, related_name='spent_by', on_delete=models.PROTECT)
     class Meta:
         ordering = ['-occurred_at', '-pk']
         permissions = [('view_profit', 'Can view buying costs and profit'), ('reverse_cashentry', 'Can reverse financial entries')]

@@ -20,3 +20,6 @@ Yes. Access to cost and profit information follows each staff member's role, so 
 
 ## How does {platform} calculate profit?
 Sales are matched with the actual cost of the stock sold (oldest stock first), then operating expenses are subtracted. Stock without a buying price is flagged as uncosted, because its profit cannot be known until you enter the cost.
+
+## I took money out of an investment. How do I spend it?
+Money taken out into the till, drawer or bank waits there as **Taken out to spend**. It is not counted as "not invested yet", and Invest what was sold leaves it alone. When you record an expense or pay a supplier, **Paid from** offers it first; it goes down by itself as you spend. To put some back, use **Add money** on the Investments page.

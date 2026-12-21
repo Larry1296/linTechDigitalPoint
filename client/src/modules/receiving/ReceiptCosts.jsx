@@ -3,10 +3,11 @@ import { api } from "../../core/api/client";
 import { useAuth } from "../../core/auth/AuthContext";
 import { businessCurrency } from "../../core/organization/presentation";
 import { label } from "../../core/ui/labels";
+import { takenLeaves, takenWords, useMoneyToSpend } from "../investments/moneyToSpend";
 import { TextBox } from "../../components/forms/TextBox";
 
 export const NEW_RECEIPT_COSTS = { document_status: "SUPPLIER_DOCUMENT", landed_costs: [], payment_method: "", payment_amount: "",
-  investment_id: "", investment_name: "" };
+  investment_id: "", investment_name: "", spends: "" };
 const money = (value) => `${businessCurrency()} ${Number(value || 0).toLocaleString()}`;
 const PAID_BY = [["SUPPLIER_INVOICE", "On the supplier's invoice"], ["CASH", "Paid now in cash"], ["MPESA", "Paid now by M-Pesa"], ["BANK", "Paid now by bank"]];
 
@@ -23,17 +24,19 @@ export function receiptCostsProblem(details) {
 }
 
 export function receiptCostsPayload(details) {
-  const { payment_method, payment_amount, investment_id, ...rest } = details;
+  const { payment_method, payment_amount, investment_id, spends, ...rest } = details;
   delete rest.investment_name;  // shown in the review only
   if (!payment_method || Number(payment_amount) <= 0) return rest;
   const fromInvestment = payment_method === "INVESTMENT" ? { investment_id: Number(investment_id) } : {};
-  return { ...rest, payment: { method: payment_method, amount: payment_amount, ...fromInvestment } };
+  const takenOut = payment_method === "TAKEN_OUT" ? { spends: Number(spends) } : {};
+  return { ...rest, payment: { method: payment_method, amount: payment_amount, ...fromInvestment, ...takenOut } };
 }
 
 export function paymentSummary(details) {
   if (!details.payment_method) return "Owed to the supplier";
   if (details.payment_method === "INVESTMENT")
     return `${details.payment_amount} paid now from ${details.investment_name || "your investment"} (your own money, not the business's)`;
+  if (details.payment_method === "TAKEN_OUT") return `${details.payment_amount} paid now from money taken out of an investment`;
   if (details.payment_method === "OWNER") return `${details.payment_amount} paid now from your own pocket (money you put into the business)`;
   return `${details.payment_amount} paid now (${label(details.payment_method)})`;
 }
@@ -76,6 +79,8 @@ export function ReceiptDocumentFields({ details, onChange }) {
 export function ReceiptCostFields({ details, onChange, goodsTotal }) {
   const set = (changes) => onChange({ ...details, ...changes });
   const { investments, locked: investmentsLocked } = usePayableInvestments();
+  const { taken } = useMoneyToSpend();
+  const out = details.payment_method === "TAKEN_OUT" ? taken.find((row) => String(row.id) === String(details.spends)) : null;
   const investment = investments.find((i) => String(i.id) === String(details.investment_id));
   const chooseInvestment = (id) => set({ investment_id: id, investment_name: investments.find((i) => String(i.id) === String(id))?.name || "" });
   const costs = details.landed_costs || [];
@@ -94,13 +99,14 @@ export function ReceiptCostFields({ details, onChange, goodsTotal }) {
     </div>)}
     <button type="button" className="secondary" onClick={() => set({ landed_costs: [...costs, { description: "", amount: "", paid_by: "CASH" }] })}>Add a delivery cost</button>
     <label>Paid the supplier now?
-      <select value={details.payment_method} onChange={(e) => {
-        const method = e.target.value;
+      <select value={details.payment_method === "TAKEN_OUT" ? `TAKEN_OUT:${details.spends}` : details.payment_method} onChange={(e) => {
+        const [method, spends = ""] = e.target.value.split(":");
         const only = method === "INVESTMENT" && !details.investment_id && investments.length === 1 ? investments[0] : null;
-        set({ payment_method: method, payment_amount: method && !details.payment_amount ? String(goodsTotal || "") : details.payment_amount,
+        set({ payment_method: method, spends, payment_amount: method && !details.payment_amount ? String(goodsTotal || "") : details.payment_amount,
           ...(only ? { investment_id: String(only.id), investment_name: only.name } : {}) });
       }}>
         <option value="">No — owe the supplier (pay later)</option>
+        {taken.map((row) => <option key={row.id} value={`TAKEN_OUT:${row.id}`}>Yes, from the {takenWords(row)}</option>)}
         <option value="CASH">Yes, in cash</option>
         <option value="MPESA">Yes, by M-Pesa</option>
         <option value="BANK">Yes, by bank</option>
@@ -108,6 +114,7 @@ export function ReceiptCostFields({ details, onChange, goodsTotal }) {
         {investments.length > 0 && <option value="INVESTMENT">Yes, from my investment (MMF)</option>}
       </select>
     </label>
+    {out && <p className="muted">{takenLeaves(out, details.payment_amount)}</p>}
     {investmentsLocked && <small>To pay from an investment, open <a href="/admin/investments" target="_blank" rel="noreferrer">Investments</a> with
       its PIN first, then come back.</small>}
     {details.payment_method === "INVESTMENT" && <div className="receiptInvestment">
