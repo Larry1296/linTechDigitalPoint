@@ -438,44 +438,110 @@ def for_month(start, end):
     return summary(rows, results)
 
 
+def _true_readings(readings, payouts=()):
+    """``readings`` [(moment, balance)] without the misread ones: one higher, or lower, than the reading before it that
+    the next reading does not bear out (back between or above them). A fall in a new month, or with a payout recorded in between, is Safaricom paying out."""
+    month = lambda moment: timezone.localtime(moment).date().replace(day=1)
+    kept = []
+    for i, (moment, balance) in enumerate(readings):
+        if kept and i + 1 < len(readings):
+            before, after = kept[-1], readings[i + 1][1]
+            too_high = balance > after >= before[1] and not any(moment < paid <= readings[i + 1][0] for paid in payouts)
+            too_low = balance < before[1] <= after and month(before[0]) == month(moment)
+            if too_high or too_low:
+                continue
+        kept.append((moment, balance))
+    return kept
+
+
+def line_total(learned, start, end, until=None):
+    """Commission the agent line earned from day ``start`` to day ``end`` (both included), as known at ``until``.
+
+    The balance on the line is the truth: between two readings the line earned exactly what the balance rose, whether
+    or not every transaction was entered in the app. So each transaction counts at what it earned, and whatever else the
+    balance rose (``beyond``, dated at the reading that showed it) is added; it is negative when the transactions say
+    more than the line does. A transaction not worked out is inside that rise. Only where no reading tells (since the
+    last one, or when Safaricom paid out in between) do the transactions stand alone, one not worked out counting at the
+    average. The first reading after last month's commission was paid out is what this month has earned so far.
+    {"total", "beyond", "parts": {source: [amount, count]}, "rows", "began"}."""
+    from .commission_check import _payouts
+    outlets, measured, rates = learned
+    results = earned(outlets, measured, rates)
+    payouts = _payouts()
+    day = lambda moment: timezone.localtime(moment).date()
+    inside = lambda moment: start <= day(moment) <= end
+    parts = {"measured": [Decimal("0"), 0], "learned": [Decimal("0"), 0], "unknown": [Decimal("0"), 0]}
+    beyond, rows_in, days = Decimal("0"), [], []
+    for outlet_id, rows in outlets.items():
+        rows = [r for r in rows if day(r.done_at) <= end and (until is None or r.done_at <= until)]
+        kept = set(_true_readings([(r.done_at, r.commission_balance) for r in rows if r.commission_balance is not None],
+                                  payouts.get(outlet_id, [])))
+        last, between = None, []
+        for row in rows:
+            if row.standing:
+                between.append(row)
+                if inside(row.done_at):
+                    rows_in.append(row)
+                    days.append(day(row.done_at))
+                    value, source = results.get(row.pk, (None, None))
+                    if value is not None:
+                        parts[source][0] += value
+                        parts[source][1] += 1
+            if row.commission_balance is None or (row.done_at, row.commission_balance) not in kept:
+                continue
+            reading, explained = (row.done_at, row.commission_balance), False
+            if last is not None:
+                rise = reading[1] - last[1]
+                paid = any(last[0] < moment <= reading[0] for moment in payouts.get(outlet_id, []))
+                month = day(reading[0]).replace(day=1)
+                counted, extra = between, None
+                if rise >= 0 and not paid:
+                    extra = rise
+                elif rise < 0 and day(last[0]) < month:
+                    counted, extra = [r for r in between if day(r.done_at) >= month], reading[1]
+                if extra is not None:
+                    explained = True
+                    extra -= sum((results.get(r.pk, (None, None))[0] or Decimal("0") for r in counted), Decimal("0"))
+                    if extra and inside(reading[0]):
+                        beyond += extra
+                        days.append(day(reading[0]))
+                    between = [r for r in between if r not in counted]
+            parts["unknown"][1] += sum(1 for r in between if inside(r.done_at) and results.get(r.pk, (None, None))[0] is None)
+            last, between = reading, []
+        parts["unknown"][1] += sum(1 for r in between if inside(r.done_at) and results.get(r.pk, (None, None))[0] is None)
+    known = parts["measured"][1] + parts["learned"][1]
+    worked = parts["measured"][0] + parts["learned"][0]
+    parts["unknown"][0] = worked / known * parts["unknown"][1] if known else Decimal("0")
+    return {"total": max(Decimal("0"), worked + parts["unknown"][0] + beyond), "beyond": beyond, "parts": parts,
+            "rows": rows_in, "began": min(days, default=None)}
+
+
 def forecast(as_of=None, learned=None):
     """The commission the month of ``as_of`` (now if not given) should bring, as it stood at that moment.
 
-    So far: what the month's transactions earned up to then, measured or learned; any not worked out yet count at the
-    average commission of those that were. Then the rest of the month at the same pace: the daily rate since the
-    month's first transaction, times the days left until the month closes.
+    So far: what the line earned up to then, following the balance read off it (see line_total), so work not entered in
+    the app counts too. Then the rest of the month at the same pace: the daily rate since the month's first day of work,
+    times the working days left until the month closes. ``beyond`` is the part the transactions entered do not explain.
     """
     import calendar
     as_of = as_of or timezone.now()
     today = timezone.localtime(as_of).date()
     first = today.replace(day=1)
     last = today.replace(day=calendar.monthrange(today.year, today.month)[1])
-    outlets, measured, rates = learned or learn()
-    results = earned(outlets, measured, rates)
-    rows = [r for rows in outlets.values() for r in rows if r.standing and first <= timezone.localtime(r.done_at).date() <= today and r.done_at <= as_of]
-    totals = summary(rows, results)
-    worked_out = totals["measured"] + totals["learned"]
-    average = totals["earned"] / worked_out if worked_out else Decimal("0")
-    so_far = totals["earned"] + average * totals["unknown"]
-    began = min((timezone.localtime(r.done_at).date() for r in rows), default=today)
+    line = line_total(learned or learn(), first, today, until=as_of)
+    so_far, began = line["total"], line["began"] or today
     working = lambda start, end: sum(1 for n in range((end - start).days + 1) if (start + timedelta(days=n)).weekday() != SUNDAY)
     daily = so_far / max(1, working(began, today))
     days_left = working(today + timedelta(days=1), last) if today < last else 0
     cents = lambda value: value.quantize(Decimal("0.01"))
     return {"month": first, "label": first.strftime("%B %Y"), "as_of": as_of, "so_far": cents(so_far), "daily": cents(daily),
-            "days_left": days_left, "forecast": cents(so_far + daily * days_left), "transactions": len(rows), "unknown": totals["unknown"]}
+            "days_left": days_left, "forecast": cents(so_far + daily * days_left), "transactions": len(line["rows"]),
+            "unknown": line["parts"]["unknown"][1], "beyond": cents(line["beyond"])}
 
 
 def worked_out(start, end, learned=None):
-    """Commission earned from day ``start`` to day ``end`` (both included), as the app works it out: measured or
-    learned, and any transaction not worked out yet at the average of those that were."""
-    outlets, measured, rates = learned or learn()
-    results = earned(outlets, measured, rates)
-    rows = [r for rows in outlets.values() for r in rows if r.standing and start <= timezone.localtime(r.done_at).date() <= end]
-    totals = summary(rows, results)
-    known = totals["measured"] + totals["learned"]
-    average = totals["earned"] / known if known else Decimal("0")
-    return (totals["earned"] + average * totals["unknown"]).quantize(Decimal("0.01"))
+    """Commission earned from day ``start`` to day ``end`` (both included), following the balance on the line."""
+    return line_total(learned or learn(), start, end)["total"].quantize(Decimal("0.01"))
 
 
 def unpaid(start, end):

@@ -403,10 +403,9 @@ def test_once_paid_the_difference_is_explained_and_says_what_to_do(agency):
     assert _record(client, outlet, today.replace(day=1), "72", "", "CASH", key="paid", paid_on=str(today)).status_code == 201
     row = client.get("/api/v1/mpesa/commission/").json()["estimates"][0]
     found = row["check"]
-    assert (D(str(found["worked_out"])), D(str(found["paid"])), D(str(found["difference"]))) == (D("36"), D("72"), D("36"))
+    assert (D(str(found["worked_out"])), D(str(found["paid"])), D(str(found["difference"]))) == (D("72"), D("72"), D("0"))
     assert (found["measured"]["count"], found["learned"]["count"], found["guessed"]["count"]) == (2, 1, 0)
-    reasons = {reason["key"]: reason for reason in found["reasons"]}
-    assert D(str(reasons["not_entered"]["amount"])) == D("36")
+    assert found["same"] is True and D(str(found["beyond"])) == D("36")  # the balance showed work not entered: counted
     assert any("Enter every deposit" in line for line in found["advice"])
 
 

@@ -200,12 +200,14 @@ function PaidCheck({ label, check }) {
   const parts = [["measured from a reading", check.measured], ["from rates learned before", check.learned], ["guessed at the average", check.guessed]]
     .filter(([, part]) => part.count > 0);
   const gap = Number(check.difference);
+  const beyond = Number(check.beyond || 0);
   return (
     <details className="commissionCheck" open={!check.same}>
       <summary><b>{label}: {check.same ? "matched what Safaricom paid" : `Safaricom paid ${gap > 0 ? "more" : "less"} by ${money(Math.abs(gap))}`}</b></summary>
       <p className="muted">The app worked out {money(check.worked_out)}: {parts.length
         ? parts.map(([words, part]) => `${money(part.amount)} ${words} (${part.count} ${part.count === 1 ? "transaction" : "transactions"})`).join(", ")
-        : "no transactions recorded"}. Safaricom paid {money(check.paid)}.</p>
+        : "no transactions recorded"}{beyond >= 0.5 ? `, and ${money(beyond)} more that the commission balance rose, most often transactions done on the line but not entered here`
+          : beyond <= -0.5 ? `, less ${money(-beyond)} that the commission balance did not rise` : ""}. Safaricom paid {money(check.paid)}.</p>
       {check.reasons.length > 0 && <><h3>Why they may differ</h3>
         <ul>{check.reasons.map((reason) => <li key={reason.key}>{reason.text}</li>)}</ul></>}
       <h3>{check.same ? "Keep it this way" : "To make the next months closer"}</h3>
@@ -243,6 +245,8 @@ function Learned({ estimates, learned, forecast, rates }) {
       {forecast && <p className="commissionForecast"><b>{forecast.label}: expected {money(forecast.forecast)}</b>{" "}
         <span className="muted">{money(forecast.so_far)} so far, about {money(forecast.daily)} a working day, {forecast.days_left} working {forecast.days_left === 1 ? "day" : "days"} until
         the month closes (Sundays closed). Worked out again after every transaction.</span>
+        {Number(forecast.beyond) >= 0.5 && <span className="muted"> {money(forecast.beyond)} of it comes from the commission balance alone: the
+          transactions entered here do not explain it, most often because some done on the line were not entered.</span>}
         {forecast.expected_paid != null && <span className="muted"> Safaricom has paid about {Math.round(Number(forecast.payout_share) * 100)}% of
           the app's figure in recent months, so expect about <b>{money(forecast.expected_paid)}</b> to be paid.</span>}</p>}
       <p className="muted">After each deposit, withdrawal or airtime sale, enter the commission balance on the agent line. The rise is what that

@@ -338,6 +338,56 @@ def test_the_month_forecast_runs_the_pace_so_far_to_the_month_end(shift):
         assert result["daily"] == Decimal("60.00") and result["forecast"] == Decimal("60.00") * (1 + days_left)
 
 
+def line(*steps, payouts=()):
+    """line_total over ``steps``: (day of 2026 as "mm-dd hh", balance read or None, known commission or "?" or None)."""
+    from datetime import date, datetime
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from django.utils import timezone
+    from apps.mpesa import commission_learning as learning
+    at = lambda text: timezone.make_aware(datetime.strptime(f"2026-{text}", "%Y-%m-%d %H"))
+    rows, results = [], {}
+    for n, (moment, balance, value) in enumerate(steps, 1):
+        rows.append(SimpleNamespace(pk=n, done_at=at(moment), commission_balance=D(balance), standing=value is not None))
+        if value is not None:
+            results[n] = (None, None) if value == "?" else (Decimal(value), "learned")
+    with patch.object(learning, "earned", return_value=results), \
+            patch("apps.mpesa.commission_check._payouts", return_value={1: [at(p) for p in payouts]}):
+        return learning.line_total(({1: rows}, {}, None), date(2026, 12, 1), date(2026, 12, 31))
+
+
+def D(value):
+    return None if value is None else Decimal(value)
+
+
+def test_the_month_follows_the_balance_when_work_was_not_entered():
+    # Overnight the balance rose 100 with nothing entered; an amount not worked out is inside the rise around it.
+    found = line(("12-02 08", "50", None), ("12-02 10", None, "10"), ("12-02 20", "60", None), ("12-03 08", "160", None),
+                 ("12-03 09", None, "?"), ("12-03 12", "190", None), ("12-03 15", None, "10"))
+    assert (found["total"], found["beyond"], found["parts"]["unknown"][1]) == (Decimal("150"), Decimal("130"), 0)
+
+
+def test_the_first_reading_after_last_months_payout_is_this_month_so_far():
+    found = line(("11-30 20", "2700", None), ("12-01 09", None, "60"), ("12-01 13", "47", None), ("12-02 08", "150", None))
+    assert found["total"] == Decimal("150")
+
+
+def test_a_payout_in_the_month_never_takes_commission_off():
+    found = line(("12-02 08", "0", None), ("12-05 08", "500", None), ("12-06 09", None, "10"), ("12-06 10", "10", None), ("12-07 08", "40", None),
+                 payouts=["12-06 08"])
+    assert found["total"] == Decimal("540")
+    found = line(("12-02 08", "100", None), ("12-05 08", "500", None), ("12-06 09", None, "10"), ("12-06 10", "10", None), ("12-07 08", "40", None))
+    assert found["total"] == Decimal("440")  # not recorded, but the balance fell below where it was: paid out all the same
+    found = line(("12-02 08", "0", None), ("12-06 09", None, "10"), ("12-06 10", "4", None), payouts=["12-06 08"])
+    assert found["total"] == Decimal("10")  # recorded as paid: the rise says nothing, the transactions do
+
+
+@pytest.mark.parametrize("misread", ["1900", "19"])
+def test_one_misread_balance_does_not_move_the_month(misread):
+    found = line(("12-02 08", "100", None), ("12-03 08", "190", None), ("12-04 08", misread, None), ("12-05 08", "200", None))
+    assert found["total"] == Decimal("100")
+
+
 def test_sundays_count_neither_in_the_pace_nor_in_the_days_left(shift):
     import calendar
     from datetime import date, datetime, time, timedelta

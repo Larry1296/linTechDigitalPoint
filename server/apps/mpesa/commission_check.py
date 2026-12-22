@@ -1,11 +1,10 @@
 """Once Safaricom has paid a month's commission: what the app worked out for that month set against what was paid, the
 likely reasons for any difference, and what to do so the next months come out closer.
 
-The app's figure for a month has three parts: commission measured from a reading straight after a transaction (exact),
-commission learned for amounts it has seen before (right unless Safaricom changed its rates), and transactions it could
-not work out, counted at the month's average (a guess). The reasons look at each part and at the readings themselves:
-a reading taken apart from a transaction (when a shift opened, or during it) that does not match what the app expected
-shows commission the transactions in the app do not explain, most often transactions done on the line but not entered.
+The app's figure for a month follows the balance on the line (commission_learning.line_total): commission measured from a
+reading straight after a transaction (exact), commission learned for amounts it has seen before (right unless Safaricom
+changed its rates), whatever else the balance rose (``beyond``: most often transactions done on the line but not
+entered), and transactions no reading covers that could not be worked out, at the month's average (a guess).
 Nothing here changes the books; it only explains.
 
 When Safaricom has paid the same share of the app's figure for a few months in a row (say about 90%, after a tax), the
@@ -16,7 +15,7 @@ from decimal import Decimal
 
 from django.utils import timezone
 
-from .commission_learning import LABELS, earned, learn
+from .commission_learning import LABELS, earned, learn, line_total
 
 ZERO = Decimal("0")
 CLOSE = Decimal("0.5")  # under half a shilling is the same
@@ -104,16 +103,11 @@ def check(month, paid, learned=None):
     last = following - timedelta(days=1)
     rows = [r for rows in outlets.values() for r in rows if not getattr(r, "start", False) and month <= _day(r) <= last]
     standing = [r for r in rows if r.standing]
-    parts = {"measured": [ZERO, 0], "learned": [ZERO, 0], "unknown": [ZERO, 0]}
-    for row in standing:
-        value, source = results.get(row.pk, (None, None))
-        part = parts[source or "unknown"]
-        part[0] += value or ZERO
-        part[1] += 1
+    line = line_total((outlets, measured, rates), month, last)
+    parts = line["parts"]
     known = parts["measured"][1] + parts["learned"][1]
     average = (parts["measured"][0] + parts["learned"][0]) / known if known else ZERO
-    guessed = average * parts["unknown"][1]
-    worked = _cents(parts["measured"][0] + parts["learned"][0] + guessed)
+    guessed, worked = parts["unknown"][0], _cents(line["total"])
     paid = Decimal(str(paid))
     difference = paid - worked
     more, less, gaps = _readings_gap(outlets, results, month, last, _payouts())
@@ -123,11 +117,7 @@ def check(month, paid, learned=None):
     reasons, advice = [], []
     same = abs(difference) < CLOSE
 
-    if more >= CLOSE:
-        reasons.append({"key": "not_entered", "amount": _cents(more),
-                        "text": f"The commission balance rose {more:,.2f} more than the transactions in the app explain ({gaps} "
-                                f"{'reading' if gaps == 1 else 'readings'}). Most often that is deposits, withdrawals or airtime done on the "
-                                "line but not entered in the app, so the app's figure is low by about that much."})
+    if more >= CLOSE:  # already in the figure (the balance showed it), so not a reason for a difference
         advice.append("Enter every deposit, withdrawal and airtime sale done on the agent line, including any done before the shift was "
                       "opened in the app or after it was closed.")
     if less >= CLOSE:
@@ -176,7 +166,7 @@ def check(month, paid, learned=None):
             "measured": {"amount": _cents(parts["measured"][0]), "count": parts["measured"][1]},
             "learned": {"amount": _cents(parts["learned"][0]), "count": parts["learned"][1]},
             "guessed": {"amount": _cents(guessed), "count": parts["unknown"][1]},
-            "reversed": reversed_count, "reasons": reasons, "advice": list(dict.fromkeys(advice))}
+            "beyond": _cents(line["beyond"]), "reversed": reversed_count, "reasons": reasons, "advice": list(dict.fromkeys(advice))}
 
 
 def payout_share(rows):
