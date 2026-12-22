@@ -7,6 +7,10 @@ Schedule: contributions fall on the start date and then every day, week or month
 starting on the 31st falls on the last day of shorter months). A round is `periods_per_round` contributions;
 in a rotating chama one member receives the money at the end of each round, in turn order.
 
+Pauses: while a chama is paused no contribution falls, so nothing is owed or fined and every later contribution and turn
+moves forward. A contribution keeps its place in the order (the 12th stays the 12th), so one paid ahead counts for the
+first contribution after the pause. Those owed from before the pause stay owed.
+
 Fines: once a contribution's deadline (period date + grace days, or the date the member promised in an excuse)
 has passed, the fine rule is applied to it exactly once: if what was paid on or before the deadline is short, the
 chama's fine at that moment is charged. Contributions entered for days before the chama was set up here, or before
@@ -14,7 +18,7 @@ a member was added, are never fined, because nobody could have paid them through
 """
 import calendar
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -51,7 +55,8 @@ def _log(action, obj, user, **after):
 
 # --- Schedule ---------------------------------------------------------------------------------------------------
 
-def period_date(chama, index):
+def _calendar_date(chama, index):
+    """The date of a contribution as if the chama was never paused."""
     start = chama.start_date
     if chama.frequency == "DAILY":
         return start + timedelta(days=index)
@@ -62,8 +67,7 @@ def period_date(chama, index):
     return start.replace(year=year, month=month, day=min(start.day, calendar.monthrange(year, month)[1]))
 
 
-def period_index(chama, day):
-    """The latest contribution on or before `day` (0 is the first), or -1 before the first."""
+def _calendar_index(chama, day):
     start = chama.start_date
     if day < start:
         return -1
@@ -72,7 +76,38 @@ def period_index(chama, day):
     if chama.frequency == "WEEKLY":
         return (day - start).days // 7
     months = (day.year - start.year) * 12 + day.month - start.month
-    return months if period_date(chama, months) <= day else months - 1
+    return months if _calendar_date(chama, months) <= day else months - 1
+
+
+def _breaks(chama):
+    """[(first, last)] of the calendar's contributions that fall in a pause, oldest first."""
+    rows = []
+    for pause in chama.pauses or []:
+        first = _calendar_index(chama, date.fromisoformat(pause["from"]) - timedelta(days=1)) + 1
+        last = _calendar_index(chama, date.fromisoformat(pause["until"]) - timedelta(days=1))
+        if last >= first:
+            rows.append((first, last))
+    return rows
+
+
+def period_date(chama, index):
+    for first, last in _breaks(chama):
+        if index >= first:
+            index += last - first + 1
+    return _calendar_date(chama, index)
+
+
+def period_index(chama, day):
+    """The latest contribution on or before `day` (0 is the first), or -1 before the first. Those in a pause are not counted."""
+    index = _calendar_index(chama, day)
+    return index - sum(min(index, last) - first + 1 for first, last in _breaks(chama) if first <= index)
+
+
+def paused(chama, today=None):
+    """The pause the chama is in now, or None."""
+    today = today or timezone.localdate()
+    last = chama.pauses[-1] if chama.pauses else None
+    return last if last and (last["open"] or today < date.fromisoformat(last["until"])) else None
 
 
 def is_period_date(chama, day):
@@ -144,6 +179,21 @@ def _paid_by_deadline(due):
                                           payment__paid_on__lte=due.pay_by).aggregate(v=_sum("amount"))["v"]
 
 
+def _set_pauses(chama, pauses, since):
+    """Save the pauses, and move the contributions already recorded from ``since`` on (paid ahead, or excused) to the
+    dates their places in the order now have."""
+    moving = [(due, period_index(chama, due.period_date)) for due in ChamaDue.objects.filter(chama=chama, period_date__gte=since)]
+    chama.pauses = pauses
+    Chama.objects.filter(pk=chama.pk).update(pauses=pauses)
+    moves = [(due, period_date(chama, index) - due.period_date) for due, index in moving]
+    # One contribution per member and date: those moving later go last first, those moving earlier first first.
+    later = sorted((m for m in moves if m[1] > timedelta(0)), key=lambda m: m[0].period_date, reverse=True)
+    earlier = sorted((m for m in moves if m[1] < timedelta(0)), key=lambda m: m[0].period_date)
+    for due, by in [*later, *earlier]:
+        ChamaDue.objects.filter(pk=due.pk).update(period_date=due.period_date + by, deadline=due.deadline + by,
+                                                  excused_until=due.excused_until + by if due.excused_until else None)
+
+
 def _apply_fines(chama, today):
     late = Q(excused_until__isnull=True, deadline__lt=today) | Q(excused_until__lt=today)
     for due in ChamaDue.objects.filter(chama=chama, fine_checked=False).filter(late):
@@ -158,6 +208,12 @@ def sync(chama, today=None):
     """Bring the chama up to today: contributions owed so far, and fines for deadlines that have passed."""
     today = today or timezone.localdate()
     chama = Chama.objects.select_for_update().get(pk=chama.pk)
+    if chama.pauses and chama.pauses[-1]["open"]:  # still paused: what is paid ahead stays ahead
+        pause = chama.pauses[-1]
+        since = date.fromisoformat(pause["from"])
+        until = str(max(since, today + timedelta(days=1)))
+        if until > pause["until"]:
+            _set_pauses(chama, [*chama.pauses[:-1], {**pause, "until": until}], since)
     if chama.dues_through is None or chama.dues_through < today:
         _create_dues(chama, list(chama.members.all()), chama.dues_through, today, fines=True)
         Chama.objects.filter(pk=chama.pk).update(dues_through=today)
@@ -306,6 +362,9 @@ def update_rules(*, chama, user, data):
         if field in values and values[field] != getattr(chama, field) and started:
             raise ValidationError("How often members contribute and the first contribution date cannot change once contributions "
                                   "have started, because past contributions depend on them. Start a new chama for a new schedule.")
+        if field in values and values[field] != getattr(chama, field) and chama.pauses:
+            raise ValidationError("How often members contribute and the first contribution date cannot change after the chama "
+                                  "has been paused. Start a new chama for a new schedule.")
     paid_out = chama.payouts.filter(reversed_at__isnull=True).exists()
     for field in ("payout_mode", "periods_per_round"):
         if field in values and values[field] != getattr(chama, field) and paid_out:
@@ -321,6 +380,99 @@ def update_rules(*, chama, user, data):
     AuditLog.objects.create(action="CHAMA_RULES_CHANGED", object_type="Chama", object_id=str(chama.pk), user=user,
                             before=before, after={field: str(value) for field, value in values.items()})
     return chama
+
+
+# --- Pausing, starting again and deleting --------------------------------------------------------------------------
+
+def earliest_pause(chama, today=None):
+    """The first day a pause can start: after the last contribution a member paid, the last turn given out and any
+    earlier pause. Members may have stopped some time before the pause is recorded."""
+    today = today or timezone.localdate()
+    days = [chama.start_date]
+    paid = ChamaAllocation.objects.filter(due__chama=chama, due__period_date__lte=today, payment__reversed_at__isnull=True).aggregate(
+        v=Max("due__period_date"))["v"]
+    if paid:
+        days.append(paid + timedelta(days=1))
+    given = chama.payouts.filter(reversed_at__isnull=True).aggregate(v=Max("round_number"))["v"]
+    if given:
+        days.append(min(round_dates(chama, given)[-1], today) + timedelta(days=1))
+    if chama.pauses:
+        days.append(date.fromisoformat(chama.pauses[-1]["until"]))
+    return max(days)
+
+
+@transaction.atomic
+def pause(*, chama, user, from_date=None, resume_on=None, reason=""):
+    """Stop the contributions from a day, until the chama is started again (or ``resume_on``, when that is known)."""
+    chama = sync(chama)
+    today = timezone.localdate()
+    if paused(chama, today):
+        raise ValidationError("This chama is already paused.")
+    earliest = earliest_pause(chama, today)
+    since = from_date or earliest
+    if since < earliest:
+        raise ValidationError(f"Members had paid, or a turn was given out, up to {earliest - timedelta(days=1):%d %b %Y}. "
+                              f"Pause from {earliest:%d %b %Y} or later." if earliest > chama.start_date
+                              else f"The first contribution is on {earliest:%d %b %Y}. Pause from that day or later.")
+    if since > max(earliest, today + timedelta(days=1)):
+        raise ValidationError("Pause from tomorrow at the latest. To stop later, pause the chama on that day.")
+    if resume_on and (resume_on <= since or resume_on <= today):
+        raise ValidationError("The day it starts again must be after the pause starts, and after today.")
+    if resume_on and resume_on > today + timedelta(days=366):
+        raise ValidationError("Choose a day within the next year, or leave it empty and start the chama again when the members are ready.")
+    window = ChamaDue.objects.filter(chama=chama, period_date__gte=since)
+    window.filter(allocations__isnull=True).filter(Q(excused_until__isnull=True) | Q(period_date__lte=today)).delete()
+    # Only a reversed payment ever touched these: they are owed again after the pause, without the fine of the days before it.
+    window.exclude(pk__in=ChamaAllocation.objects.filter(due__chama=chama, payment__reversed_at__isnull=True).values("due_id")).update(
+        fine_checked=False, fine_amount=0, fined_on=None, fine_waived_at=None, fine_waived_by=None, fine_waive_reason="")
+    # What was owed before the pause stays owed, but a deadline that had not passed yet is not fined.
+    ChamaDue.objects.filter(chama=chama, period_date__lt=since, fine_checked=False).update(fine_checked=True)
+    reason = str(reason or "").strip()[:500]
+    until = resume_on or max(since, today + timedelta(days=1))
+    _set_pauses(chama, [*chama.pauses, {"from": str(since), "until": str(until), "open": resume_on is None, "reason": reason}], since)
+    _log("CHAMA_PAUSED", chama, user, name=chama.name, paused_from=since, starts_again=resume_on or "", reason=reason)
+    return chama
+
+
+@transaction.atomic
+def resume(*, chama, user, on=None):
+    """Contributions fall again from ``on`` (today when not given). For days already past they are owed but not fined."""
+    chama = sync(chama)
+    today = timezone.localdate()
+    now = paused(chama, today)
+    if not now:
+        raise ValidationError("This chama is not paused.")
+    on = on or max(today, date.fromisoformat(now["from"]))
+    since = date.fromisoformat(now["from"])
+    if on < since:
+        raise ValidationError(f"The chama was paused from {since:%d %b %Y}. Start it again from that day or later.")
+    if on > today + timedelta(days=366):
+        raise ValidationError("Choose a day within the next year.")
+    ended = [] if on == since else [{**now, "until": str(on), "open": False}]
+    _set_pauses(chama, [*chama.pauses[:-1], *ended], since)
+    if on <= today:
+        _create_dues(chama, list(chama.members.all()), on - timedelta(days=1), today, fines=False)
+        ChamaDue.objects.filter(chama=chama, period_date__gte=on, deadline__lt=today, fine_checked=False).update(fine_checked=True)
+    _log("CHAMA_STARTED_AGAIN", chama, user, name=chama.name, paused_from=since, starts_again=on)
+    return chama
+
+
+@transaction.atomic
+def delete_chama(*, chama, user, name):
+    """The chama and everything recorded in it, gone for good. The name is typed to confirm. Only the activity log keeps
+    that it existed and what it held; the shop's books never had any of it."""
+    chama = Chama.objects.select_for_update().get(pk=chama.pk)
+    if " ".join(str(name or "").split()).casefold() != " ".join(chama.name.split()).casefold():
+        raise ValidationError(f"Type the chama's name, {chama.name}, to delete it.")
+    _log("CHAMA_DELETED", chama, user, name=chama.name, members=chama.members.count(), payments=chama.payments.count(),
+         payouts=chama.payouts.count(), held=held(chama))
+    ChamaAllocation.objects.filter(payment__chama=chama).delete()
+    ChamaPayment.objects.filter(chama=chama).delete()
+    ChamaPayout.objects.filter(chama=chama).delete()
+    ChamaDue.objects.filter(chama=chama).delete()
+    Chama.objects.filter(pk=chama.pk).update(next_receiver=None)
+    ChamaMember.objects.filter(chama=chama).delete()
+    Chama.objects.filter(pk=chama.pk).delete()
 
 
 def _take_office(chama, member, role):

@@ -4,7 +4,8 @@ The chama's money belongs to its members, not to the shop. Nothing here posts to
 ledger, so the shop's sales, profit, money check and net worth never include it; the chama keeps its own
 records below. Contributions are owed per period (every day, week or month); a contribution not fully paid by
 its deadline (the period date plus the grace days, or the date promised in an excuse) is fined once. Records
-are never edited away: a payment or payout made by mistake is reversed, and a fine is waived with a reason.
+are never edited away: a payment or payout made by mistake is reversed, and a fine is waived with a reason. A chama
+can be paused (nothing is owed until it starts again), and only the whole chama can be deleted, with everything in it.
 """
 from django.conf import settings
 from django.db import models
@@ -37,6 +38,9 @@ class Chama(TenantModel):
     next_receiver_note = models.CharField(max_length=500, blank=True)
     next_receiver_set_at = models.DateTimeField(null=True, blank=True)
     notes = models.TextField(blank=True)
+    # Breaks in the schedule, oldest first: [{"from", "until", "open", "reason"}]. No contribution falls from ``from``
+    # until the day before ``until``. An open one has no end yet: sync() keeps its ``until`` at tomorrow.
+    pauses = models.JSONField(default=list, blank=True)
     dues_through = models.DateField(null=True, blank=True)  # contributions are owed (rows exist) up to this period
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(default=timezone.now, editable=False)

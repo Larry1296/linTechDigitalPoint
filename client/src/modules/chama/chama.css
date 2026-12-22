@@ -74,3 +74,8 @@
 .chamaMembersTable .chamaMemberCell > span { display: block; font-weight: 700; }
 .chamaMemberActions { margin-top: 6px; flex-wrap: wrap; gap: 6px; }
 .chamaMemberActions button { margin: 0; padding: 4px 10px; font-size: 13px; }
+/* A paused chama says so at the top, and on its card. */
+.chamaPaused { margin: 10px 0 0; padding: 10px 14px; border-left: 4px solid #b45309; border-radius: 10px; background: color-mix(in srgb, #b45309 12%, var(--surface)); }
+.chamaPausedTag { color: color-mix(in srgb, #b45309 75%, var(--text)); font-weight: 700; }
+.chamaHead .actionRow { margin-top: 10px; }
+.chamaHead .actionRow button { margin: 0; }

@@ -701,10 +701,16 @@ def chamas(w, text):
         return chama_members(w, text, (named or data["chamas"][0])["name"])
     lines = [f"**{len(data['chamas'])} chama{'s' if len(data['chamas']) != 1 else ''} registered:**", ""]
     for c in data["chamas"]:
-        turn = f"; next to receive: {c['next_turn']['member']} on {c['next_turn']['date']}" if c.get("next_turn") else ""
+        turn = f"; next to receive: {c['next_turn']['member']} on {c['next_turn']['date']}" if c.get("next_turn") and c["next_turn"]["date"] else ""
+        turn += _paused(c)
         lines.append(f"- **{c['name']}**: {c['members']} members, {w.money(c['contribution_amount'])} {c['frequency'].lower()}, "
                      f"holding {w.money(c['held'])}; this period {c['paid_count']} of {c['due_count']} paid, {c['late_count']} late{turn}")
     return "\n".join(lines)
+
+
+def _paused(chama):
+    now = chama.get("paused")
+    return f"; **paused** since {now['from']}" + (f", starts again on {now['until']}" if now["until"] else "") if now else ""
 
 
 def chama_members(w, text, name=None):
@@ -717,7 +723,7 @@ def chama_members(w, text, name=None):
     money = data["money"]
     lines = [f"**{data['chama']}** has {len(active)} member{'s' if len(active) != 1 else ''} "
              f"({w.money(data['contribution'])} {data['frequency'].lower()}). It holds **{w.money(money['held'])}**; "
-             f"members still owe {w.money(money['unpaid'])} ({w.money(money['late'])} late) and {w.money(money['fines_owed'])} in fines.", "", "### Members"]
+             f"members still owe {w.money(money['unpaid'])} ({w.money(money['late'])} late) and {w.money(money['fines_owed'])} in fines{_paused(data)}.", "", "### Members"]
     if re.search(r"\b(late|owe|owing|not paid|haven'?t paid|unpaid|defaulters?)\b", text):
         behind = [m for m in active if (m["unpaid"] or 0) > 0 or (m["fines_owed"] or 0) > 0]
         lines += [f"- {m['name']}: owes {w.money(m['unpaid'])}" + (f" ({w.money(m['late'])} late)" if m["late"] else "")

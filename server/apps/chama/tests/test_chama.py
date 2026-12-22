@@ -17,6 +17,7 @@ from apps.tenancy.models import Membership, Organization, OrganizationSubscripti
 
 pytestmark = pytest.mark.django_db
 TODAY = date(2026, 10, 6)
+D = Decimal
 
 
 @pytest.fixture
@@ -486,3 +487,115 @@ def test_sundays_dropped_from_a_daily_chama_are_put_back_and_paid_from_the_money
         assert services.round_dates(chama, 1)[-1] == sunday
         expected, collected = services._round_money(chama, 1, list(chama.members.all()))
         assert (expected, collected) == (2100, 1050)
+
+
+# --- Pausing, starting again and deleting -------------------------------------------------------------------------
+
+def _pay(org, owner, chama, name, amount, day, key):
+    with organization_context(org):
+        member = ChamaMember.objects.get(chama=chama, full_name=name)
+        return services.record_payment(chama=chama, member_id=member.pk, amount=amount, paid_on=day, method="CASH", key=key, user=owner)
+
+
+def _dues(org, chama, name="Larry Musau"):
+    with organization_context(org):
+        services.sync(chama)
+        return list(ChamaDue.objects.filter(chama=chama, member__full_name=name).order_by("period_date").values_list("period_date", flat=True))
+
+
+def test_a_pause_recorded_late_removes_what_was_owed_since_and_the_turns_wait(on):
+    org, owner, client = business(["pos", "chama"])
+    chama = make(org, owner, frequency="DAILY", periods_per_round=7, grace_days=0)
+    for name in ("Larry Musau", "Mary Achieng", "John Kamau"):
+        _pay(org, owner, chama, name, "1500", TODAY, name)  # three days each
+    on(TODAY + timedelta(days=10))
+    url = f"/api/v1/chama/{chama.pk}/"
+    before = client.get(url).json()
+    assert D(before["money"]["unpaid"]) == 3 * 8 * 500 and D(before["money"]["fines_owed"]) == 3 * 7 * 50
+    assert before["pause_from"] == str(TODAY + timedelta(days=3)) and before["paused"] is None
+    early = client.post(url + "pause/", {"from_date": str(TODAY + timedelta(days=2))}, format="json")
+    assert early.status_code == 400 and "had paid" in str(early.json())
+    body = client.post(url + "pause/", {"from_date": before["pause_from"], "resume_on": "", "reason": "Holiday"}, format="json").json()
+    assert body["paused"] == {"from": str(TODAY + timedelta(days=3)), "until": None, "reason": "Holiday"}
+    assert (D(body["money"]["unpaid"]), D(body["money"]["fines_owed"]), D(body["money"]["held"])) == (0, 0, 4500)
+    assert body["next_period"] is None and body["turns"][0]["date"] is None and body["current_period"] == str(TODAY + timedelta(days=2))
+    assert client.post(url + "pause/", {}, format="json").status_code == 400
+    # Weeks later nothing more is owed.
+    on(TODAY + timedelta(days=40))
+    assert D(client.get(url).json()["money"]["unpaid"]) == 0
+    assert client.get("/api/v1/chama/").json()["chamas"][0]["paused"]["until"] is None
+    # Started again: today's contribution is the fourth of the first turn, which ends three days later.
+    body = client.post(url + "resume/", {"on": str(TODAY + timedelta(days=40))}, format="json").json()
+    assert body["paused"] is None and D(body["money"]["unpaid"]) == 1500 and D(body["money"]["fines_owed"]) == 0
+    assert body["turns"][0]["date"] == str(TODAY + timedelta(days=43)) and D(body["turns"][0]["expected"]) == 3 * 7 * 500
+    on(TODAY + timedelta(days=42))
+    assert _dues(org, chama) == [TODAY + timedelta(days=n) for n in (0, 1, 2, 40, 41, 42)]
+    assert client.post(url + "resume/", {}, format="json").status_code == 400
+
+
+def test_money_paid_ahead_counts_for_the_first_contributions_after_a_pause(on):
+    org, owner, client = business(["pos", "chama"])
+    chama = make(org, owner)  # weekly
+    _pay(org, owner, chama, "Larry Musau", "1200", TODAY, "ahead")  # today, next week, and 200 of the week after
+    url = f"/api/v1/chama/{chama.pk}/"
+    assert client.post(url + "pause/", {"from_date": str(TODAY + timedelta(days=1))}, format="json").status_code == 200
+    for days in (7, 8, 20, 30):
+        on(TODAY + timedelta(days=days))
+        body = client.get(url).json()
+        larry = next(m for m in body["members"] if m["full_name"] == "Larry Musau")
+        assert (D(larry["unpaid"]), D(larry["fines_owed"])) == (0, 0)
+        assert D(body["money"]["unpaid"]) == 1000 and D(body["money"]["fines_owed"]) == 0  # the others' from before: owed, not fined
+    on(TODAY + timedelta(days=30))
+    client.post(url + "resume/", {}, format="json")
+    assert _dues(org, chama)[:3] == [TODAY, TODAY + timedelta(days=35), TODAY + timedelta(days=42)]
+    on(TODAY + timedelta(days=42))
+    larry = next(m for m in client.get(url).json()["members"] if m["full_name"] == "Larry Musau")
+    assert D(larry["unpaid"]) == 300 and larry["this_period"]["period_date"] == str(TODAY + timedelta(days=42))
+
+
+def test_a_pause_with_an_end_starts_again_by_itself_and_can_be_undone(on):
+    org, owner, client = business(["pos", "chama"])
+    chama = make(org, owner, frequency="MONTHLY", start_date=str(TODAY))
+    url = f"/api/v1/chama/{chama.pk}/"
+    back = TODAY + timedelta(days=80)
+    for bad in ({"resume_on": str(TODAY)}, {"from_date": str(TODAY + timedelta(days=5))}, {"resume_on": str(TODAY + timedelta(days=500))}):
+        assert client.post(url + "pause/", bad, format="json").status_code == 400
+    body = client.post(url + "pause/", {"from_date": str(TODAY + timedelta(days=1)), "resume_on": str(back)}, format="json").json()
+    assert body["paused"]["until"] == str(back) and body["next_period"] == "2027-01-06"
+    on(date(2026, 12, 20))
+    assert _dues(org, chama) == [TODAY]
+    on(date(2027, 1, 7))
+    assert _dues(org, chama) == [TODAY, date(2027, 1, 6)] and client.get(url).json()["paused"] is None
+    # A pause started by mistake: starting again from the day it began brings back everything as it was.
+    client.post(url + "pause/", {}, format="json")
+    assert _dues(org, chama) == [TODAY]
+    assert client.post(url + "resume/", {"on": str(TODAY)}, format="json").status_code == 400  # the first pause stands
+    client.post(url + "resume/", {"on": str(back)}, format="json")
+    assert _dues(org, chama)[-1] == date(2027, 1, 6)
+
+
+def test_a_chama_is_deleted_completely_only_with_its_name_typed(on):
+    from apps.chama.models import ChamaAllocation, ChamaPayment, ChamaPayout
+    from apps.core.models import AuditLog
+    org, owner, client = business(["pos", "chama"])
+    chama, other = make(org, owner), make(org, owner, name="Second Chama")
+    for name in ("Larry Musau", "Mary Achieng"):
+        _pay(org, owner, chama, name, "500", TODAY, name)
+    _pay(org, owner, other, "Larry Musau", "500", TODAY, "other")
+    url = f"/api/v1/chama/{chama.pk}/"
+    assert client.post(url + "payouts/", {"amount": "600", "method": "CASH", "idempotency_key": "out"}, format="json").status_code == 201
+    with organization_context(org):
+        services.set_next_receiver(chama=chama, member_id=chama.members.get(full_name="Mary Achieng").pk, note="", user=owner)
+    wrong = client.post(url + "delete/", {"name": "Umoja"}, format="json")
+    assert wrong.status_code == 400 and client.get(url).status_code == 200
+    helper = User.objects.create_user("helper", password="Safe-pass-1848")
+    Membership.objects.create(user=helper, organization=org, role="CUSTOM", permissions=["chama.view_chama", "chama.change_chama"])
+    staff = APIClient()
+    staff.force_login(helper)
+    assert staff.post(url + "delete/", {"name": "Umoja Chama"}, format="json").status_code == 403
+    assert client.post(url + "delete/", {"name": " umoja  chama "}, format="json").json() == {"deleted": True}
+    assert client.get(url).status_code == 404
+    with organization_context(org):
+        assert [c.name for c in Chama.objects.all()] == ["Second Chama"]
+        assert [M.objects.count() for M in (ChamaMember, ChamaPayment, ChamaAllocation, ChamaPayout)] == [3, 1, 1, 0]
+        assert D(AuditLog.objects.get(action="CHAMA_DELETED").after["held"]) == 400

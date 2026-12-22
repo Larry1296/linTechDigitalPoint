@@ -23,26 +23,8 @@ export const chamaDate = (value) => (value ? new Date(`${String(value).slice(0, 
 const date = chamaDate;
 const todayText = () => new Date().toLocaleDateString("en-CA");
 const STATUS = { PAID: "Paid", WAITING: "Not paid yet", LATE: "Late", EXCUSED: "Excused", UPCOMING: "Paid ahead" };
-const isoDay = (value) => value.toLocaleDateString("en-CA");
-
-// The contribution dates after `from`, worked out the same way as the server.
-function nextDates(chama, count) {
-  const start = new Date(`${chama.start_date}T12:00:00`);
-  const at = (index) => {
-    if (chama.frequency === "DAILY") return new Date(start.getFullYear(), start.getMonth(), start.getDate() + index, 12);
-    if (chama.frequency === "WEEKLY") return new Date(start.getFullYear(), start.getMonth(), start.getDate() + index * 7, 12);
-    const month = new Date(start.getFullYear(), start.getMonth() + index, 1, 12);
-    const last = new Date(month.getFullYear(), month.getMonth() + 1, 0, 12).getDate();
-    return new Date(month.getFullYear(), month.getMonth(), Math.min(start.getDate(), last), 12);
-  };
-  const first = chama.current_period || chama.start_date;
-  const result = [];
-  for (let index = 0; result.length < count && index < 5000; index += 1) {
-    const day = isoDay(at(index));
-    if (day >= first) result.push(day);
-  }
-  return result;
-}
+// "Paused since Sun, 13 Dec 2026 · starts again on Mon, 4 Jan 2027"
+const pausedWords = (paused) => `Paused ${paused.from > todayText() ? "from" : "since"} ${chamaDate(paused.from)}${paused.until ? ` · starts again on ${chamaDate(paused.until)}` : ""}`;
 
 function useSetupState() {
   const [state, setState] = useState();
@@ -84,11 +66,11 @@ export function ChamaSummaryCard({ chama }) {
   return <Link className="chamaCard" to={`/admin/chama/${chama.id}`}>
     <strong>{chama.name}</strong>
     <span className="muted">{money(chama.contribution_amount)} {FREQUENCIES.find(([id]) => id === chama.frequency)?.[1].toLowerCase()} · {chama.members} members</span>
-    {chama.current_period
+    {chama.paused ? <span className="chamaPausedTag">{pausedWords(chama.paused)}</span> : chama.current_period
       ? <span>This {word}: <b>{chama.paid_count} of {chama.due_count}</b> paid · {money(chama.collected)} of {money(chama.expected)}{chama.late_count > 0 && <b className="loanLate"> · {chama.late_count} late</b>}</span>
       : <span>First contribution on {date(chama.next_period)}</span>}
     <span>The treasurer holds <b>{money(chama.held)}</b></span>
-    {chama.next_turn && <span>Next turn: <b>{chama.next_turn.member || "to be agreed by the members"}</b> on {date(chama.next_turn.date)}</span>}
+    {chama.next_turn && <span>Next turn: <b>{chama.next_turn.member || "to be agreed by the members"}</b>{chama.next_turn.date && ` on ${date(chama.next_turn.date)}`}</span>}
   </Link>;
 }
 
@@ -153,7 +135,7 @@ export function ChamaDetailPage() {
   if (!chama) return <Loading />;
   const word = periodWord(chama.frequency);
   const tabs = TABS.filter(([key]) => key !== "turns" || chama.payout_mode === "ROTATION")
-    .map(([key, label]) => [key, key === "board" ? `This ${word}` : label]);
+    .map(([key, label]) => [key, key === "board" ? (chama.paused ? "Who owes" : `This ${word}`) : label]);
   const props = { chama, setChama, can, reload: load };
   return <div className="chamaPage">
     <header className="chamaHead">
@@ -163,6 +145,7 @@ export function ChamaDetailPage() {
         {Number(chama.fine_amount) > 0 ? ` · fine ${money(chama.fine_amount)} if not paid ${chama.grace_days ? `within ${chama.grace_days} day${chama.grace_days === 1 ? "" : "s"}` : "on the day"}` : " · no fines"}
         {chama.payout_mode === "ROTATION" ? (chama.turn_choice === "AGREED" ? " · members agree who receives next" : " · members take turns") : " · saving together"}
         {" · "}{chama.members.filter((m) => m.active).length} members</p>
+      <PauseOrDelete {...props} />
     </header>
     <dl className="loanFigures chamaMoney">
       <div><dt>The treasurer holds</dt><dd><strong>{money(chama.money.held)}</strong></dd></div>
@@ -181,6 +164,50 @@ export function ChamaDetailPage() {
     {tab === "record" && <Record {...props} />}
     {tab === "rules" && <Rules {...props} />}
   </div>;
+}
+
+// Pausing stops contributions, fines and turns until the members start again; deleting removes the chama and all its records.
+function PauseOrDelete({ chama, setChama, can }) {
+  const navigate = useNavigate();
+  const { send, error, busy, setError } = usePost(setChama);
+  const change = can("chama.change_chama");
+  const pause = async () => {
+    const values = await askForm({ title: `Pause ${chama.name}?`, confirmButtonText: "Pause chama",
+      text: "Nobody owes a new contribution or is fined while it is paused, and the turns wait. What was owed before stays owed, and money paid ahead counts for when it starts again.",
+      fields: [
+        { name: "from_date", label: "Contributions stop from", type: "date", required: true, value: chama.pause_from, min: chama.pause_from },
+        { name: "resume_on", label: "Starts again on, if you know", type: "date", value: "", min: todayText() },
+        { name: "reason", label: "Reason", placeholder: "e.g. members on holiday" }] });
+    if (values) await send(`/api/v1/chama/${chama.id}/pause/`, values);
+  };
+  const resume = async () => {
+    const values = await askForm({ title: `Start ${chama.name} again?`, confirmButtonText: "Start again",
+      text: "Members owe contributions again from this day, and the turns continue from where they stopped.",
+      fields: [{ name: "on", label: "First contribution from", type: "date", required: true, min: chama.paused.from,
+        value: chama.paused.from > todayText() ? chama.paused.from : todayText() }] });
+    if (values) await send(`/api/v1/chama/${chama.id}/resume/`, values);
+  };
+  const remove = async () => {
+    const held = Number(chama.money.held);
+    const values = await askForm({ title: `Delete ${chama.name} completely?`, confirmButtonText: "Delete chama", tone: "danger",
+      text: `${held > 0 ? `The treasurer still holds ${money(held)} of the members' money. Give it out first, or make sure everyone has agreed what happens to it. ` : ""}Its members, payments, turns and fines are deleted for good and cannot be brought back. If the members may come back, pause it instead.`,
+      fields: [{ name: "name", label: `The chama's name, ${chama.name}`, required: true, placeholder: chama.name }] });
+    if (!values) return;
+    try {
+      await api(`/api/v1/chama/${chama.id}/delete/`, { method: "POST", body: JSON.stringify(values) });
+      navigate("/admin/chama", { replace: true });
+    } catch (err) { setError(err.message); }
+  };
+  if (!change && !can("chama.delete_chama") && !chama.paused) return null;
+  return <>
+    {chama.paused && <p className="chamaPaused" role="status"><b>{pausedWords(chama.paused)}</b>{chama.paused.reason && ` · ${chama.paused.reason}`}. Nobody owes a new contribution, and the turns wait.</p>}
+    <div className="actionRow">
+      {change && (chama.paused ? <button type="button" disabled={busy} onClick={() => void resume()}>Start again</button>
+        : <button type="button" className="secondary" disabled={busy} onClick={() => void pause()}>Pause chama</button>)}
+      {can("chama.delete_chama") && <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>Delete chama</button>}
+    </div>
+    <FormError title="Could not change the chama." message={error} />
+  </>;
 }
 
 function usePost(setChama) {
@@ -226,7 +253,7 @@ function PaymentForm({ chama, member, setChama, onDone }) {
 }
 
 function ExcuseForm({ chama, member, setChama, onDone }) {
-  const dates = nextDates(chama, 6);
+  const dates = chama.next_dates || [];
   const { send, error, busy } = usePost(setChama);
   const submit = async (event) => {
     event.preventDefault();
@@ -256,15 +283,16 @@ function Board({ chama, setChama, can }) {
   const [open, setOpen] = useState(null);  // [memberId, "pay" | "excuse"]
   const word = periodWord(chama.frequency);
   const active = chama.members.filter((m) => m.active || m.this_period);
+  if (!chama.current_period && !chama.next_period) return <Empty>The chama is paused and no contribution has fallen yet.</Empty>;
   if (!chama.current_period) return <Empty>The first contribution is on {date(chama.next_period)}. Members can pay ahead or be excused before then.</Empty>;
   const due = active.filter((m) => m.this_period);
   const paid = due.filter((m) => m.this_period.status === "PAID").length;
   return <section aria-labelledby="board-heading">
-    <h2 id="board-heading">Contribution of {date(chama.current_period)}</h2>
-    <p className="muted">{paid} of {due.length} members have paid this {word}. The next contribution is on {date(chama.next_period)}.</p>
+    <h2 id="board-heading">{chama.paused ? "Last contribution before the pause: " : "Contribution of "}{date(chama.current_period)}</h2>
+    <p className="muted">{paid} of {due.length} members {chama.paused ? "paid it" : `have paid this ${word}`}. {chama.next_period ? `The next contribution is on ${date(chama.next_period)}.` : "Members can still pay what they owe."}</p>
     {chama.payout_mode === "ROTATION" && chama.turns.find((t) => t.status !== "GIVEN") && (() => {
       const turn = chama.turns.find((t) => t.status !== "GIVEN");
-      return <p className="chamaNext">Next to receive: <b>{turn.member || "not agreed yet"}</b>, turn {turn.round} on {date(turn.date)}</p>;
+      return <p className="chamaNext">Next to receive: <b>{turn.member || "not agreed yet"}</b>, turn {turn.round}{turn.date && ` on ${date(turn.date)}`}</p>;
     })()}
     <ul className="chamaBoard">{active.map((member) => <li key={member.id} className={`chamaBoardRow ${member.this_period?.status?.toLowerCase() || ""}`}>
       <div className="chamaWho">
@@ -279,7 +307,7 @@ function Board({ chama, setChama, can }) {
       </div>
       <div className="actionRow">
         {can("chama.add_chamapayment") && <button type="button" onClick={() => setOpen([member.id, "pay"])}>Record payment</button>}
-        {can("chama.change_chama") && member.active && <button type="button" className="secondary" onClick={() => setOpen([member.id, "excuse"])}>Excuse</button>}
+        {can("chama.change_chama") && member.active && !chama.paused && <button type="button" className="secondary" onClick={() => setOpen([member.id, "excuse"])}>Excuse</button>}
       </div>
       {open?.[0] === member.id && open[1] === "pay" && <PaymentForm chama={chama} member={member} setChama={setChama} onDone={() => setOpen(null)} />}
       {open?.[0] === member.id && open[1] === "excuse" && <ExcuseForm chama={chama} member={member} setChama={setChama} onDone={() => setOpen(null)} />}
@@ -435,7 +463,7 @@ function NextReceiver({ chama, setChama, can, next }) {
     if (await send(`/api/v1/chama/${chama.id}/next-receiver/`, values)) setEditing(false);
   };
   return <div className="chamaNextReceiver">
-    <h3>Who receives turn {next.round} ({date(next.date)})</h3>
+    <h3>Who receives turn {next.round}{next.date && ` (${date(next.date)})`}</h3>
     {agreed ? <p>The members agreed: <b>{agreed.full_name}</b>{agreed.note && <span className="muted"> · {agreed.note}</span>}</p>
       : chama.turn_choice === "AGREED" ? <p className="loanLate">Not agreed yet. Record the member the members agree on before giving out the money.</p>
         : <p className="muted">Next in the list: <b>{next.member}</b>. If the members agree someone else goes next, record it here.</p>}
@@ -478,7 +506,7 @@ function Turns({ chama, setChama, can }) {
       : next.member_id ? <button type="button" onClick={() => setGiving(true)}>Give {next.member} their money</button> : null)}
     <ol className="chamaTurns">{chama.turns.map((turn) => <li key={turn.round} className={`chamaTurnRow ${turn.status.toLowerCase()}`}>
       <span className="chamaTurn">{turn.round}</span>
-      <div><strong>{turn.member || "To be agreed"}</strong>{turn.agreed && <small className="muted"> · agreed by the members</small>}<span className="muted"> · {date(turn.status === "GIVEN" ? turn.paid_on : turn.date)}</span></div>
+      <div><strong>{turn.member || "To be agreed"}</strong>{turn.agreed && <small className="muted"> · agreed by the members</small>}<span className="muted"> · {turn.status === "GIVEN" ? date(turn.paid_on) : turn.date ? date(turn.date) : "after the pause"}</span></div>
       <span className={`loanStatus ${turn.status === "GIVEN" ? "repaid" : turn.status === "DUE" ? "overdue" : ""}`}>
         {turn.status === "GIVEN" ? `Received ${money(turn.amount)}` : turn.status === "DUE" ? "Due now" : "Coming"}
         {turn.collected != null && turn.status !== "GIVEN" ? ` · collected ${money(turn.collected)} of ${money(turn.expected)}` : ""}

@@ -18,7 +18,7 @@ from apps.core.permissions import HasLinTechPermission, IsInternalStaff
 from apps.tenancy.permissions import has_business_permission
 from . import services
 from .models import FREQUENCIES, METHODS, PAYOUT_MODES, ROLES, TURN_CHOICES, Chama, ChamaAllocation, ChamaDue, ChamaMember, ChamaPayment, ChamaPayout
-from .services import ZERO, agreed_next, cycle, fine_owed, held, period_date, period_index, round_of, schedule, sync, with_totals
+from .services import ZERO, agreed_next, cycle, earliest_pause, fine_owed, held, paused, period_date, period_index, round_of, schedule, sync, with_totals
 
 ROLE_LABELS = dict(ROLES)
 
@@ -73,9 +73,28 @@ def _due_row(due, today):
 
 
 def _periods(chama, today):
+    """The contribution of now and the next one; no next one while the chama is paused with no day to start again."""
     index = period_index(chama, today)
     current = period_date(chama, index) if index >= 0 else None
-    return current, period_date(chama, index + 1)
+    return current, None if _no_end(chama, today) else period_date(chama, index + 1)
+
+
+def _no_end(chama, today):
+    now = paused(chama, today)
+    return bool(now and now["open"])
+
+
+def _pause_row(chama, today):
+    now = paused(chama, today)
+    return {"from": now["from"], "until": None if now["open"] else now["until"], "reason": now["reason"]} if now else None
+
+
+def _turns(chama, today, ahead=None):
+    """The schedule; turns still to come have no date while the chama is paused with no day to start again."""
+    rows = schedule(chama, today, ahead=ahead)
+    if _no_end(chama, today):
+        rows = [{**row, "date": None} if row["status"] == "UPCOMING" else row for row in rows]
+    return rows
 
 
 def chama_summary(chama, today):
@@ -84,13 +103,14 @@ def chama_summary(chama, today):
     board = list(with_totals(ChamaDue.objects.filter(chama=chama, period_date=current))) if current else []
     next_turn = None
     if chama.payout_mode == "ROTATION":
-        rows = [row for row in schedule(chama, today, ahead=1) if row["status"] != "GIVEN"]
+        rows = [row for row in _turns(chama, today, ahead=1) if row["status"] != "GIVEN"]
         next_turn = {"member": rows[0]["member"], "date": rows[0]["date"], "round": rows[0]["round"], "agreed": rows[0]["agreed"]} if rows else None
     return {"id": chama.pk, "name": chama.name, "contribution_amount": chama.contribution_amount, "frequency": chama.frequency,
             "payout_mode": chama.payout_mode, "turn_choice": chama.turn_choice, "members": len(active), "held": held(chama), "current_period": current, "next_period": upcoming,
             "paid_count": sum(1 for due in board if due.paid >= due.amount), "due_count": len(board),
             "late_count": sum(1 for due in board if _due_status(due, today) == "LATE"),
-            "collected": sum((due.paid for due in board), ZERO), "expected": sum((due.amount for due in board), ZERO), "next_turn": next_turn}
+            "collected": sum((due.paid for due in board), ZERO), "expected": sum((due.amount for due in board), ZERO), "next_turn": next_turn,
+            "paused": _pause_row(chama, today)}
 
 
 def _payment_row(payment):
@@ -111,7 +131,7 @@ def chama_detail(chama, today):
     current, upcoming = _periods(chama, today)
     members = list(chama.members.all())
     totals = _member_totals(chama, today)
-    turns = schedule(chama, today) if chama.payout_mode == "ROTATION" else []
+    turns = _turns(chama, today) if chama.payout_mode == "ROTATION" else []
     next_turns = {}
     for row in turns:
         if row["status"] != "GIVEN":
@@ -140,7 +160,10 @@ def chama_detail(chama, today):
         if agreed else None,
         "still_to_receive": [{"id": m.pk, "full_name": m.full_name} for m in waiting],
         "schedule_locked": chama.dues.exists(), "turns_locked": chama.payouts.filter(reversed_at__isnull=True).exists(),
-        "current_period": current, "next_period": upcoming,
+        "current_period": current, "next_period": upcoming, "paused": _pause_row(chama, today),
+        "pause_from": None if paused(chama, today) else earliest_pause(chama, today),
+        # The contributions an excuse can be given for: the current one and those after it.
+        "next_dates": [period_date(chama, index) for index in range(max(period_index(chama, today), 0), max(period_index(chama, today), 0) + 6)],
         "current_round": round_of(chama, current) if current else None,
         "money": {"held": held(chama), "paid_in": sum((p.amount for p in in_money), ZERO), "fines_paid": fines_total,
                   "given_out": sum((p.amount for p in payouts if not p.reversed_at), ZERO),
@@ -274,6 +297,48 @@ class ChamaDetailView(APIView):
         form.is_valid(raise_exception=True)
         chama = services.update_rules(chama=get_object_or_404(Chama, pk=pk), user=request.user, data=form.validated_data)
         return Response(chama_detail(chama, timezone.localdate()))
+
+
+class PauseInput(serializers.Serializer):
+    from_date = serializers.DateField(required=False, allow_null=True, default=None)
+    resume_on = serializers.DateField(required=False, allow_null=True, default=None)
+    reason = serializers.CharField(max_length=500, allow_blank=True, default="")
+
+
+class PauseView(APIView):
+    permission_classes = [HasLinTechPermission]
+    permission_required = "chama.change_chama"
+
+    def post(self, request, pk):
+        form = PauseInput(data={key: value or None if key != "reason" else value for key, value in request.data.items()})
+        form.is_valid(raise_exception=True)
+        chama = services.pause(chama=get_object_or_404(Chama, pk=pk), user=request.user, **form.validated_data)
+        return Response(chama_detail(chama, timezone.localdate()))
+
+
+class ResumeInput(serializers.Serializer):
+    on = serializers.DateField(required=False, allow_null=True, default=None)
+
+
+class ResumeView(APIView):
+    permission_classes = [HasLinTechPermission]
+    permission_required = "chama.change_chama"
+
+    def post(self, request, pk):
+        form = ResumeInput(data={"on": request.data.get("on") or None})
+        form.is_valid(raise_exception=True)
+        chama = services.resume(chama=get_object_or_404(Chama, pk=pk), user=request.user, on=form.validated_data["on"])
+        return Response(chama_detail(chama, timezone.localdate()))
+
+
+class DeleteView(APIView):
+    """The whole chama with everything in it, deleted for good; its name is sent to confirm."""
+    permission_classes = [HasLinTechPermission]
+    permission_required = "chama.delete_chama"
+
+    def post(self, request, pk):
+        services.delete_chama(chama=get_object_or_404(Chama, pk=pk), user=request.user, name=request.data.get("name"))
+        return Response({"deleted": True})
 
 
 class NewMemberInput(MemberInput):

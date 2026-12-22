@@ -39,7 +39,15 @@ permissions by default. Managers, read-only staff and other roles get them only 
   turns can be chosen; each member receives once before anyone receives again. In listed order, an agreement lets
   a member go next out of order. When the members agree each turn, the money cannot be given out until the next
   receiver is recorded. The agreement is cleared once that turn is given out.
-- **Corrections.** Nothing is deleted. A payment or payout entered by mistake is reversed with a reason, and is undone
+- **Pausing.** The schedule can be paused from a day (also one already past, but not before the last contribution paid or
+  turn given out) with or without a day to start again. No contribution falls in a pause; every later contribution and
+  turn moves forward, keeping its place in the order, so money paid ahead counts for the first contributions after it.
+  Contributions already recorded as owed inside the pause are removed. What was owed before it stays owed, and is not
+  fined if its deadline had not passed. Starting again from a past day makes those days owed without fines. Pauses are
+  kept in `Chama.pauses`; all dates go through `period_date` / `period_index`, which skip them.
+- **Deleting.** The whole chama, with its members, payments, payouts and fines, can be deleted for good by the owner or an
+  administrator, who types its name. Only the activity log keeps that it existed and what it held.
+- **Corrections.** Inside a chama no money record is deleted. A payment or payout entered by mistake is reversed with a reason, and is undone
   as if it never happened. Reversing a payment takes its money out of what the chama holds, makes the member owe what
   it paid again (contributions and fines), and re-applies the fine rule to each contribution it paid: one now unpaid
   past its deadline is fined, and a fine it cancelled for being paid on time comes back. A payment whose money has
@@ -53,6 +61,8 @@ permissions by default. Managers, read-only staff and other roles get them only 
 | `setup/` | GET whether the business can set up a chama; POST to set one up (turns the module on) |
 | `` (root) | GET every chama at a glance |
 | `<id>/` | GET the full chama (board, members, turns, fines, excuses, money record); PATCH its rules |
+| `<id>/pause/`, `<id>/resume/` | POST `{from_date, resume_on, reason}`; POST `{on}` |
+| `<id>/delete/` | POST `{name}`: delete the chama and everything in it |
 | `<id>/members/`, `<id>/members/<m>/`, `.../leave/` | add, change, see a statement, or record a member leaving |
 | `<id>/turns/` | POST `{order: [member ids]}` |
 | `<id>/next-receiver/` | POST `{member, note}` the member agreed to receive next; `{member: null}` clears it |

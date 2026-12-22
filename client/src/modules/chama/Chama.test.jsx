@@ -219,3 +219,32 @@ it("reverses a payment as if it never happened: it leaves the money record, kept
   fireEvent.click(screen.getByRole("button", { name: "Show reversed (1)" }));
   expect(screen.getByText(/reversed \(Entered twice\)/)).toBeInTheDocument();
 });
+
+it("pauses a chama, starts it again, and deletes it only with its name typed", async () => {
+  const { ChamaDetailPage } = await import("./ChamaPages");
+  const { Route, Routes } = await import("react-router-dom");
+  user.permissions = ["chama.view_chama", "chama.change_chama", "chama.delete_chama"];
+  const paused = { ...DETAIL, next_period: null, paused: { from: "2026-10-08", until: null, reason: "Holiday" }, turns: [{ ...DETAIL.turns[1], round: 1, date: null }] };
+  api.mockImplementation(async (path) => (path.endsWith("/pause/") ? paused : path.endsWith("/delete/") ? { deleted: true } : { ...DETAIL, pause_from: "2026-10-08" }));
+  render(<MemoryRouter initialEntries={["/admin/chama/3"]}><Routes><Route path="/admin/chama/:id" element={<ChamaDetailPage />} />
+    <Route path="/admin/chama" element={<p>All chamas</p>} /></Routes></MemoryRouter>);
+  await screen.findByRole("heading", { name: "Umoja" });
+  askForm.mockResolvedValueOnce({ from_date: "2026-10-08", resume_on: "", reason: "Holiday" });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pause chama" })); });
+  expect(askForm.mock.calls[0][0].fields[0]).toMatchObject({ name: "from_date", value: "2026-10-08", min: "2026-10-08" });
+  expect(api).toHaveBeenCalledWith("/api/v1/chama/3/pause/", expect.objectContaining({ body: JSON.stringify({ from_date: "2026-10-08", resume_on: "", reason: "Holiday" }) }));
+  expect(screen.getByRole("status")).toHaveTextContent(/Paused since .*Holiday/);
+  expect(screen.getByText(/Members can still pay what they owe/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Excuse" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Turns" }));
+  expect(screen.getByText(/after the pause/)).toBeInTheDocument();
+  askForm.mockResolvedValueOnce({ on: "2026-10-20" });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Start again" })); });
+  expect(api).toHaveBeenCalledWith("/api/v1/chama/3/resume/", expect.objectContaining({ body: JSON.stringify({ on: "2026-10-20" }) }));
+  expect(screen.queryByRole("status")).toBeNull();
+  askForm.mockResolvedValueOnce({ name: "Umoja" });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete chama" })); });
+  expect(askForm.mock.calls[2][0]).toMatchObject({ tone: "danger", text: expect.stringContaining("still holds KSh 500") });
+  expect(api).toHaveBeenCalledWith("/api/v1/chama/3/delete/", expect.objectContaining({ body: JSON.stringify({ name: "Umoja" }) }));
+  expect(await screen.findByText("All chamas")).toBeInTheDocument();
+});

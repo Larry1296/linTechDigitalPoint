@@ -857,7 +857,7 @@ def chama_members(ctx, args):
     members = [{"name": m["full_name"], "role": m["role_label"], "active": m["active"], "joined": str(m["joined_on"]),
                 "left": str(m["left_on"]) if m["left_on"] else None, "paid_in": _money(m["paid_in"]), "unpaid": _money(m["unpaid"]),
                 "late": _money(m["late"]), "fines_owed": _money(m["fines_owed"]), "received": _money(m["received"]),
-                "next_turn": str(m["next_turn"]["date"]) if m.get("next_turn") else None,
+                "next_turn": str(m["next_turn"]["date"]) if m.get("next_turn") and m["next_turn"]["date"] else None,
                 "this_period": m["this_period"]["status"] if m.get("this_period") else None} for m in detail["members"]]
     money = {k: _money(v) for k, v in detail["money"].items()}
     # Whose turn it is, on which day and how much they receive: the full amount the turn collects, and what is in so far.
@@ -865,12 +865,12 @@ def chama_members(ctx, args):
     turns = [{"turn": t["round"], "date": str(t["date"]), "weekday": t["date"].strftime("%A"), "member": t["member"] or "to be agreed",
               "status": t["status"].lower(), "receives": _money(t.get("expected") if t.get("expected") is not None else full_turn),
               "collected_so_far": _money(t.get("collected")) if t.get("collected") is not None else None}
-             for t in detail["turns"] if t["status"] != "GIVEN"][:4]
+             for t in detail["turns"] if t["status"] != "GIVEN" and t["date"]][:4]  # no dates while it is paused
     given = [{"turn": t["round"], "member": t["member"], "received": _money(t["amount"]), "on": str(t["paid_on"])}
              for t in detail["turns"] if t["status"] == "GIVEN"][-4:]
     return {"chama": detail["name"], "contribution": _money(detail["contribution_amount"]), "frequency": detail["frequency"],
             "contributions_per_turn": detail["periods_per_round"], "next_turns": turns, "turns_given": given,
-            "payout_mode": detail["payout_mode"], "current_period": str(detail["current_period"]) if detail["current_period"] else None,
+            "payout_mode": detail["payout_mode"], "paused": detail["paused"], "current_period": str(detail["current_period"]) if detail["current_period"] else None,
             "next_receiver": detail["next_receiver"]["full_name"] if detail.get("next_receiver") else None,
             "money": money, "members": members, "note": "ID numbers and phone numbers are kept on the Chama page, not shown here."}
 
