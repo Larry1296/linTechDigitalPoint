@@ -110,7 +110,7 @@ def suggest(name):
         every.append((score, v))
         if score >= 0.25:
             scored.append((score, v))
-    scored.sort(key=lambda pair: -pair[0])
+    scored.sort(key=lambda pair: (-pair[0], pair[1].id))
     # Category: the one the closest items share, each weighted by how close it is.
     votes = defaultdict(float)
     for score, v in scored[:12]:
@@ -125,7 +125,7 @@ def suggest(name):
     typed = set(_words(name))
     brand = next((b for b in Brand.objects.filter(active=True) if _words(b.name) and set(_words(b.name)) <= typed), None)
     # The closest item in that category gives the price and stock levels to start from.
-    same = sorted(((score, v) for score, v in every if v.product.category_id == category_id), key=lambda pair: -pair[0])
+    same = sorted(((score, v) for score, v in every if v.product.category_id == category_id), key=lambda pair: (-pair[0], pair[1].id))
     closest = same[0][1] if same else None
     # Shelf: where that category's items are usually kept.
     shelves = Counter(v.preferred_location.shelf_id for v in variants.filter(product__category_id=category_id)
@@ -138,8 +138,10 @@ def suggest(name):
                   "selling_price": closest.selling_price if closest else None, "minimum_price": closest.minimum_price if closest else None,
                   "minimum_stock": closest.minimum_stock if closest else None, "target_stock": closest.target_stock if closest else None,
                   "like": f"{closest.product.name} {closest.name}".replace(" Standard", "") if closest else ""}
+    # Equally close items: the ones in the suggested category first, always in the same order.
+    close = sorted(scored, key=lambda pair: (-pair[0], pair[1].product.category_id != category_id, pair[1].id))
     similar = [{"variant_id": v.id, "name": v.product.name, "variant_name": v.name, "category": v.product.category.name,
-                "barcode": v.barcode or "", "selling_price": v.selling_price, "score": round(score, 2)} for score, v in scored[:5]]
+                "barcode": v.barcode or "", "selling_price": v.selling_price, "score": round(score, 2)} for score, v in close[:5]]
     return {"suggestion": suggestion, "similar": similar}
 
 
