@@ -1,7 +1,7 @@
 """What the business owns, what it owes and the difference (its net worth), from where each figure really lives.
 
-- Shop money (drawer, Lipa na M-Pesa till, bank): what the cash book says should be there, the same figure Money check
-  compares against a count. The last count is shown next to it, so a gap is visible rather than hidden.
+- Shop money (drawer, Lipa na M-Pesa till, bank): what the cash book says should be there, less money taken out of an
+  investment to spend, which is already out. Money check compares the whole of what should be there against a count. The last count is shown next to it, so a gap is visible rather than hidden.
 - M-Pesa agency: the money in operation now. With a shift open that is its opening cash and float plus everything
   since; with none open, what was counted when the last shift closed. The agency's cash book lines are not used: they
   only hold the day's movements, not the money the shift started with. Only the agency's own money, even with one
@@ -26,8 +26,9 @@ def _shop_money():
     from .money_check import places
     rows = []
     for place in places():
+        # Money taken out of an investment to spend is already out, never part of what the business is worth (owner 2026-12-22).
         last = place["last_check"]
-        rows.append({"key": f"shop-{place['key'].lower().replace(':', '-')}", "label": place["label"], "amount": place["expected"], "method": place["method"],
+        rows.append({"key": f"shop-{place['key'].lower().replace(':', '-')}", "label": place["label"], "amount": place["expected"] - place["to_spend"], "method": place["method"],
                      "counted": last["actual"] if last else None, "counted_at": last["created_at"] if last else None,
                      "difference": last["difference"] if last else None})
     return rows

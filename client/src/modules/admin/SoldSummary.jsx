@@ -44,11 +44,12 @@ function lineNote(line, money) {
 const CAME_IN = { starting: "the money it started with", agency_money: "put in to run the M-Pesa agency (its float and cash)", own_put_in: "your own money put into the business", found: "already in the investment before the app saw it", agency: "moved in from the M-Pesa agency",
   suppliers: "supplier refunds", expenses: "running costs refunded", loans: "loans repaid", taken_by_owner: "profit put back", other: "other money in", not_received: "paid ahead for later sales" };
 const PAID_OUT = { agency_money: "the M-Pesa agency holds less than was put in to run it", suppliers: "paid to suppliers", expenses: "running costs", loans: "money lent out", agency: "moved to the M-Pesa agency",
-  taken_by_owner: "taken to your own account", other: "other money out", found: "counted twice: already in the investment" };
+  taken_by_owner: "taken to your own account", to_spend: "taken out of an investment to spend", other: "other money out", found: "counted twice: already in the investment" };
 
 // The business's money in hand, the dashboard card's figure: what the drawer, till and bank hold, sold and not invested
 // yet, plus the M-Pesa agency's float and cash in today's shift (its money in operation). Money kept in investments is
-// not in hand; the card says it under the figure (2026-12-05, owner).
+// not in hand; the card says it under the figure (2026-12-05, owner). Money taken out of an investment to spend is already
+// out: never counted here (2026-12-22, owner).
 export function inHand(bridge) {
   return Number(bridge.in_places || 0) + Number(bridge.in_agency || 0);
 }
@@ -58,12 +59,10 @@ export function handWhere(bridge, money) {
   const places = Number(bridge.in_places || 0);
   const agency = Number(bridge.in_agency || 0);
   const shift = bridge.agency?.live ? "today's M-Pesa shift" : "the M-Pesa agency, as the last shift closed";
-  const out = Number(bridge.to_spend || 0);  // taken out of an investment to spend, not waiting to be invested
-  const sold = Math.round((places - out) * 100) / 100;
-  const parts = [sold ? `${money(sold)} not invested yet` : null, out ? `${money(out)} taken out to spend` : null, agency ? `${money(agency)} in ${shift}` : null].filter(Boolean);
+  const parts = [places ? `${money(places)} not invested yet` : null, agency ? `${money(agency)} in ${shift}` : null].filter(Boolean);
   if (!parts.length) return "Nothing in hand: everything is invested";
   if (parts.length > 1) return `${parts.join(" + ")} = ${money(inHand(bridge))}`;
-  return out ? "All of it taken out of an investment to spend" : places ? "In the drawer, till and bank, not invested yet" : `All of it in ${shift}`;
+  return places ? "In the drawer, till and bank, not invested yet" : `All of it in ${shift}`;
 }
 
 function AgencyMoney({ bridge, money }) {
@@ -104,8 +103,7 @@ function MoneySum({ bridge, total, money }) {
       <div className="last"><dt>= The business's money now<small>
         {invested ? <><a href="/admin/investments">{money(invested)} in {funds}</a>{Number(bridge.interest) ? `, with the ${money(bridge.interest)} interest it earned there` : ""}</> : null}
         {invested && inPlaces ? " · " : null}
-        {inPlaces ? <a href="/admin/money-check">{money(inPlaces)} in the drawer, till and bank: {Number(bridge.to_spend) > 0.004
-          ? `${money(bridge.to_spend)} of it taken out to spend, the rest sold and not invested yet` : "sold, not invested yet"}</a>
+        {inPlaces ? <a href="/admin/money-check">{money(inPlaces)} in the drawer, till and bank: sold, not invested yet</a>
           : invested ? " · nothing in the drawer, till or bank" : null}
         {inAgency ? <>{invested || inPlaces ? " · " : null}<AgencyMoney bridge={bridge} money={money} /></> : null}
       </small></dt><dd>{money(bridge.money_now)}</dd></div>

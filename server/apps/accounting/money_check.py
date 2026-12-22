@@ -76,6 +76,12 @@ def places():
         if method in {"BANK", "OTHER"} and not place["expected"] and not place["last_check"] and not any(p["amount"] for p in place["parts"]):
             continue  # not used by this business
         result.append(place)
+    # What of each was taken out of an investment to spend: to be counted there until it is recorded as spent, but
+    # already out of the business's money.
+    from .set_aside import by_place
+    aside = by_place()
+    for row in result:
+        row["to_spend"] = sum((v for (m, u), v in aside.items() if m == row["method"] and row["unit"] in (None, u)), ZERO)
     return result
 
 

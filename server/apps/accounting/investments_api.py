@@ -124,9 +124,10 @@ class InvestmentsView(APIView):
         kept = sum((row["amount"] for row in commission), Decimal("0"))
         return Response({"investments": rows,
                          # The business's money invested or that can be invested (owner 2026-12-02): in its investments, in
-                         # its drawer, till and bank, and the M-Pesa commission still in the agency. The agency's own cash
+                         # its drawer, till and bank, and the M-Pesa commission still in the agency. Money taken out to
+                         # spend is already out, so it is not in the total (owner 2026-12-22), only said beside it. The agency's own cash
                          # and float run the agency and cannot be invested, so they show on the dashboard only.
-                         "business_money_to_invest": {"total": shop_value + in_places + kept, "in_investments": shop_value,
+                         "business_money_to_invest": {"total": shop_value + in_places - to_spend + kept, "in_investments": shop_value,
                                                       "in_places": in_places - to_spend, "to_spend": to_spend, "commission": kept} if whole else None,
                          # What the business is worth, in its own card: its stock, what the M-Pesa agency holds, its money
                          # and what it is owed, less what it owes (the dashboard's figure).

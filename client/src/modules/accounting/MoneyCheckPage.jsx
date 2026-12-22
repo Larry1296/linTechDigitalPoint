@@ -219,6 +219,8 @@ export function MoneyCheckPage() {
             {place.parts.filter((part) => part.key !== "invested" || Number(part.amount)).map((part) => <tr key={part.key}><th scope="row">{part.label}</th><td>{Number(part.amount) < 0 ? `− ${money(-Number(part.amount))}` : `+ ${money(part.amount)}`}</td></tr>)}
             <tr className="reportTotal"><th scope="row">Expected</th><td>{money(place.expected)}</td></tr>
           </tbody></table>
+          {Number(place.to_spend) > 0.004 && <p className="muted">{money(place.to_spend)} of it was taken out of an investment to spend. It is not counted
+            as the business's money; if you have spent it, <Link to="/admin/expenses">record what it was spent on</Link> and it comes off here.</p>}
           <WhoseMoney place={place} />
           {place.last_check && <p className="muted">Last counted {when(place.last_check.created_at)}: {money(place.last_check.actual)} ({differenceText(place.last_check.difference)})</p>}
           {can("accounting.add_moneycheck") && <CountForm place={place} onSaved={async (saved) => { setResult(saved); await load(); }}

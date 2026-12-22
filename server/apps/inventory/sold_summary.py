@@ -113,13 +113,16 @@ OWNER_PLACES = ("CASH", "MPESA", "BANK", "OTHER")
 
 def money_now():
     """All of the business's money now, the same figure everywhere (the dashboard, the Investments page): what its
-    drawer, till and bank should hold, its money kept in investments and the M-Pesa agency's cash and float.
+    drawer, till and bank should hold (less money taken out of an investment to spend, which is already out: owner
+    2026-12-22), its money kept in investments and the M-Pesa agency's cash and float.
     {"total", "in_places", "in_investments", "in_agency", "agency": {...} or None}."""
     from apps.accounting.models import CashEntry
     from apps.accounting.money_check import kept_in_investments
     from apps.mpesa.commission import kept_in_agency
+    from apps.accounting.set_aside import by_place
     from .dashboard_summary import agency_money
     in_places = CashEntry.objects.filter(account__payment_method__in=OWNER_PLACES).aggregate(v=Sum("amount"))["v"] or ZERO
+    in_places -= sum(by_place().values(), ZERO)
     invested = kept_in_investments()["total"]
     agency = agency_money()
     in_agency = agency["total"] if agency else ZERO
@@ -136,6 +139,9 @@ def money_bridge(sold_total, interest):
     2026-12-01 "i want all money even what i have in MPESA agency as money in operation it belong to business money").
     Commission kept in the agency's float or drawer was received: it is in that money. The rest of the agency's money is
     the money put in to run it (its starting float and cash, and what was moved to it since), a line of its own.
+
+    Money taken out of an investment to spend is already out, so it is not the business's money (owner 2026-12-22): a line
+    takes it away, and spending it moves it from that line to the costs or suppliers without changing the money now.
 
     Interest is earned inside the investment, never through a place; what was sold but not received yet is what was
     brought in less what was received and less that interest. {"lines": [{"key", "amount"}], "money_now", "in_places",
@@ -158,24 +164,25 @@ def money_bridge(sold_total, interest):
     interest = interest or ZERO
     from apps.accounting.investments import owner_moves_total
     put_in, taken = owner_moves_total()  # the owner's money put into or taken from the business's investment accounts
+    from apps.accounting.set_aside import by_place
+    to_spend = sum(by_place().values(), ZERO)
     lines = [("not_received", -(sold_total - interest - received)), ("starting", starting), ("own_put_in", put_in), ("own_for_suppliers", own),
              ("found", found), ("agency_money", in_agency - commission_kept), ("agency", by_kind.get("TRANSFER", ZERO)), ("suppliers", by_kind.get("PURCHASE", ZERO)),
              ("expenses", by_kind.get("EXPENSE", ZERO)), ("loans", by_kind.get("LOAN", ZERO)),
-             ("taken_by_owner", by_kind.get("DRAWING", ZERO) - taken),
+             ("taken_by_owner", by_kind.get("DRAWING", ZERO) - taken), ("to_spend", -to_spend),
              ("other", sum((v for k, v in by_kind.items() if k not in {"INCOME", "OPENING", "TRANSFER", "PURCHASE", "EXPENSE", "LOAN", "INVESTMENT", "DRAWING"}), ZERO))]
-    in_places = sum(by_kind.values(), ZERO)
+    in_places = sum(by_kind.values(), ZERO) - to_spend
     kept = kept_in_investments()
     invested = kept["total"]
     from apps.accounting.investments import business_places, business_split, split
-    from apps.accounting.set_aside import by_place
     return {"lines": [{"key": key, "amount": amount} for key, amount in lines if amount],
             "money_now": in_places + invested + in_agency, "in_places": in_places, "in_investments": invested, "in_agency": in_agency,
             "agency": {**agency, "commission": commission_kept} if agency else None, "interest": interest,
             "funds": [row["name"] for row in kept["accounts"]],
-            # Of what the places hold, money taken out of an investment to spend and not spent yet.
-            "to_spend": sum(by_place().values(), ZERO),
+            # Money taken out of an investment to spend and not recorded as spent yet: in none of the figures above.
+            "to_spend": to_spend,
             # Place by place (the drawer, till, bank): what each should hold of the business's money.
-            "places": [{"label": row["label"], "amount": row["expected"]} for row in business_places()],
+            "places": [{"label": row["label"], "amount": row["sold"]} for row in business_places()],
             # The same money, split into what the goods cost (stays the business's) and the profit (the owner's to take).
             "split": split(),
             # The business's money now, split the same way: what the goods cost and the profit (interest in it).

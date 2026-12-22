@@ -1168,13 +1168,10 @@ def business_places():
     its own. [{"key", "method", "unit", "label", "expected"}]. Every place the business uses is listed, even one the app
     expects empty: the business's money put in may be more than a place is expected to hold."""
     from .money_check import places
-    from .set_aside import by_place
-    aside = by_place()
     return [{"key": f"{row['method']}-{row['unit']}" if row["unit"] else row["method"], "method": row["method"], "unit": row["unit"],
              "label": row["label"], "expected": row["expected"],
              # What of it was taken out of an investment to spend, and what was sold and not invested yet.
-             "to_spend": (out := sum((v for (m, u), v in aside.items() if m == row["method"] and row["unit"] in (None, u)), Decimal("0"))),
-             "sold": row["expected"] - out} for row in places()]
+             "to_spend": row["to_spend"], "sold": row["expected"] - row["to_spend"]} for row in places()]
 
 
 PUT = "business-money-put"
@@ -1392,6 +1389,9 @@ def business_split():
         kept = {"cost": Decimal("0"), "profit": kept["profit"] + kept["cost"]}
     elif kept["profit"] < 0 < kept["cost"]:
         kept = {"cost": kept["cost"] + kept["profit"], "profit": Decimal("0")}
+    # Money taken out to spend is already out: not the business's money any more (owner 2026-12-22). It came in on the cost side.
+    from .set_aside import by_place
+    cost, profit = _bucket(cost, profit, "TAKEN_OUT", -sum(by_place().values(), Decimal("0")), Decimal("0"))
     return {"total": cost + profit, "cost": cost, "profit": profit, "interest": interest, "in_investments": kept}
 
 

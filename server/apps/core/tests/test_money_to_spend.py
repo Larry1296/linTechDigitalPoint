@@ -204,3 +204,34 @@ def test_the_businesss_money_taken_out_for_the_owner_leaves_the_business(shop):
     movement = next(m for m in row["movements"] if m["amount"] in ("5000.00", 5000.0, "5000"))
     assert client.post(f"{INVEST}movements/{movement['id']}/undo/", {"reason": "Wrong"}, format="json").status_code in (200, 201)
     assert books() == before
+
+
+def test_money_taken_out_is_no_longer_the_businesss_money(shop):
+    """2026-12-22, owner: "money taken out is already taken out cannot be counted as business money"."""
+    client, org, owner, rent, business = shop
+    _sell(org, owner, "800", "s1")
+
+    def figures():
+        board = client.get("/api/v1/inventory/dashboard/").json()
+        bridge, page = board["owner_summary"]["money_bridge"], client.get(INVEST).json()
+        assert D(str(board["owner_summary"]["sold"]["total"])) + sum(D(str(line["amount"])) for line in bridge["lines"]) == D(str(bridge["money_now"]))
+        assert sum(D(str(place["amount"])) for place in bridge["places"]) == D(str(bridge["in_places"]))
+        with organization_context(org):
+            from apps.inventory.part_books import part_money
+            from apps.inventory.sold_summary import money_now
+            assert money_now()["total"] == D(str(bridge["money_now"])) == D(str(bridge["money_split"]["total"]))
+            part = part_money("SHOP")["amount"]
+        worth = next(g for g in board["net_worth"]["groups"] if g["key"] == "money")
+        return (D(str(bridge["in_places"])), D(str(bridge["money_now"])), D(str(page["business_money_to_invest"]["total"])), D(str(worth["amount"]))), part
+
+    before, part = figures()
+    assert before == (D("800"), D("30800"), D("30800"), D("800"))
+    _move(client, business, "WITHDRAWAL", "3000", "out", note="Rent")
+    after, part_after = figures()
+    assert after == (D("800"), D("27800"), D("27800"), D("800")) and part - part_after == D("3000")
+    # Recording what it was spent on changes none of them: it was already out.
+    _cost(client, rent, "1200", "c", spends=client.get(f"{SPEND}to-spend/").json()[0]["id"])
+    assert figures() == (after, part_after)
+    # The till is still counted whole until it is recorded as spent, and says which part was taken out.
+    till = next(p for p in client.get("/api/v1/accounting/money-check/").json()["places"] if p["method"] == "MPESA")
+    assert (D(str(till["expected"])), D(str(till["to_spend"]))) == (D("1800"), D("1800"))

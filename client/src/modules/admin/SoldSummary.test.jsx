@@ -89,8 +89,8 @@ test("counts the M-Pesa agency's float and cash in today's shift in the money in
     .toHaveAttribute("href", "/admin/mpesa");
 });
 
-test("money taken out of an investment to spend is not called not invested yet", () => {
+test("money taken out of an investment to spend is not in the money in hand", () => {
   const money = (v) => `KSh ${Number(v)}`;
-  expect(handWhere({ in_places: "3820", in_agency: "0", to_spend: "3010" }, money)).toBe("KSh 810 not invested yet + KSh 3010 taken out to spend = KSh 3820");
-  expect(handWhere({ in_places: "3010", in_agency: "0", to_spend: "3010" }, money)).toBe("All of it taken out of an investment to spend");
+  expect(handWhere({ in_places: "810", in_agency: "500", to_spend: "3010" }, money)).toBe("KSh 810 not invested yet + KSh 500 in the M-Pesa agency, as the last shift closed = KSh 1310");
+  expect(handWhere({ in_places: "0", in_agency: "0", to_spend: "3010" }, money)).toBe("Nothing in hand: everything is invested");
 });

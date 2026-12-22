@@ -21,8 +21,10 @@ def part_money(key):
     from .dashboard_summary import agency_money
     from django.db.models import Sum
     from apps.accounting.models import CashEntry
-    where = [{"label": place["label"], "amount": row["amount"]} for place in places() for row in place["by_part"]
-             if row["unit"] == key and row["amount"]]
+    from apps.accounting.set_aside import by_place
+    out = {method: amount for (method, unit), amount in by_place().items() if unit == key}  # taken out to spend: already out
+    where = [{"label": place["label"], "amount": amount} for place in places() for row in place["by_part"]
+             if row["unit"] == key and place["unit"] in (None, key) and (amount := row["amount"] - out.get(place["method"], ZERO))]
     # Its money kept in investments is still its own: put in less taken back (records from before net to nothing).
     invested = -(CashEntry.objects.filter(business_unit=key, kind="INVESTMENT").aggregate(v=Sum("amount"))["v"] or ZERO)
     if invested:

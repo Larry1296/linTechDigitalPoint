@@ -55,7 +55,6 @@ export function MoneySplit({ split, interest }) {
 // invested, so they are on the dashboard only (owner 2026-12-02).
 function BusinessMoneyToInvest({ figures, money }) {
   const parts = [[figures.in_investments, "invested"], [figures.in_places, "in the drawer, till and bank, not invested yet"],
-    [figures.to_spend, "taken out to spend"],
     [figures.commission, "M-Pesa commission still in the agency"]].filter(([amount]) => Math.abs(Number(amount)) > 0.004);
   return <article aria-label="The business's money, invested or to invest">
     <span>The business's money, invested or to invest</span><strong>{money(figures.total)}</strong>
@@ -1205,7 +1204,7 @@ export function InvestmentsPage() {
           places={soldPlaces.map((place) => ({ label: place.label, amount: place.expected }))} split={split} money={money} />}
         {toSpend > 0.004 && <article aria-label="Taken out to spend"><span>Taken out to spend</span><strong>{money(toSpend)}</strong>
           {waitingToSpend.map((row) => <small key={row.id}>{takenWords(row)}</small>)}
-          <small>Goes down by itself as you <Link to="/admin/expenses">record what you spend</Link>.</small></article>}
+          <small>Already out: not counted in the business's money. Goes down by itself as you <Link to="/admin/expenses">record what you spend</Link>.</small></article>}
       </div>
       {/* What the business is worth, in its own card: its stock, what the M-Pesa agency holds, its money and what it is owed. */}
       {data.business_worth && <div className="investWorth"><BusinessWorth worth={data.business_worth} money={money} /></div>}
