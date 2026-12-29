@@ -3952,3 +3952,16 @@ html:has(.notesStrip) { scroll-padding-top: calc(var(--workspace-topbar-height, 
   .notesStrip dl { gap: 4px; }
   .notesStatus { font-size: 13px; }
 }
+
+/* The business's account month by month (BusinessStatement.jsx). */
+.profitWhere { margin: 0; font-size: 14px; }
+.businessStatement { display: grid; gap: 12px; margin: 16px 0; }
+.businessStatement h2, .businessStatement p { margin: 0; }
+.statementSums { display: grid; gap: 4px; margin: 0; }
+.statementSums > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.statementSums dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.statementSums .statementEnd { border-top: 1px solid var(--line); padding-top: 6px; font-weight: 700; }
+.statementLines { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.statementLines li { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.statementLines li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.statementLines small { display: block; color: var(--muted); overflow-wrap: anywhere; }

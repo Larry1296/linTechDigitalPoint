@@ -184,4 +184,12 @@ def owner_summary(*, visible_units, profit_visible, permits, enabled=(), whole_b
             # Why the business's money is not the total brought in: from one to the other, from the cash book.
             'money_bridge': _bridge(rows, units, profit_visible) if money_allowed and profit_visible and whole_business else None,
             'agency': agency_money() if money_allowed and 'MPESA' in units else None,
-            'customers_owe': _customers_owe() if money_allowed else None}
+            'customers_owe': _customers_owe() if money_allowed else None,
+            # The profit since the start: how much of it went to the owner and how much is still held as money.
+            'profit_where': _profit_where(rows, units) if money_allowed and profit_visible and whole_business else None}
+
+
+def _profit_where(rows, units):
+    from apps.accounting.business_statement import where_the_profit_is
+    from .dashboard import accrual_totals, whole
+    return where_the_profit_is(accrual_totals(rows, whole(units, True))['profit'])

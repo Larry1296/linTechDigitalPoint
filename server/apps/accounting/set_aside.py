@@ -31,9 +31,10 @@ def _group(method, unit, separate):
     return (method, unit if method == "CASH" and separate else None)
 
 
-def to_spend(at=None):
+def to_spend(at=None, uses=None):
     """Money taken out and not spent yet at ``at`` (now when None), oldest first: [{"id", "account", "on", "for",
-    "amount", "left", "method", "unit"}]."""
+    "amount", "left", "method", "unit"}]. A ``uses`` dict is filled with what each withdrawal (by its id) went on:
+    [(amount, the payment's words)]."""
     from .money_mode import separate_cash
     moves = (InvestmentMovement.objects.filter(kind=InvestmentMovement.WITHDRAWAL, reversed_at__isnull=True, purchase__isnull=True,
                                                charge_of__isnull=True, entry__amount__gt=0, entry__reversal__isnull=True,
@@ -50,15 +51,19 @@ def to_spend(at=None):
     if at:
         book = book.filter(occurred_at__lte=at)
     left = {m.pk: m.entry.amount for m in moves}
-    for pk, amount in book.filter(spends__isnull=False).values_list("spends_id", "amount"):
+    for pk, amount, words in book.filter(spends__isnull=False).values_list("spends_id", "amount", "reference"):
         if pk in left:
+            if uses is not None:
+                uses.setdefault(pk, []).append((min(left[pk], -amount), words))
             left[pk] = max(left[pk] + amount, ZERO)
     by_entry = {m.entry_id: m for m in moves}
     first = timezone.localdate(moves[0].entry.occurred_at)
     holds, queue, days, direct = defaultdict(lambda: ZERO), defaultdict(list), defaultdict(list), Counter()
     rows = book.order_by("occurred_at", "pk").values_list("pk", "account__payment_method", "business_unit", "occurred_at", "kind", "amount",
-                                                          "source_key", "spends_id")
-    for pk, method, unit, when, kind, amount, key, spends in rows.iterator():
+                                                          "source_key", "spends_id", "reference")
+    words = {}
+    for pk, method, unit, when, kind, amount, key, spends, reference in rows.iterator():
+        words[pk] = reference
         day = timezone.localdate(when)
         if day < first:
             holds[_group(method, unit, separate)] += amount
@@ -67,9 +72,11 @@ def to_spend(at=None):
             direct[amount] += 1
         days[day].append((pk, _group(method, unit, separate), kind, amount, spends))
 
-    def use(group, amount):
+    def use(group, amount, what=None):
         for pk in queue[group]:
             used = min(left[pk], amount)
+            if used and what is not None and uses is not None:
+                uses.setdefault(pk, []).append((used, what))
             left[pk] -= used
             amount -= used
 
@@ -86,7 +93,7 @@ def to_spend(at=None):
             if group[0] == "OTHER" and direct[-amount]:
                 direct[-amount] -= 1
                 continue
-            use(group, -amount)
+            use(group, -amount, words[pk])
         for group in list(queue):
             over = sum((left[pk] for pk in queue[group]), ZERO) - max(holds[group], ZERO)
             if over > 0:

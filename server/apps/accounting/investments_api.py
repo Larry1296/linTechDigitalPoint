@@ -17,6 +17,9 @@ from .investments import CAPITAL, KINDS, SOURCES, TAKEN_BY_OWNER, take_for_owner
 from .models import Investment, InvestmentMovement
 
 
+from .business_statement import business_statement, purpose
+
+
 def _require(request, permission):
     if not has_business_permission(request.user, permission):
         raise PermissionDenied()
@@ -104,6 +107,15 @@ ORDER = ["SHOP", "CYBER", "MPESA", "MKOPA"]
 
 def _sum(rows, period):
     return sum((r["earning"][period]["net"] for r in rows if r["earning"]), Decimal("0"))
+
+
+class BusinessStatementView(APIView):
+    """The business's accounts month by month: what came in, where every shilling that left went, and the profit."""
+    permission_classes = [HasLinTechPermission]
+    permission_required = "accounting.view_investment"
+
+    def get(self, request):
+        return Response(business_statement())
 
 
 class InvestmentsView(APIView):
@@ -220,6 +232,8 @@ class InvestmentMoveView(APIView):
         form.is_valid(raise_exception=True)
         d = form.validated_data
         investment = get_object_or_404(Investment, pk=pk)
+        if d["kind"] == "WITHDRAWAL" and (d["source"] in (TAKEN_BY_OWNER, "BUSINESS")):
+            d["note"] = purpose(d["note"])
         if d["source"] == TAKEN_BY_OWNER:
             if d["kind"] != "WITHDRAWAL":
                 raise serializers.ValidationError({"source": "Only money taken out can be taken for yourself."})
@@ -435,14 +449,16 @@ class SoldInput(serializers.Serializer):
     occurred_on = serializers.DateField(required=False, allow_null=True)
     # Commission kept in the M-Pesa agency comes out of its drawer as cash, or is sent from its float.
     commission_from = serializers.ChoiceField(choices=["CASH", "FLOAT"], required=False, default="CASH")
-    # What was really sent to the fund, when not exactly what was held.
-    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False, allow_null=True)
+    # The owner's own account, which the profit goes to, and what was really sent to each when not exactly what was held.
+    own_fund = serializers.IntegerField(required=False, allow_null=True)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0"), required=False, allow_null=True)
+    profit = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0"), required=False, allow_null=True)
     idempotency_key = serializers.CharField(max_length=60)
 
 
 class InvestSoldView(APIView):
-    """Everything sold and not invested yet goes into the business's account, the cost of the goods and the profit alike;
-    the owner moves any of it to their own account later."""
+    """Everything sold and not invested yet: the cost of the goods into the business's account, the profit into the
+    owner's own account (all into the business's when the owner has none)."""
     permission_classes = [HasLinTechPermission]
     permission_required = "accounting.add_investmentmovement"
 
@@ -451,8 +467,9 @@ class InvestSoldView(APIView):
         form.is_valid(raise_exception=True)
         d = form.validated_data
         business = get_object_or_404(Investment, pk=d["business_fund"])
-        result = invest_sold(business_fund=business, user=request.user, key=d["idempotency_key"],
-                             occurred_on=d.get("occurred_on"), commission_from=d.get("commission_from", "CASH"), amount=d.get("amount"))
+        own = get_object_or_404(Investment, pk=d["own_fund"]) if d.get("own_fund") else None
+        result = invest_sold(business_fund=business, own_fund=own, user=request.user, key=d["idempotency_key"], occurred_on=d.get("occurred_on"),
+                             commission_from=d.get("commission_from", "CASH"), amount=d.get("amount"), profit=d.get("profit"))
         return Response({half: (m.amount if m else None) for half, m in result.items()}, status=201)
 
 
@@ -479,6 +496,8 @@ class InvestmentTransferView(APIView):
             _require(request, "accounting.add_investment")
         source = get_object_or_404(Investment, pk=pk, removed_at__isnull=True)
         target = get_object_or_404(Investment, pk=d["to"], removed_at__isnull=True)
+        if d["whose"] == "BUSINESS" and target.holder == Investment.OWN and not d["make_own"]:
+            d["note"] = purpose(d["note"])
         transfer(source=source, target=target, user=request.user, amount=d["amount"], whose=d["whose"], key=d["idempotency_key"],
                  occurred_on=d.get("occurred_on"), note=d["note"], make_own=d["make_own"])
         return Response(investment_row(Investment.objects.get(pk=pk)), status=201)

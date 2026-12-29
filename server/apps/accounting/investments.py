@@ -1411,41 +1411,64 @@ def owner_moves_total():
     return sum((c for *_, c in rows), Decimal("0")), sum((d for _, _, d, _ in rows), Decimal("0"))
 
 
+def has_own_account():
+    """Whether the owner has an account of their own: then profit on what was sold goes there, not to the business's."""
+    return Investment.objects.filter(removed_at__isnull=True, holder=Investment.OWN).exists()
+
+
 @transaction.atomic
-def invest_sold(*, business_fund, user, key, occurred_on=None, commission_from="CASH", amount=None):
-    """Everything sold and not invested yet goes into the business's account ``business_fund``, the cost of the goods
-    and the profit alike, as the business's money (2026-12-03, owner: "when investing all business money goes to
-    business account cost of goods and profit too, its me to decide whether to later transfer from business to personal
-    accounts"). The owner takes any of it for themselves afterwards with transfer() to their own account. Nothing is
-    ever taken out as profit here (the 2026-11-28 way sent the profit to the owner's own account; its old deposits,
-    sold:<key>:own, still undo as before). Returns {"own": movement or None, "business": movement or None}.
+def invest_sold(*, business_fund, user, key, own_fund=None, occurred_on=None, commission_from="CASH", amount=None, profit=None):
+    """Everything sold and not invested yet is invested in two parts (2026-12-29, owner: "when investing any business
+    money, the profit goes to personal account and other cost of sale is what goes to the business account"): the profit
+    into the owner's own account ``own_fund`` (taken out of the business, Dr 3000 / Cr place, profit unchanged) and the
+    cost of the goods into the business's account ``business_fund``. This replaces the 2026-11-29 way of putting both into
+    the business's account, which still applies to a business with no own account. Returns {"own": movement or None,
+    "business": movement or None}.
 
-    Commission kept in the M-Pesa agency's float or drawer is profit sold too (2026-12-01): invested today, it comes
-    out of the agency first (``commission_from``: CASH from its drawer, or FLOAT sent from the float) and goes in with
-    the rest. Invested on an earlier day, it stays in the agency to be invested today.
+    Commission kept in the M-Pesa agency's float or drawer is profit too: invested today, it comes out of the agency first
+    (``commission_from``: CASH from its drawer, or FLOAT sent from the float). Invested on an earlier day, it stays there.
 
-    ``amount``: what was really sent to the fund, when not exactly what was held (people send round amounts). Less: the
-    rest stays in the drawer, not invested yet. More: the rest is the owner's own money put into the business."""
+    ``amount`` and ``profit``: what was really sent to each account, when not exactly the cost and the profit held (people
+    send round amounts). Less: the rest stays in the drawer, not invested yet. A cost amount above what was held is the
+    owner's own money put into the business; profit can never be more than there is."""
     lock_business()
     done = {half: InvestmentMovement.objects.filter(idempotency_key=f"{SOLD}{key}:{half}").first() for half in ("own", "business")}
     if any(done.values()):
         return done
     if not business_fund or business_fund.holder != Investment.BUSINESS or business_fund.removed_at:
-        raise ValidationError("Choose the business's account: everything sold goes there.")
+        raise ValidationError("Choose the business's account: the cost of what was sold goes there.")
+    split_profit = has_own_account()
+    if split_profit and (not own_fund or own_fund.holder != Investment.OWN or own_fund.removed_at):
+        raise ValidationError("Choose your own account: the profit on what was sold goes there.")
     day = _day(occurred_on)
     at = _day_end(day)
     if day == timezone.localdate():
         from apps.mpesa.commission import take_out
         take_out(user=user, key=key, side=commission_from)
-    held = split(at)["held"]
-    if held <= 0:
+    now = split(at)
+    if now["held"] <= 0:
         raise ValidationError("Nothing sold is waiting to be invested: the drawer, till and bank hold none of the business's money.")
-    left = [row for row in _others(None, None, at) if row[2] > 0]
-    place, unit = (left[0][0], left[0][1]) if left else ("CASH", None)
-    business = move(investment=business_fund, user=user, kind=InvestmentMovement.DEPOSIT, source=BUSINESS_MONEY,
-                    amount=held if amount in (None, "") else amount, rest_stays=amount not in (None, ""), place=place, unit=unit, key=f"{SOLD}{key}:business", occurred_on=day,
-                    note="What was sold: the cost of the goods and the profit, all the business's money")
-    return {"own": None, "business": business}
+    own = business = None
+    if split_profit:
+        most = max(money(now["profit"]), Decimal("0"))
+        mine = most if profit in (None, "") else money(profit)
+        if mine < 0 or mine > most:
+            raise ValidationError(f"Only {most:,.2f} of what is waiting is profit: put that or less into {own_fund.name}.")
+        cost = money(now["cost"]) if amount in (None, "") else money(amount)
+        if mine > 0:
+            own = move(investment=own_fund, user=user, kind=InvestmentMovement.DEPOSIT, amount=mine, with_business=True, rest_stays=True,
+                       key=f"{SOLD}{key}:own", occurred_on=day, note="Profit on what was sold")
+        note = "Cost of the goods sold: to buy the stock again"
+    else:
+        cost = money(now["held"]) if amount in (None, "") else money(amount)
+        note = "What was sold: the cost of the goods and the profit, all the business's money"
+    if cost > 0:
+        left = [row for row in _others(None, None, at) if row[2] > 0]
+        place, unit = (left[0][0], left[0][1]) if left else ("CASH", None)
+        business = move(investment=business_fund, user=user, kind=InvestmentMovement.DEPOSIT, source=BUSINESS_MONEY, amount=cost,
+                        rest_stays=split_profit or amount not in (None, ""), place=place, unit=unit, key=f"{SOLD}{key}:business",
+                        occurred_on=day, note=note)
+    return {"own": own, "business": business}
 
 
 MOVE = "transfer:"  # transfer(): transfer:<key>:out from one account, transfer:<key>:in to the other

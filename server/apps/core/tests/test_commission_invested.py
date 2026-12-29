@@ -97,9 +97,9 @@ def test_money_taken_out_into_the_float_tops_it_up_and_waits_nowhere_else(kept, 
         account = client.post("/api/v1/accounting/investments/", {"name": "CIC MMF", "holder": "OWN"}, format="json").json()["id"]
     move = lambda **data: client.post(f"/api/v1/accounting/investments/{account}/move/", data, format="json")
     assert move(kind="DEPOSIT", amount="50000", source="OWNER" if source == "CAPITAL" else "CAPITAL", idempotency_key="in").status_code == 201
-    out = move(kind="WITHDRAWAL", amount="20000", source=source, place="AGENCY_FLOAT", speed="STANDARD", idempotency_key="float")
+    out = move(kind="WITHDRAWAL", amount="20000", source=source, place="AGENCY_FLOAT", speed="STANDARD", note="Float for the agency", idempotency_key="float")
     assert out.status_code == 201, out.content
-    assert move(kind="WITHDRAWAL", amount="20000", source=source, place="AGENCY_FLOAT", speed="STANDARD", idempotency_key="float").status_code == 201
+    assert move(kind="WITHDRAWAL", amount="20000", source=source, place="AGENCY_FLOAT", speed="STANDARD", note="Float for the agency", idempotency_key="float").status_code == 201
     assert D(str(out.json()["value"])) == D("30000")
     with organization_context(org):
         assert session_balances(session) == (D("10000"), D("42638"))  # once, however often it is sent

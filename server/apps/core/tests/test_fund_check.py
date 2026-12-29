@@ -198,7 +198,7 @@ def test_an_instant_charge_does_not_stand_for_the_months_interest(cic):
     client, org, own, business = cic
     end = timezone.localdate().replace(day=1) - timedelta(days=1)
     _put(client, business, "30000", "business", source="CAPITAL", occurred_on=str(end.replace(day=1)))
-    out = client.post(f"{URL}{business}/move/", {"kind": "WITHDRAWAL", "amount": "1000", "source": "BUSINESS", "place": "CASH", "speed": "INSTANT",
+    out = client.post(f"{URL}{business}/move/", {"kind": "WITHDRAWAL", "amount": "1000", "source": "BUSINESS", "place": "CASH", "speed": "INSTANT", "note": "Stock for the shop",
                       "occurred_on": str(end.replace(day=10)), "idempotency_key": "out"}, format="json")
     assert out.status_code == 201, out.content
     earned = client.post(f"{URL}{business}/statement/", {"interest": "150", "occurred_on": str(end), "idempotency_key": "st"}, format="json")
@@ -208,7 +208,7 @@ def test_an_instant_charge_does_not_stand_for_the_months_interest(cic):
 def test_round_money_sent_is_recorded_as_sent_and_the_rest_stays_in_the_drawer(cic):
     client, org, own, business = cic
     _sell(org, "2928")
-    sold = client.post(f"{URL}sold/", {"business_fund": business, "amount": "2900", "idempotency_key": "sold"}, format="json")
+    sold = client.post(f"{URL}sold/", {"business_fund": business, "own_fund": own, "profit": "0", "amount": "2900", "idempotency_key": "sold"}, format="json")
     assert sold.status_code == 201, sold.content
     assert _held(org, business) == (D("2900"),) and _drawer(org) == D("28")
     _sell(org, "72", key="sale-2")
@@ -281,7 +281,7 @@ def test_the_charge_for_money_sent_to_the_phone_is_known_and_recorded_with_its_w
     _put(client, own, "1000", "own")
     _put(client, business, "43708", "business", source="CAPITAL")
     _settle(client, own, {own: "1000", business: "43708"}, key="same")
-    out = client.post(f"{URL}{business}/move/", {"kind": "WITHDRAWAL", "amount": "10000", "source": "BUSINESS", "place": "OTHER", "speed": "STANDARD",
+    out = client.post(f"{URL}{business}/move/", {"kind": "WITHDRAWAL", "amount": "10000", "source": "BUSINESS", "place": "OTHER", "speed": "STANDARD", "note": "Stock for the shop",
                                                  "idempotency_key": "out"}, format="json")
     assert out.status_code == 201, out.content
     shown = {own: "1000", business: "33695"}
@@ -298,7 +298,7 @@ def test_the_charge_for_money_sent_to_the_phone_is_known_and_recorded_with_its_w
         fee = InvestmentMovement.objects.get(kind="FEE")
         assert (fee.charge_of.amount, fee.charge_of.speed, fee.amount) == (D("10000"), "PHONE", D("13"))
     # Next time it is chosen on the form, and the app and CIC agree at once.
-    again = client.post(f"{URL}{business}/move/", {"kind": "WITHDRAWAL", "amount": "1000", "source": "BUSINESS", "place": "OTHER", "speed": "PHONE",
+    again = client.post(f"{URL}{business}/move/", {"kind": "WITHDRAWAL", "amount": "1000", "source": "BUSINESS", "place": "OTHER", "speed": "PHONE", "note": "Stock for the shop",
                                                    "idempotency_key": "out-2"}, format="json")
     assert again.status_code == 201 and _held(org, business) == (D("32682"),)
     assert _check(client, own, {own: "1000", business: "32682"}, preview=True).json()["agrees"]

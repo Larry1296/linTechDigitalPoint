@@ -37,6 +37,8 @@ def _mmf(client):
 
 
 def _move(client, mmf, kind, amount, source, key, **extra):
+    if kind == "WITHDRAWAL":
+        extra = {"note": "Stock for the shop", **extra}
     return client.post(f"/api/v1/accounting/investments/{mmf}/move/", {"kind": kind, "amount": amount, "source": source,
                        "idempotency_key": key, **extra}, format="json")
 
@@ -760,7 +762,7 @@ def test_money_moves_between_the_business_and_the_owners_own_accounts_both_ways(
     assert _move(client, own, "DEPOSIT", "5000", "OWNER", "mine").status_code == 201
     rows = lambda: {i["id"]: i for i in client.get("/api/v1/accounting/investments/").json()["investments"]}
     taken = client.post(f"/api/v1/accounting/investments/{business}/transfer/", {"to": own, "amount": "800", "whose": "BUSINESS",
-                        "idempotency_key": "take"}, format="json")
+                        "note": "School fees", "idempotency_key": "take"}, format="json")
     assert taken.status_code == 201, taken.content
     assert (D(str(rows()[business]["shop_value"])), D(str(rows()[own]["owner_value"]))) == (D("2200"), D("5800"))
     accounts, checks, pl = _books(org)
@@ -1021,11 +1023,10 @@ def _own(client, name="My own MMF"):
     return made.json()["id"]
 
 
-def test_everything_sold_goes_into_the_business_account_cost_and_profit_alike(shop):
-    """2026-12-03, owner: "when investing all business money goes to business account cost of goods and profit too, its
-    me to decide whether to later transfer from business to personal accounts". The money not invested yet still shows
-    its cost of goods and profit (2026-11-28). Each sale's cost stays the business's; services are all profit; running
-    costs come off the profit, suppliers paid off the cost."""
+def test_invest_what_was_sold_sends_the_cost_to_the_business_account_and_the_profit_to_your_own(shop):
+    """2026-12-29, owner: "when investing any business money, the profit goes to personal account and other cost of sale is
+    what goes to the business account". Each sale's cost stays the business's; services are all profit; running costs
+    come off the profit."""
     client, org, owner, *_ = shop
     business = _mmf(client)
     own = _own(client)
@@ -1035,37 +1036,36 @@ def test_everything_sold_goes_into_the_business_account_cost_and_profit_alike(sh
         post(unit="SHOP", method="MPESA", amount=D("500"), cogs=D("300"), kind="INCOME", reference="Sales", key="s2", user=owner)
         post(unit="CYBER", method="CASH", amount=D("300"), kind="INCOME", reference="Printing", key="s3", user=owner)
         post(unit="SHOP", method="CASH", amount=D("-100"), kind="EXPENSE", reference="Tea", key="e1", user=owner)
-    split = client.get("/api/v1/accounting/investments/").json()["not_invested_split"]
-    # Held 1,700: cost 900 (600 + 300), profit 400 + 200 + 300 − 100 running costs = 800.
-    assert {k: D(str(split[k])) for k in ("held", "cost", "profit", "gross_profit", "running_costs")} == \
-        {"held": D("1700"), "cost": D("900"), "profit": D("800"), "gross_profit": D("900"), "running_costs": D("100")}
-    # What was sold cannot go into an own account.
-    wrong = client.post("/api/v1/accounting/investments/sold/", {"business_fund": own, "idempotency_key": "w"}, format="json")
-    assert wrong.status_code == 400
-    # Even a request still asking for the profit to go to the owner's own account puts it all in the business's account.
-    put = client.post("/api/v1/accounting/investments/sold/", {"business_fund": business, "own_fund": own, "profit": "800",
-                      "idempotency_key": "sold-1"}, format="json")
+    url = "/api/v1/accounting/investments/sold/"
+    # The profit needs your own account, and can never be more than there is.
+    assert client.post(url, {"business_fund": business, "idempotency_key": "none-own"}, format="json").status_code == 400
+    assert client.post(url, {"business_fund": business, "own_fund": own, "profit": "900", "idempotency_key": "much"},
+                       format="json").status_code == 400
+    put = client.post(url, {"business_fund": business, "own_fund": own, "idempotency_key": "sold-1"}, format="json")
     assert put.status_code == 201, put.content
-    assert put.json()["own"] is None and D(str(put.json()["business"])) == D("1700")
+    assert (D(str(put.json()["own"])), D(str(put.json()["business"]))) == (D("800"), D("900"))
     # The same click again records nothing new.
-    assert client.post("/api/v1/accounting/investments/sold/", {"business_fund": business, "idempotency_key": "sold-1"},
-                       format="json").status_code == 201
+    assert client.post(url, {"business_fund": business, "own_fund": own, "idempotency_key": "sold-1"}, format="json").status_code == 201
     listed = {i["id"]: i for i in client.get("/api/v1/accounting/investments/").json()["investments"]}
-    assert (D(str(listed[business]["shop_value"])), D(str(listed[business]["owner_value"]))) == (D("1700"), D("0"))
-    assert D(str(listed[own]["value"])) == 0
+    assert (D(str(listed[business]["shop_value"])), D(str(listed[own]["value"]))) == (D("900"), D("800"))
     assert _places(client) == {"CASH": 0, "MPESA": 0}
-    accounts, checks, _ = _books(org)
-    # Nothing was taken by the owner: all 1,700 is the business's money in the investment.
-    assert accounts.get("3000", {"balance": D("0")})["balance"] == 0 and accounts["1400"]["balance"] == D("1700")
-    # The owner decides later: moving some of it to their own account is taking it out of the business.
-    taken = client.post(f"/api/v1/accounting/investments/{business}/transfer/", {"to": own, "amount": "500", "whose": "BUSINESS",
-                        "idempotency_key": "later"}, format="json")
-    assert taken.status_code == 201, taken.content
-    listed = {i["id"]: i for i in client.get("/api/v1/accounting/investments/").json()["investments"]}
-    assert D(str(listed[business]["shop_value"])) == D("1200") and D(str(listed[own]["value"])) == D("500")
-    # Nothing waiting: nothing to invest.
-    empty = client.post("/api/v1/accounting/investments/sold/", {"business_fund": business, "idempotency_key": "none"}, format="json")
-    assert empty.status_code == 400 and "Nothing sold" in str(empty.json())
+    accounts, _, _ = _books(org)
+    assert accounts["3000"]["balance"] == D("800") and accounts["1400"]["balance"] == D("900")  # you took the profit
+    statement = client.get("/api/v1/accounting/investments/business-statement/").json()
+    month = statement["months"][0]
+    assert (D(str(month["opening"])), D(str(month["closing"])), D(str(month["to_you"]))) == (D("0"), D("900"), D("800"))
+    assert [(line["label"], D(str(line["amount"]))) for line in month["came"]] == [("From sales", D("900"))]
+    # Taking the business's money out says what for, and the month shows where it went.
+    bare = client.post(f"/api/v1/accounting/investments/{business}/move/", {"kind": "WITHDRAWAL", "amount": "200", "source": "BUSINESS",
+                       "place": "CASH", "unit": "SHOP", "idempotency_key": "bare"}, format="json")
+    assert bare.status_code == 400 and "what the money is for" in str(bare.json())
+    assert _move(client, business, "WITHDRAWAL", "300", "BUSINESS", "stock", place="CASH", unit="SHOP").status_code == 201
+    with organization_context(org):
+        post(unit="SHOP", method="CASH", amount=D("-150"), kind="PURCHASE", reference="Cables from Lycom", key="p1", user=owner)
+    month = client.get("/api/v1/accounting/investments/business-statement/").json()["months"][0]
+    line = month["lines"][-1]
+    assert D(str(month["closing"])) == D("600") and D(str(line["unexplained"])) == D("50")
+    assert "100.00: Tea · 150.00: Cables from Lycom" in line["detail"] and "50.00 not spent or recorded yet" in line["detail"]
 
 
 def test_interest_in_your_own_account_is_yours_and_an_account_with_business_money_cannot_become_yours(shop):

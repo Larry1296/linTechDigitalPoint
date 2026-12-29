@@ -35,7 +35,7 @@ def shop():
 
 def _move(client, pk, kind, amount, key, source="BUSINESS", status=201, **extra):
     if kind == "WITHDRAWAL":
-        extra = {"place": "MPESA", "unit": "SHOP", "speed": "STANDARD", **extra}
+        extra = {"place": "MPESA", "unit": "SHOP", "speed": "STANDARD", "note": "Stock for the shop", **extra}
     answer = client.post(f"{INVEST}{pk}/move/", {"kind": kind, "amount": amount, "source": source, "idempotency_key": key, **extra}, format="json")
     assert answer.status_code == status, answer.content
     return answer.json()

@@ -131,30 +131,25 @@ const twoAccounts = () => {
 };
 const sent = () => api.mock.calls.filter(([p, o]) => /\/move\/$/.test(p) && o?.method === "POST").map(([p, o]) => [p, JSON.parse(o.body)]);
 
-it("adding money asks which account and whether the business's money not invested yet is in the amount", async () => {
+it("with your own account, money added is never money from sales: that goes in by Invest what was sold", async () => {
   twoAccounts();
   render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   fireEvent.click((await screen.findAllByRole("button", { name: "Add money" }))[0]);  // the one at the top
   const form = screen.getByRole("form", { name: "Add money" });
-  // Nothing is chosen for you: the account and the answer are both asked.
-  expect(within(form).getByLabelText(/Sanlam MMF · the business's account/)).not.toBeChecked();
-  expect(within(form).getByLabelText(/My CIC · your own account/)).not.toBeChecked();
-  expect(form).toHaveTextContent("Sold and not invested yet: KSh 540 (cash in the drawer KSh 540).");
+  expect(form).toHaveTextContent("For money from sales, use “Invest what was sold”");
+  expect(within(form).queryByText(/Is the business's money in this amount/)).toBeNull();
   fireEvent.click(within(form).getByLabelText(/My CIC · your own account/));
-  fireEvent.click(within(form).getByLabelText(/Yes, the KSh 540 is in it/));
-  expect(within(form).getByLabelText(/Amount/)).toHaveValue(540);
-  // Less was sent: the owner says the rest is still in the drawer, or it cannot be recorded.
   fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "500" } });
-  expect(within(form).getByLabelText(/The other KSh 40 was not sent/)).toBeRequired();
-  expect(form).toHaveTextContent("KSh 500 of the business's money, taken by you, goes into My CIC; KSh 40 stays not invested yet.");
-  fireEvent.change(within(form).getByLabelText(/Amount/), { target: { value: "1100" } });
-  expect(form).toHaveTextContent("KSh 540 the business's money, taken by you + KSh 560 your own money = KSh 1,100, all your own money in My CIC.");
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money added" })); });
-  expect(sent()).toEqual([["/api/v1/accounting/investments/5/move/", expect.objectContaining({ kind: "DEPOSIT", amount: "1100", source: "OWNER", with_business: true })]]);
+  expect(sent()).toEqual([["/api/v1/accounting/investments/5/move/", expect.objectContaining({ amount: "500", source: "OWNER", with_business: false })]]);
 });
 
 it("the business's money in the amount goes into the business's account as the business's; without it, it is your own put in", async () => {
-  twoAccounts();
+  api.mockImplementation(async (path, options) => {
+    if (options?.method === "POST") return {};
+    const listed = listing(mmf);
+    return { ...listed, investments: [{ ...listed.investments[0], holder: "BUSINESS" }], business_places: WAITING };
+  });
   render(<MemoryRouter><InvestmentsPage /></MemoryRouter>);
   fireEvent.click(await screen.findByRole("button", { name: "Add money" }));
   let form = screen.getByRole("form", { name: "Add money" });
@@ -207,6 +202,8 @@ it("the business's money taken out can go to the owner themselves, keeping the a
   expect(within(form).queryByLabelText("Kept until spent in")).not.toBeInTheDocument();
   expect(within(form).queryByLabelText(/M-Pesa agency's float/)).not.toBeInTheDocument();  // no agency in this business
   fireEvent.click(within(form).getByLabelText(/Standard, to the bank/));
+  expect(within(form).getByLabelText("What is it for?")).toBeRequired();
+  fireEvent.change(within(form).getByLabelText("What is it for?"), { target: { value: "School fees" } });
   await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Record money taken out" })); });
   expect(sent()).toEqual([["/api/v1/accounting/investments/3/move/", expect.objectContaining({ kind: "WITHDRAWAL", amount: "700", source: "TAKEN", speed: "STANDARD" })]]);
   expect(sent()[0][1].place).toBeUndefined();
@@ -615,7 +612,7 @@ it("keeps the card short: only the latest five entries until all the history is 
   expect(within(history).getAllByRole("row")).toHaveLength(9);
 });
 
-it("invests everything sold, cost of goods and profit, into the business's account", async () => {
+it("invests what was sold in two parts: the cost to the business's account, the profit to your own", async () => {
   const own = { ...mmf, id: 5, name: "My CIC", holder: "OWN", movements: [] };
   const split = { held: "1700.00", cost: "900.00", profit: "800.00", gross_profit: "900.00", running_costs: "100.00" };
   api.mockImplementation(async (path, options) => {
@@ -631,12 +628,11 @@ it("invests everything sold, cost of goods and profit, into the business's accou
   fireEvent.click(screen.getByRole("button", { name: "Invest what was sold" }));
   const form = screen.getByRole("form", { name: "Invest what was sold" });
   expect(within(form).getByText("Profit").closest("div")).toHaveTextContent("KSh 800");
-  expect(within(form).queryByText(/My CIC/)).toBeNull();
+  expect(within(form).getByLabelText(/Cost of goods sent/)).toHaveValue(900);
+  expect(within(form).getByLabelText(/Profit sent/)).toHaveValue(800);
   await act(async () => { fireEvent.submit(form); });
   const sent = JSON.parse(api.mock.calls.find(([path]) => path === "/api/v1/accounting/investments/sold/")[1].body);
-  expect(sent).toMatchObject({ business_fund: 3 });
-  expect(sent).not.toHaveProperty("profit");
-  expect(sent).not.toHaveProperty("amount");
+  expect(sent).toMatchObject({ business_fund: 3, own_fund: 5, amount: "900", profit: "800" });
 });
 
 it("records the round amount really sent, and the rest stays in the drawer", async () => {

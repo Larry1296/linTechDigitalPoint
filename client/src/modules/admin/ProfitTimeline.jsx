@@ -86,6 +86,9 @@ export function ProfitTimeline({ owner, units, businessDate, investing, money, m
           .map((part, at) => <Fragment key={at}>{at ? " · " : ""}{part}</Fragment>)}</small>
       </div>
     </div>
+    {owner.profit_where && <p className="profitWhere">Of the <b>{profitText(owner.profit_where.made, money)}</b> profit made,
+      {" "}<b>{money(Math.max(Number(owner.profit_where.held), 0))}</b> is still held as money in the business, and <b>{money(owner.profit_where.to_you)}</b> of
+      the business&apos;s money has gone to you. <a href="/admin/investments">See where it went, month by month</a></p>}
     <dl className="profitStats">
       {current && lastMonth?.profit != null && <div><dt>Last month, {monthOf(lastMonth.month)}</dt><dd>{profitText(lastMonth.profit, money)}{!lastMonth.complete ? " so far" : ""}</dd></div>}
       {perDay != null && <div><dt>A day this month, on average</dt><dd>{money(perDay)}</dd></div>}
